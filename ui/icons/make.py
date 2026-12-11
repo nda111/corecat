@@ -76,7 +76,7 @@ def floored(page, inner: str, box: str) -> bool:
 def preview(page, raw: str, color: str, name: str, to: pathlib.Path, paper: str = '#fff', text: str | None = None,
             floor: bool | None = None) -> pathlib.Path:
     """What a link shows in a chat app: on `paper`, the drawing big at the left, its left edge well past the picture's, and the
-    name beside it in Archivo (made smaller if long), both in `color` (the name in `text`, if given). A drawing cut off at its
+    name beside it in Archivo (made smaller if long; a line break in it, or `\\n` as typed, starts a second line), both in `color` (the name in `text`, if given). A drawing cut off at its
     foot (`floor`; unsaid, seen: floored()) stands on the picture's bottom edge, its top where it would have been, so bigger."""
     inner, viewbox = shapes(raw, color)
     page.set_content(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{viewbox}"><g id="all">{inner}</g></svg>')
@@ -94,12 +94,16 @@ def preview(page, raw: str, color: str, name: str, to: pathlib.Path, paper: str 
     page.set_content(f"""<style>@font-face {{ font-family: Archivo; font-weight: 100 900; src: url(data:font/woff2;base64,{font}) format('woff2'); }}
 body {{ margin: 0; width: {WIDE}px; height: {HIGH}px; background: {paper}; position: relative; overflow: hidden; }}
 #name {{ position: absolute; left: {left:.0f}px; right: 48px; top: 0; bottom: 0; display: flex; align-items: center;
-  font: 700 {NAME_SIZE}px Archivo, sans-serif; letter-spacing: -0.02em; color: {text or color}; white-space: nowrap; }}</style>
+  font: 700 {NAME_SIZE}px Archivo, sans-serif; line-height: 1.02; letter-spacing: -0.02em; color: {text or color}; white-space: nowrap; }}
+#name > span {{ display: inline-block; }} #name i {{ display: block; font-style: normal; }}</style>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}" width="{wide:.1f}" height="{high:.1f}"
   style="position: absolute; left: {-past:.1f}px; top: {top:.1f}px">{inner}</svg>
-<div id="name"><span>{html.escape(name)}</span></div>""")
+<div id="name"><span>{''.join(f'<i>{html.escape(line)}</i>' for line in name.replace(chr(92) + 'n', chr(10)).split(chr(10)))}</span></div>""")
     page.evaluate("""async size => { await document.fonts.ready; const box = document.getElementById('name'), s = box.firstChild;
-        while (s.offsetWidth > box.clientWidth && size > 40) { size -= 4; box.style.fontSize = size + 'px' } }""", NAME_SIZE)
+        while (s.offsetWidth > box.clientWidth && size > 40) { size -= 4; box.style.fontSize = size + 'px' }
+        // (each line moved so its ink starts at the same place: a round C sits further in than a straight t)
+        const g = document.createElement('canvas').getContext('2d'); g.font = getComputedStyle(box).font;
+        for (const line of s.children) line.style.marginLeft = g.measureText(line.textContent).actualBoundingBoxLeft + 'px' }""", NAME_SIZE)
     to.parent.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=to)
     return to
