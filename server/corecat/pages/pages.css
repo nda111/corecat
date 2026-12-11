@@ -1,0 +1,639 @@
+/* The server's own pages (sign in, first account, account, admin): tabcat's look, its light and dark themes
+   and the accent the dashboard last used on this server (see pages.js) */
+:root {
+  --bg: #f4f2ef; --panel: #ffffff; --panel-2: #faf9f7; --border: #e4e0da; --text: #24211e; --muted: #7d766e;
+  --hover: #e8e2da; --accent: oklch(.66 .16 300); --on-accent: #fff; --danger: #d64545; color-scheme: light; /* (tabcat's own: purple) */
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #18171a; --panel: #222125; --panel-2: #1d1c20; --border: #34323a; --text: #ecebe9; --muted: #9a958f;
+  --hover: #2c2a30; --accent: oklch(.75 .13 300); color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #18171a; --panel: #222125; --panel-2: #1d1c20; --border: #34323a; --text: #ecebe9; --muted: #9a958f;
+  --hover: #2c2a30; --accent: oklch(.75 .13 300); color-scheme: dark;
+}
+:root[data-accent] { --accent: oklch(.66 .16 var(--hue)); }
+@media (prefers-color-scheme: dark) { :root[data-accent]:not([data-theme="light"]) { --accent: oklch(.75 .13 var(--hue)); } }
+:root[data-accent][data-theme="dark"] { --accent: oklch(.75 .13 var(--hue)); }
+:root[data-accent="orange"] { --accent: #e8822f; }
+@media (prefers-color-scheme: dark) { :root[data-accent="orange"]:not([data-theme="light"]) { --accent: #f29a52; } }
+:root[data-accent="orange"][data-theme="dark"] { --accent: #f29a52; }
+:root[data-accent="mono"] { --accent: #18171a; --on-accent: #f4f2ef; }
+:root[data-accent="mono"][data-theme="dark"] { --accent: #f4f2ef; --on-accent: #18171a; }
+* { box-sizing: border-box; }
+/* focus as on the dashboard: a thin ring in the accent colour (fields: their border turns the accent instead) */
+:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; }
+input:focus-visible, select:focus-visible { outline: none; }
+.btn.primary:focus-visible { outline-offset: 2px; } /* (in its own colour: a little apart, to show) */
+input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+  font: 14px/1.5 Archivo, "Pretendard Adjusted", system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  accent-color: var(--accent);
+}
+/* Korean: Pretendard (pretendard.css), and lines broken between words */
+:root:lang(ko) body { word-break: keep-all; }
+a { color: var(--accent); }
+.wrap { display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 18px; min-height: 100vh; padding: 24px 16px; }
+.wrap.top { justify-content: flex-start; padding-top: 40px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 18px; }
+.logo {
+  width: 30px; height: 30px; flex: none; background: url(/_server/logo.svg) center / contain no-repeat, var(--accent);
+  background-blend-mode: luminosity; -webkit-mask: url(/_server/logo.svg) center / contain no-repeat; mask: url(/_server/logo.svg) center / contain no-repeat;
+}
+.card { width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 24px; box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 18px rgba(0,0,0,.05); }
+.card.wide { max-width: 960px; }
+.card > :last-child { margin-bottom: 0; } /* (the box's own padding below it, as above) */
+h1 { font-size: 20px; margin: 0 0 6px; }
+h1 + label { margin-top: 16px; }
+h2 { font-size: 15px; margin: 0 0 10px; }
+p { margin: 0 0 14px; }
+.muted { color: var(--muted); }
+.small { font-size: 12.5px; }
+label { display: block; font-weight: 600; margin: 0 0 12px; }
+label .muted { font-weight: 400; }
+input[type=text], input[type=password], input[type=number], select {
+  display: block; width: 100%; margin-top: 5px; font: inherit; color: inherit; background: var(--panel-2);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; transition: border-color .16s ease;
+}
+input:focus, select:focus { outline: none; border-color: var(--accent); }
+label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: inherit; color: inherit; cursor: pointer;
+  border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 7px 13px; white-space: nowrap; text-decoration: none;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+.btn:hover { background: var(--hover); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.danger { color: var(--danger); }
+.btn.small { padding: 4px 9px; font-size: 12.5px; }
+.btn.wide { width: 100%; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row.end { justify-content: flex-end; }
+.grow { flex: 1; }
+.msg { min-height: 1.5em; margin: 4px 0 10px; font-size: 13px; color: var(--muted); }
+.msg:empty { min-height: 0; margin: 0; } /* (no message: no room kept for one) */
+form > .btn.wide { margin-top: 4px; }
+.msg.error { color: var(--danger); }
+.msg.ok { color: var(--accent); }
+.links { text-align: center; margin-top: 14px; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
+section + section { margin-top: 22px; }
+table { width: 100%; border-collapse: collapse; }
+table + .row { margin-top: 14px; } /* (buttons under a list: apart from its last line) */
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; }
+td .row { flex-wrap: nowrap; justify-content: flex-end; }
+/* the users' buttons: a narrow column each, as wide as its widest; the name takes the rest */
+td.act { width: 1%; white-space: nowrap; padding-left: 4px; padding-right: 4px; }
+td.act:last-child { padding-right: 6px; }
+.tag { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 99px; background: var(--hover); color: var(--muted); }
+.tag.accent { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--accent); }
+/* suspended: an outlined chip a little apart from the name; always there, hidden unless suspended (see admin.js) */
+.tag.off { background: transparent; color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); margin-left: 10px; padding: 0 7px; }
+.tag.ghost { visibility: hidden; }
+.radios label { font-weight: 400; display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
+.radios label b { font-weight: 600; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 14px; align-items: center; }
+/* (each row's label and value on one middle line, whatever the value: a path in the code font, a button) */
+dt, dd { min-height: 26px; display: flex; align-items: center; }
+dt { color: var(--muted); }
+dd { margin: 0; overflow-wrap: anywhere; }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
+.foot { color: var(--muted); font-size: 12px; text-align: center; }
+.foot a { color: inherit; }
+@media (max-width: 640px) { .hide-narrow { display: none; } }
+.steps { margin: 12px 0 0; padding-left: 20px; }
+.manual { color: var(--muted); font-size: 13px; }
+.gh-mark { display: inline-block; width: 1em; height: 1em; margin-right: .3em; vertical-align: -.14em; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z'/></svg>") center / contain no-repeat; mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z'/></svg>") center / contain no-repeat; } /* the GitHub mark, in the link's colour */
+.no-ext-card code { background: var(--hover); padding: 0 4px; border-radius: 4px; }
+.steps li { margin-bottom: 6px; }
+/* (until it's known whether the extension is connected here, nothing shows: then the form, or how to connect,
+   with the logo and the footer where they'll stay) */
+body[data-checking] .wrap { visibility: hidden; }
+/* how to connect: as wide as the dashboard's own notice */
+.card.notice { max-width: 520px; padding: 28px; }
+
+/* a password field's show / hide button, inside its right end: it shows how the text is now (hidden: the eye
+   slashed; shown: the eye, in the accent colour), the slash drawing out and in as it changes */
+.pw { position: relative; display: block; }
+label .pw { margin-top: 5px; }
+.pw input { margin: 0; padding-right: 40px; }
+.pw-eye {
+  position: absolute; top: 50%; right: 5px; translate: 0 -50%; width: 30px; height: 30px; display: grid; place-items: center;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; padding: 0;
+  transition: color .16s ease, background-color .16s ease;
+}
+.pw-eye:hover { color: var(--text); background: var(--hover); }
+.pw-eye.shown { color: var(--accent); }
+.pw-eye .slash { stroke-dasharray: 23; stroke-dashoffset: 0; transition: stroke-dashoffset .28s cubic-bezier(.22, 1, .36, 1); }
+.pw-eye.shown .slash { stroke-dashoffset: 23; }
+
+/* ---------- controls, as the dashboard's ---------- */
+.btn { transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease, scale .12s ease; }
+/* the accent's own buttons answer the pointer too (their colour set over .btn's hover): a shade deeper (lighter in dark),
+   a soft glow under them; pressed, they give a little */
+.btn.primary:is(:hover, .hover):not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 84%, var(--text)); border-color: color-mix(in srgb, var(--accent) 84%, var(--text));
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.btn:active:not(:disabled) { scale: .97; }
+.btn.danger:hover { background: color-mix(in srgb, var(--danger) 10%, var(--panel)); }
+/* checkboxes: the dashboard's; radios: the same, round */
+input[type=checkbox], input[type=radio] {
+  appearance: none; flex: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0;
+  border: 1.5px solid color-mix(in srgb, var(--border), var(--text) 28%); border-radius: 4.5px; background: var(--panel);
+  cursor: pointer; vertical-align: -3px; transition: background-color .16s ease, border-color .16s ease;
+}
+input[type=radio] { border-radius: 50%; margin-top: 2px; }
+input[type=checkbox]:hover, input[type=radio]:hover { border-color: color-mix(in srgb, var(--border), var(--text) 50%); }
+input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
+input[type=radio]:checked { border-color: var(--accent); }
+input[type=checkbox]::before, input[type=radio]::before {
+  content: ''; width: 10px; height: 10px; background: var(--on-accent, #fff); transform: scale(0);
+  transition: transform .2s cubic-bezier(.22, 1.3, .36, 1);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.6 5.2 4 7.5l4.4-4.9' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+input[type=radio]::before { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); mask: none; }
+input:checked::before { transform: scale(1); }
+/* number fields: − / + beside the value, as the dashboard's (see stepper in pages.js) */
+.stepper {
+  display: flex; align-items: stretch; margin-top: 5px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--panel-2); overflow: hidden; transition: border-color .16s ease;
+}
+.stepper:hover { border-color: color-mix(in srgb, var(--border), var(--text) 18%); }
+.stepper:focus-within { border-color: var(--accent); }
+.stepper input { flex: 1; min-width: 0; margin: 0; border: 0; border-radius: 0; background: transparent; font-variant-numeric: tabular-nums; appearance: textfield; }
+.stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.step-btn {
+  flex: none; display: grid; place-items: center; width: 34px; padding: 0; border: 0; border-left: 1px solid var(--border);
+  background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; transition: background-color .16s ease, color .16s ease;
+}
+.step-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.step-btn span { transition: transform .18s cubic-bezier(.34, 1.32, .64, 1); }
+.step-btn:active:not(:disabled) span { transform: scale(.78); transition-duration: .06s; }
+.step-btn:disabled { opacity: .35; cursor: default; }
+/* a user's role: two choices side by side, the one they have filled in */
+.seg { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; width: max-content; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+/* (its own width, not the narrowest the table would give it: its two halves alike, each the longer word's, the
+   highlight (half of it) over either exactly, in any language) */
+.seg button { position: relative; font: inherit; font-size: 12.5px; padding: 4px 9px; border: 0; background: transparent; color: var(--muted); cursor: pointer; transition: background-color .16s ease, color .2s ease; }
+/* (the filled part: under the one chosen, sliding across as it changes) */
+.seg-pill { position: absolute; top: 0; bottom: 0; left: 0; width: 50%; background: color-mix(in srgb, var(--accent) 18%, var(--panel)); }
+.seg-pill.second { transform: translateX(100%); }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button:hover:not(.on) { background: var(--hover); color: var(--text); }
+.seg button.on { color: var(--accent); font-weight: 600; cursor: default; }
+.seg button:disabled:not(.on) { opacity: .45; cursor: default; }
+/* a new password, in place of its button: click to copy */
+.newpw { justify-content: center; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; padding: 3px 8px; border-radius: 6px; border: 1px dashed var(--accent); color: var(--accent); background: transparent; cursor: copy; }
+/* rows and messages beside buttons sit on one line */
+.row .msg { margin: 0; min-height: 0; }
+/* dialogs (in place of the browser's): spring in, fade out */
+dialog.modal {
+  width: min(420px, calc(100vw - 32px)); border: 1px solid var(--border); border-radius: 14px; padding: 22px; background: var(--panel); color: var(--text);
+  box-shadow: 0 10px 40px rgba(0,0,0,.25);
+}
+dialog.modal::backdrop { background: rgba(0,0,0,.3); }
+dialog.modal h2 { margin: 0 0 8px; font-size: 16px; }
+dialog.modal p { margin: 0 0 16px; color: var(--muted); }
+dialog.modal input { margin: 0 0 16px; }
+dialog.modal .row { justify-content: flex-end; }
+/* the sign-in page's buttons: one wide, or two side by side (sign in, sign up) */
+.row.pair { margin-top: 4px; flex-wrap: nowrap; }
+.row.pair .btn { flex: 1; }
+/* a field with a button beside it (the username's check), the two the same height, on one line */
+.field-row { display: flex; gap: 8px; align-items: stretch; margin-top: 5px; }
+.field-row input { margin: 0; flex: 1; min-width: 0; }
+.field-row .btn { flex: none; }
+.field-msg { display: block; font-weight: 400; font-size: 12.5px; color: var(--muted); }
+.field-msg:empty { display: none; }
+.field-msg.ok { color: var(--accent); }
+.field-msg.error { color: var(--danger); }
+#add-form { margin-top: 12px; }
+#add-msg:not(:empty) { margin: 10px 0 0; }
+
+/* two things in one place, as wide as the wider, one shown (the suspend button's two labels; reset and the new
+   password it made) */
+.swap, .pw-slot { display: inline-grid; align-items: center; }
+.swap > *, .pw-slot > * { grid-area: 1 / 1; }
+.swap > :nth-child(2), .swap.second > :first-child, .pw-slot > .newpw, .pw-slot.second > .btn { visibility: hidden; }
+.swap.second > :nth-child(2), .pw-slot.second > .newpw { visibility: visible; }
+.pw-slot > * { width: 100%; }
+td .who { white-space: nowrap; }
+
+/* a message line that keeps its room, empty or not (nothing below it moves as one comes) */
+.msg.keep, .msg.keep:empty { min-height: 1.5em; margin: 4px 0 10px; }
+
+/* the security settings: side by side, the fields lined up at the bottom whatever their labels' length */
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; align-items: end; }
+.fields label { margin-bottom: 4px; }
+dl + p.small { margin: 0 0 6px; }
+
+/* a number whose 0 means "off" says so in place of the 0 (as the dashboard's) */
+.stepper { position: relative; }
+.step-zero { position: absolute; left: 0; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 11px; color: var(--muted); pointer-events: none; opacity: 0; font-weight: 400; }
+.stepper.zero input:not(:focus) { color: transparent; }
+.stepper.zero:not(:focus-within) .step-zero { opacity: 1; }
+
+/* fields and buttons going still while the page waits (signing in): they fade back */
+input, .btn, .pw-eye { transition: border-color .16s ease, background-color .16s ease, color .16s ease, opacity .2s ease, scale .12s ease; }
+input:disabled { opacity: .55; cursor: default; }
+.pw:has(input:disabled) .pw-eye { opacity: .55; pointer-events: none; }
+
+/* toasts, as the dashboard's: at the bottom, in the theme's colours; a click puts one away */
+#toast { position: fixed; bottom: 32px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+.toast-item {
+  background: var(--panel); color: var(--text); border: 1px solid var(--border); padding: 8px 14px; border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0,0,0,.16); pointer-events: auto; cursor: pointer; white-space: nowrap; transition: scale .12s ease;
+}
+.toast-item:active { scale: .97; }
+
+/* the username's check: a button, then (asked) a circle: green with a tick, or red with a cross; clicked again,
+   it asks again. Typing turns it back into the button (see login.js) */
+.check-btn { position: relative; overflow: hidden; transition: background-color .2s ease, border-color .2s ease, color .2s ease, border-radius .28s ease, scale .12s ease; }
+.check-btn .lbl { transition: opacity .16s ease; }
+.check-btn svg { position: absolute; inset: 0; margin: auto; width: 18px; height: 18px; opacity: 0; }
+.check-btn svg path { stroke-dasharray: 20; stroke-dashoffset: 20; }
+.check-btn.done { border-radius: 50%; padding: 0; color: #fff; }
+.check-btn.done .lbl { opacity: 0; }
+.check-btn.ok { background: #2f9e5b; border-color: #2f9e5b; }
+.check-btn.bad { background: var(--danger); border-color: var(--danger); }
+.check-btn.ok .tick, .check-btn.bad .cross { opacity: 1; }
+.check-btn.ok .tick path, .check-btn.bad .cross path { stroke-dashoffset: 0; transition: stroke-dashoffset .32s cubic-bezier(.22, 1, .36, 1) .12s; }
+.check-btn.busy .lbl { opacity: .4; }
+
+/* A page comes up as it shows: its parts rise in one after another (the sign-in page once it knows what to show,
+   see login.js). Going between the server's pages and the dashboard, the page left fades out meanwhile. */
+@keyframes rise-in { from { opacity: 0; transform: translateY(10px) scale(.99); } }
+body:not([data-checking]) .wrap > * { animation: rise-in .42s cubic-bezier(.22, 1, .36, 1) both; }
+html.reloaded .wrap > * { animation: none !important; } /* (reloaded: as it was, at once; see look.js) */
+.wrap > :nth-child(2) { animation-delay: .05s !important; }
+.wrap > :nth-child(3) { animation-delay: .1s !important; }
+.wrap > :nth-child(4) { animation-delay: .15s !important; }
+.wrap > :nth-child(5) { animation-delay: .2s !important; }
+.wrap > :nth-child(n+6) { animation-delay: .25s !important; }
+@view-transition { navigation: auto; types: page; }
+html:active-view-transition-type(page)::view-transition-old(root) { animation: .16s ease-in both page-out; }
+html:active-view-transition-type(page)::view-transition-new(root) { animation: none; }
+@keyframes page-out { to { opacity: 0; } }
+
+/* (signing in: who to ask, should the password be forgotten) */
+.forgot { margin: 14px 0 0; text-align: center; }
+#back + .forgot { margin-top: 6px; }
+
+/* the dashboard's loading spinner, shown on the way to it (see go in pages.js): the same as the dashboard's own,
+   in the same place */
+.boot { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: var(--bg); }
+.boot-ring { position: relative; width: 132px; height: 132px; display: grid; place-items: center; }
+.boot-ring svg { position: absolute; inset: 0; animation: boot-turn 2s linear infinite; }
+.boot-ring circle { fill: none; stroke-width: 4; }
+.boot-ring .arc { stroke-width: 6; }
+.boot-ring .track { stroke: color-mix(in srgb, var(--accent) 16%, transparent); }
+.boot-ring .arc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 1 289; transform-origin: center; animation: boot-arc 1.5s ease-in-out infinite; }
+.boot-ring .logo { width: 72px; height: 72px; animation: boot-bob 1.5s ease-in-out infinite; }
+@keyframes boot-turn { to { transform: rotate(1turn); } }
+@keyframes boot-arc {
+  0% { stroke-dasharray: 1 289; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 150 289; stroke-dashoffset: -35; }
+  100% { stroke-dasharray: 150 289; stroke-dashoffset: -288; }
+}
+@keyframes boot-bob { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-2px) scale(1.04); } }
+
+/* where the database is, and the button to move it (see admin.js), on one line as long as there's room */
+.db-where { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.db-where code { margin-right: 2px; }
+#db-move { margin: 0 0 14px; }
+#db-move .msg:not(:empty) { margin: 8px 0 0; }
+
+/* a button waiting on something long (the Save dialog on the server's computer): it breathes */
+@keyframes breathe { 50% { opacity: .55; } }
+.btn.busy { animation: breathe 1.2s ease-in-out infinite; }
+dd > * { min-width: 0; overflow-wrap: anywhere; }
+
+/* the profile photo, or the name's first letter in the accent colour, in a circle */
+.avatar {
+  flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--accent); font-weight: 600; font-size: 14px; user-select: none;
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* (an account's own accent colour: see tint in pages.js) */
+[data-tint] { --accent: oklch(.66 .16 var(--hue)); }
+[data-tint="orange"] { --accent: #e8822f; }
+[data-tint="mono"] { --accent: #18171a; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) [data-tint] { --accent: oklch(.75 .13 var(--hue)); }
+  :root:not([data-theme="light"]) [data-tint="orange"] { --accent: #f29a52; }
+  :root:not([data-theme="light"]) [data-tint="mono"] { --accent: #f4f2ef; }
+}
+:root[data-theme="dark"] [data-tint] { --accent: oklch(.75 .13 var(--hue)); }
+:root[data-theme="dark"] [data-tint="orange"] { --accent: #f29a52; }
+:root[data-theme="dark"] [data-tint="mono"] { --accent: #f4f2ef; }
+.avatar.big { width: 64px; height: 64px; font-size: 26px; }
+.profile { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; }
+.profile-text { flex: 1; min-width: 0; }
+.profile-text h1 { margin-bottom: 2px; }
+.profile-text p { margin-bottom: 0; }
+
+/* the photo's edit button: a small round one over its lower right edge */
+.avatar-wrap { position: relative; flex: none; }
+.avatar-edit {
+  position: absolute; right: -3px; bottom: -3px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; padding: 0;
+  border: 1px solid var(--border); background: var(--panel); color: var(--muted); cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0,0,0,.14); transition: scale .12s ease, color .16s ease, border-color .16s ease;
+}
+/* (the panel's colour: white in the light theme, dark in the dark one; the icon grey, the accent under the pointer) */
+.avatar-edit:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); scale: 1.06; }
+.avatar-edit:active { scale: .94; }
+.avatar-edit:focus-visible { outline-offset: 2px; }
+
+/* removing the photo: the same little button over its upper right edge, red under the pointer */
+.avatar-remove { top: -3px; bottom: auto; }
+.avatar-remove:hover { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+
+/* the sign-in page at the limit of accounts here: pick one to sign out of first */
+.choose { margin: 10px 0 14px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.choose p { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.choose-list { display: flex; flex-direction: column; gap: 2px; }
+.choose-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color .16s ease, opacity .2s ease;
+}
+.choose-row:hover:not(:disabled) { background: var(--hover); transition-duration: .05s; }
+.choose-row:disabled { cursor: default; }
+.choose-row.out { opacity: .4; }
+.choose-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choose-out { font-size: 12.5px; color: var(--muted); transition: color .16s ease; }
+.choose-row:hover:not(:disabled) .choose-out { color: var(--danger); }
+
+/* the account page's heading: the name, to click and change in place (a pencil shows under the pointer) */
+.name-edit { cursor: text; border-radius: 6px; margin: 0 -6px 2px; padding: 0 6px; transition: background-color .16s ease; display: block; width: calc(100% + 12px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; padding-right: 30px; }
+.name-edit:hover { background: var(--hover); transition-duration: .05s; }
+.name-edit::after {
+  content: ''; position: absolute; right: 8px; top: 50%; translate: 0 -50%; width: 14px; height: 14px; background: var(--muted); opacity: 0; transition: opacity .16s ease;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.name-edit:hover::after, .name-edit:focus-visible::after { opacity: 1; }
+.name-edit.unnamed { color: var(--muted); }
+.name-input {
+  font-size: 20px !important; font-weight: 700 !important; padding: 0 30px 0 5px !important; margin: 0 -6px 2px !important; width: calc(100% + 12px) !important; line-height: 1.3;
+  /* (the pencil at its right end while editing too, in the accent colour) */
+  background-repeat: no-repeat !important; background-position: right 8px center !important; background-size: 14px 14px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a958f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'/%3E%3C/svg%3E") !important;
+}
+
+/* signed-in devices: one a row, the device and when, a sign-out at its end (red once asked) */
+.devices { display: flex; flex-direction: column; margin: 0 0 12px; }
+.device { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.device:last-child { border-bottom: 0; } /* (nothing between the last and the button under the list) */
+.device-text { flex: 1; min-width: 0; }
+.device-name { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.device-out { flex: none; transition: background-color .16s ease, color .16s ease, border-color .16s ease, scale .12s ease; }
+.device-out.armed { background: var(--danger); border-color: var(--danger); color: #fff; }
+
+/* two-step sign-in: the steps, the QR code (black on white in either theme) beside its secret, the first code */
+.twofa-setup { margin-top: 12px; }
+.twofa-qr { display: flex; align-items: center; gap: 16px; margin: 10px 0 12px; flex-wrap: wrap; }
+.qr { flex: none; width: 152px; height: 152px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: #fff; }
+.qr svg { width: 100%; height: 100%; display: block; }
+.secret { font-size: 13px; letter-spacing: .04em; word-break: break-all; }
+.code-input { width: 140px !important; flex: none; font-variant-numeric: tabular-nums; letter-spacing: .2em; text-align: center; font-size: 16px !important; margin: 0 !important; }
+.twofa-state { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.codes { margin-top: 12px; padding: 12px; border: 1px dashed var(--accent); border-radius: 10px; }
+.codes h3 { font-size: 14px; margin: 0 0 4px; }
+.code-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px 12px; margin: 6px 0 10px; }
+.code-grid code { font-size: 13.5px; }
+
+/* the sign-in page's second step: its links, as text */
+.code-links { margin: -4px 0 8px; color: var(--muted); }
+.link-btn { border: 0; padding: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
+#code { font-variant-numeric: tabular-nums; letter-spacing: .12em; }
+
+/* (the admin list: two-step sign-in on, a blue chip beside the name) */
+:root { --blue: #2f6fe0; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --blue: #6ea2ff; } }
+:root[data-theme="dark"] { --blue: #6ea2ff; }
+.tag.off + .tag.twofa { margin-left: 6px; } /* (after Suspended; on its own, where Suspended would be) */
+.tag.twofa { margin-left: 10px; background: transparent; color: var(--blue); border: 1px solid color-mix(in srgb, var(--blue) 45%, transparent); padding: 0 6px; }
+
+/* the devices' pages: ‹ 1 / 2 › under the list */
+.pager { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 0 12px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pager-btn {
+  width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel); color: var(--text);
+  font-size: 16px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0 0 2px; transition: background-color .16s ease, scale .12s ease;
+}
+.pager-btn:hover:not(:disabled) { background: var(--hover); transition-duration: .05s; }
+.pager-btn:active:not(:disabled) { scale: .92; }
+.pager-btn:disabled { opacity: .35; cursor: default; }
+
+.twofa-steps { margin: 0 0 4px; font-size: 13px; }
+.twofa-steps li { margin-bottom: 2px; }
+
+/* hover as the dashboard's: lit at once under the pointer, fading back as it leaves */
+.btn:hover, .pw-eye:hover, .seg button:hover, .step-btn:hover, .avatar-edit:hover, .device-out:hover, .link-btn:hover { transition-duration: .05s; }
+
+/* the sign-in page's options, under the password: two small ticks side by side */
+.login-opts { gap: 6px 18px; margin: -4px 0 10px; }
+.login-opts label.check { margin: 0; font-size: 13px; color: var(--muted); }
+
+/* a heading with a round (i) beside it: under the pointer (or focused), what the thing gives */
+.with-info { display: flex; align-items: center; gap: 8px; }
+.info-dot {
+  position: relative; display: inline-grid; place-items: center; color: var(--muted); cursor: help; transition: color .16s ease;
+}
+/* (the dashboard's About icon: an i in a ring, in the accent under the pointer) */
+.info-dot:hover, .info-dot:focus-visible, .info-dot.open { color: var(--accent); transition-duration: .05s; outline: none; }
+.info-tip {
+  position: absolute; left: -10px; top: calc(100% + 8px); z-index: 20; width: min(340px, calc(100vw - 48px)); translate: 0 4px; padding: 10px 12px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.16);
+  font-size: 13px; font-weight: 400; line-height: 1.5; font-style: normal; text-align: left; cursor: default;
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .16s ease, translate .16s ease, visibility 0s linear .16s;
+}
+.info-dot:hover .info-tip, .info-dot:focus-visible .info-tip, .info-dot.open .info-tip { opacity: 1; visibility: visible; translate: 0 0; transition: opacity .16s ease, translate .16s ease, visibility 0s; }
+.info-tip b { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
+.info-tip ul { margin: 0; padding-left: 18px; }
+.info-tip li { margin-bottom: 2px; }
+/* a switch: the round knob slides along as it turns on */
+input.switch {
+  appearance: none; width: 34px; height: 20px; border-radius: 99px; border: 0; margin: 0; flex: none; cursor: pointer; position: relative;
+  background: color-mix(in srgb, var(--border), var(--text) 18%); transition: background-color .2s ease;
+}
+input.switch::before {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; mask: none;
+  transform: none; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: translate .24s cubic-bezier(.34, 1.4, .64, 1);
+}
+input.switch:checked { background: var(--accent); }
+input.switch:checked::before { translate: 14px 0; transform: none; }
+input.switch:disabled { opacity: .5; cursor: default; }
+
+/* (the switch waiting on the computer: it can't be pressed again meanwhile, and doesn't dim) */
+input.switch.waiting { pointer-events: none; }
+.ts-state { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ts-state p { margin: 0; flex: 1; min-width: 200px; }
+.ts-state > .btn { margin-left: auto; flex: none; } /* (Refresh always at the right end) */
+
+dd.crossfade { display: grid; align-items: center; }
+dd.crossfade > * { grid-area: 1 / 1; }
+
+/* (the Tailscale mark: its nine dots, the T dark, in the heading's colour) */
+.ts-logo { flex: none; margin-right: -2px; }
+
+.ts-note { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); }
+.ts-note p { margin: 0; flex: 1; min-width: 200px; }
+
+/* the users' rows: the name, the username and its chips on one line, in the row's middle; the date on one line */
+#users .pic { width: 32px; padding-right: 4px; } /* (a little room before the name) */
+#users td.pic { border-bottom: 0; box-shadow: inset 0 -1px 0 var(--border); }
+/* (the names' column: as wide as its widest row (see fitNames), giving way only when there's no room) */
+#users td.user { position: relative; width: var(--names-full, 200px); min-width: var(--names, 120px); height: 49px; vertical-align: middle; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--border); }
+#users .user-line { display: flex; align-items: center; min-width: 0; contain: inline-size; } /* (its words don't widen the column: the column's width is set, see fitNames) */
+#users .who { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; white-space: nowrap; }
+#users .who > * { flex: none; white-space: pre; }
+#users .who > b.cut { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* (only the name gives way; the ID stays whole) */
+#users .tag { flex: none; line-height: 18px; }
+#users td { position: relative; }
+th > span { display: inline-block; } /* (a column head, to slide as its column moves) */ /* (what was there fades where it stood, over the cell: see ghost in admin.js) */
+#users [data-f="seen"] { display: inline-block; } /* (to slide, as the name before it grows or shrinks) */
+#users td.hide-narrow { min-width: 90px; white-space: nowrap; } /* (just after the names, the room left over its own; one line: the names give way instead) */
+
+/* the security record: a row a happening (when, what, whose, from where); failures in red */
+.ev-head { margin-bottom: 8px; gap: 8px; }
+.ev-head h2 { margin: 0; }
+.ev-head select { width: auto; margin: 0; padding-top: 5px; padding-bottom: 5px; font-size: 13px; }
+.ev-fails { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+/* over the record: the failures on the left, the pages on the right, on one line (wrapping under on a narrow screen) */
+.ev-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 8px; min-height: 30px; }
+.ev-bar > :first-child { flex: 1 1 auto; min-width: 0; }
+.ev-bar > h2 { margin: 0; }
+.ev-bar .ev-pager { margin-left: auto; }
+.ev-fails b { margin-right: 2px; }
+.events { position: relative; display: flex; flex-direction: column; margin: 0 0 8px; }
+/* the record's pages: ‹ [n] / N › under it */
+.ev-pager { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.ev-pager .btn { min-width: 32px; justify-content: center; font-size: 15px; line-height: 1; }
+.ev-page { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.ev-page input { margin: 0; padding: 4px 6px; text-align: center; appearance: textfield; font-variant-numeric: tabular-nums; }
+.ev-page input::-webkit-inner-spin-button, .ev-page input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.event { display: grid; grid-template-columns: 150px minmax(120px, 1fr) minmax(100px, .8fr) minmax(140px, 1fr); gap: 12px; align-items: start; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; } /* (each column from the top of the row, however many lines one takes) */
+.event:last-child { border-bottom: 0; }
+.event.bad .ev-what { color: var(--danger); }
+.ev-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a day's heading: the rows under it that day's */
+.ev-day { padding: 12px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); } /* (its rows straight under it, no line between) */
+.ev-day:first-child { padding-top: 2px; }
+/* one that went wrong: a mark before it (failed: red; held off: amber) */
+.ev-mark { display: inline-grid; place-items: center; width: 15px; height: 15px; margin-right: 6px; border-radius: 50%; font-size: 10px; font-weight: 700; color: #fff; vertical-align: 1px; }
+.ev-mark.bad { background: var(--danger); }
+.ev-mark.warn { background: #d9a400; }
+.ev-count { display: inline-block; margin-left: 5px; padding: 0 6px; border-radius: 99px; background: var(--hover); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* the admin page's: when (the time), whose (photo, name, username), what, from where */
+#events .event, #ev-cols { grid-template-columns: 76px minmax(100px, .8fr) minmax(150px, 1.5fr) minmax(100px, .8fr) minmax(100px, .9fr) minmax(84px, .7fr); gap: 12px; line-height: 22px; }
+.ev-device, .ev-ip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* the record's column heads: as the rows lay out, quieter */
+#ev-cols { padding: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
+#ev-cols[hidden] { display: none; }
+#ev-cols + .events > .ev-day:first-child { padding-top: 8px; } /* (a line as tall as a photo: each column's first line level with the others') */
+.ev-who { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.ev-who .avatar { flex: none; width: 22px; height: 22px; font-size: 11px; }
+.ev-who .ev-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ev-who .muted { flex: none; }
+.ev-when { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* which to show: all, or one kind, or what went wrong (chips; the chosen in the accent) */
+.ev-show { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.ev-show button { font: inherit; font-size: 12.5px; padding: 3px 11px; border-radius: 99px; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; transition: background-color .16s ease, color .16s ease, border-color .16s ease; }
+.ev-show button:hover:not(.on) { background: var(--hover); color: var(--text); }
+.ev-show button.on { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); font-weight: 600; }
+/* the account page's: what and when on a line, from where under it ("This browser" for this one) */
+.event.mine { grid-template-columns: 1fr auto; row-gap: 0; }
+.event.mine .ev-where { grid-column: 1 / -1; }
+.ev-here { margin-left: 8px; font-size: 11px; padding: 0 6px; line-height: 16px; background: color-mix(in srgb, var(--accent) 16%, var(--panel)); color: var(--accent); }
+@media (max-width: 700px) {
+  /* (narrow: the time and whose on a line, what under it, from where under that) */
+  #events .event { grid-template-columns: auto 1fr; row-gap: 2px; column-gap: 10px; }
+  #events .ev-what { grid-column: 1 / -1; }
+  #events .ev-target:empty { display: none; }
+  #ev-cols { display: none; }
+}
+
+/* drop-downs, as the dashboard's: a chevron instead of the native arrow; where the browser lets the list be
+   styled (appearance: base-select), it drops in from the field, the chevron flips, the chosen one in the accent */
+select {
+  appearance: none; padding-right: 30px; cursor: pointer; transition: border-color .16s ease;
+  background: var(--panel-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='16' height='16' fill='none' stroke='%23999' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 9px center;
+}
+select:hover { border-color: color-mix(in srgb, var(--border), var(--text) 18%); }
+@supports (appearance: base-select) {
+  select, select::picker(select) { appearance: base-select; }
+  select { display: flex; align-items: center; background-image: none; padding-right: 8px; }
+  select:open { border-color: var(--accent); }
+  select::picker-icon {
+    content: ''; width: 16px; height: 16px; margin-left: auto; padding-left: 6px; background: currentColor; color: var(--muted);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: rotate .26s cubic-bezier(.34, 1.32, .64, 1);
+  }
+  select:open::picker-icon { rotate: 180deg; }
+  select::picker(select) {
+    margin-top: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); color: var(--text);
+    box-shadow: 0 8px 28px rgba(0,0,0,.16); max-height: min(320px, 60vh);
+    opacity: 0; transform: translateY(-6px) scale(.97); transform-origin: top center;
+    transition: opacity .16s ease, transform .26s cubic-bezier(.34, 1.32, .64, 1), overlay .26s allow-discrete, display .26s allow-discrete;
+  }
+  select:open::picker(select) { opacity: 1; transform: none; }
+  @starting-style { select:open::picker(select) { opacity: 0; transform: translateY(-6px) scale(.97); } }
+  select option { padding: 6px 8px; border-radius: 6px; font-weight: 400; transition: background-color .12s ease; }
+  select option:is(:hover, :focus-visible) { background: var(--hover); outline: none; }
+  select option:checked { color: var(--accent); font-weight: 600; }
+  select option::checkmark { order: 1; margin-left: auto; padding-left: 10px; color: var(--accent); }
+}
+.ev-head select { min-width: 150px; }
+
+/* (a button going still or coming back: it fades, not snaps) */
+.btn { transition: background-color .16s ease, border-color .16s ease, color .16s ease, opacity .24s ease, scale .12s ease; }
+
+.no-account { font-style: normal; }
+
+/* the account page, the server's only admin: their account can't be deleted, said in red in place of the button */
+.only-admin { margin: 0; color: var(--danger); white-space: pre-line; } /* (as big as the note above it: .small) */
+
+/* the users' rows: the role, then a "⋯" for the rest (see openRowMenu in admin.js) */
+#users .more { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; }
+#users .more svg { fill: currentColor; }
+#users .more[aria-expanded="true"] { background: var(--hover); }
+.row-menu { position: fixed; inset: auto; margin: 0; min-width: 180px; padding: 4px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--panel); color: var(--text); box-shadow: 0 8px 28px rgba(0,0,0,.16); }
+.row-menu button { display: block; width: 100%; text-align: left; font: inherit; font-size: 13.5px; padding: 7px 10px; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; transition: background-color .12s ease; }
+.row-menu button:hover, .row-menu button:focus-visible { background: var(--hover); outline: none; }
+.row-menu button.danger { color: var(--danger); }
+.row-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 2px; }
+/* a new password: on a line of its own under its row */
+#users .pw-row td { padding-top: 0; vertical-align: top; }
+#users tr:has(+ .pw-row) td { border-bottom: 0; box-shadow: none; } /* (the row and its new password: one, no line between) */
+#users .pw-box { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow: hidden; padding: 0 0 10px; }
+#users .pw-done { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 17px; line-height: 1; cursor: pointer; transition: background-color .12s ease, color .12s ease; }
+#users .pw-done:hover { background: var(--hover); color: var(--text); }
+
+/* under one's own record: what to do if something there wasn't you */
+.ev-act { margin: 8px 0 0; }
+.ev-act .link-btn { font-size: inherit; }
+
+/* a page that couldn't be shown (error.html): its number large, in the accent, over what it means */
+.err-card { text-align: left; }
+.err-code { margin: 0 0 4px; font-size: 56px; line-height: 1; font-weight: 600; letter-spacing: -.02em; color: var(--accent); font-variant-numeric: tabular-nums;
+  animation: err-in .6s cubic-bezier(.34, 1.32, .64, 1) .08s backwards; }
+@keyframes err-in { from { opacity: 0; transform: translateY(8px) scale(.92); } }
+.err-card h1 { margin-top: 6px; }
+.err-card .row { flex-wrap: wrap; }
+
+/* not connected, tabcat installed: this server's address; connect to it, and below, find another */
+.notice .asked { font-weight: 600; overflow-wrap: anywhere; margin: 0 0 10px; }
+.notice .stack { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.notice .stack .btn { justify-content: center; text-align: center; text-decoration: none; }
+
+/* selected text: in the theme's accent, not the browser's blue (the text keeps its own colour) */
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.backup-same { margin-top: 2px; }

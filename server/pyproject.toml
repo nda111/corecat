@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "corecat-server"
+dynamic = ["version"]
+description = "The CSW Studio apps' server core: accounts, sync, shares, the admin page and backups, with each app as a plugin"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+# (segno: the two-step sign-in's QR code; zeroconf: <name>.local, see mdns.py; packaging: the apps' corecat ranges)
+dependencies = ["fastapi>=0.110", "uvicorn>=0.27", "segno>=1.5", "zeroconf>=0.131", "packaging>=23"]
+
+# (working on it: uv sync, then uv run python tests/<file>.py)
+[dependency-groups]
+dev = ["httpx", "pyflakes"]
+
+[tool.setuptools.dynamic]
+version = { attr = "corecat.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["corecat*"]
+
+[tool.setuptools.package-data]
+corecat = ["pages/*"]

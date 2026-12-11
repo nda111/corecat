@@ -1,0 +1,476 @@
+"""What every part of the server shares: the database, who is asking, the security record, reading a request's body,
+the guard in front of the API, and telling open pages what changed. Made once per server (see make), handed to each
+part of it (routes/*.py) and to the apps (plugin.py)."""
+import asyncio
+import ipaddress
+import json
+import re
+import time
+from collections import deque
+from types import SimpleNamespace
+
+from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+
+from . import auth
+from .limits import *  # noqa: F401,F403
+
+
+def make(app, config, db, plugins) -> SimpleNamespace:
+    hooks = plugins.hooks  # (the apps' hooks: tidy, signout, session_ended; see plugin.App.on)
+
+    def fire(kind, *args):
+        """The apps' hooks for kind, each in turn; one failing doesn't stop the rest."""
+        for f in hooks[kind]:
+            try:
+                f(*args)
+            except Exception as e:
+                print(f'{config.name}: an app failed on {kind}: {e}')
+
+    def signed_out(token):
+        """A browser signed out of an account (or gone over to another): the apps told (tabcat: its tabs no longer shown)."""
+        if token:
+            fire('signout', auth.token_hash(token)[:16])
+
+    def tidy():
+        db.purge_sessions()
+        db.purge_events()
+        db.purge_invites()
+        db.run('delete from mail where deleted is not null and deleted < ?', time.time() - MAIL_KEEP_DAYS * 86400)
+        fire('tidy')  # (the apps' own: see plugin.App.on; one failing, the rest go on)
+
+    tickets: dict[str, tuple] = {}  # (two-step sign-ins half done: ticket -> (user id, until when, kept signed in, wrong codes); see login)
+    TICKET_TRIES = 5
+    throttle = auth.Throttle(lambda: (int(db.setting('login_tries')), int(db.setting('login_lock_minutes')) * 60))
+
+    # ---------- who is asking ----------
+
+    # ---------- tokens: a hub's (or an extension's) Authorization: Bearer, as a browser's cookie ----------
+    # A token is a session of its own kind (see auth.new_token). It's taken for the apps it was given for
+    # (/api/<app>/...), and, of the server's own API, only what a hub needs (TOKEN_CORE): never the admin's, nor
+    # the account's settings, which the server's own pages are for. A cookie never stands for a token, nor a token
+    # for a cookie.
+    TOKEN_CORE = (('GET', '/api/core/me'), ('DELETE', '/api/core/token'), ('GET', '/api/core/users/search'))  # (and the bus: routes/bus.py)
+    AVATAR_PATH = re.compile(r'^/api/core/users/\d+/avatar$')
+
+    def bearer(request) -> str | None:
+        """The token a request carries in Authorization: Bearer, if any."""
+        h = request.headers.get('authorization', '')
+        return h[7:].strip() or None if h[:7].lower() == 'bearer ' else None
+
+    def token_allows(u, request) -> bool:
+        """May this token (its user row, as session_user gives it) be used for this request?"""
+        path = request.url.path
+        m = re.match(r'^/api/([^/]+)/', path)
+        if not m:
+            return False
+        if m.group(1) == 'core':
+            method = 'GET' if request.method == 'HEAD' else request.method
+            return (method, path) in TOKEN_CORE or (method == 'GET' and bool(AVATAR_PATH.match(path)))
+        apps = json.loads(u['session_apps']) if u['session_apps'] else None
+        return m.group(1) in plugins.apps and (apps is None or m.group(1) in apps)
+
+    def session_of(request) -> str:
+        """The request's sign-in (a browser's cookie, or a token) by its short id, as sessions are listed: the first
+        16 characters of its hash ('' if none). For an app keeping something by sign-in (tabcat: each browser's tabs)."""
+        tok = bearer(request) or request.cookies.get(auth.COOKIE, '')
+        return auth.token_hash(tok)[:16] if tok else ''
+
+    def user_of(request: Request):
+        tok = bearer(request)
+        if tok:
+            u = auth.session_user(db, tok, ip=client(request))
+            if not u or u['session_kind'] != 'token' or not token_allows(u, request):
+                return None
+        else:
+            u = auth.session_user(db, request.cookies.get(auth.COOKIE), ip=client(request))
+            if u and u['session_kind'] != 'cookie':
+                return None
+        if u:
+            touched(request).add(u['id'])  # (live: see notify)
+        return u
+
+    def touched(request: Request) -> set:
+        """The accounts a request has to do with (whoever asks, whoever signs in or is changed), whose open pages
+        are told once it's done (see notify)."""
+        if not hasattr(request.state, 'touched'):
+            request.state.touched = set()
+        return request.state.touched
+
+    def need_user(request: Request):
+        u = user_of(request)
+        if not u:
+            tok = bearer(request)
+            if tok and (t := auth.session_user(db, tok, touch=False)) and t['session_kind'] == 'token':
+                raise HTTPException(403, 'not with this token')  # (a good token, for something else: its app, or the admin's)
+            raise HTTPException(401, 'not signed in')
+        return u
+
+    def hub_origins() -> set:
+        """The hubs' origins: the config's, and those the admin page added (the setting hub_origins)."""
+        more = (db.setting('hub_origins') or '').split()
+        return {o.rstrip('/') for o in (*config.hub_origins, *more) if o}
+
+    def need_admin(request: Request):
+        u = need_user(request)
+        if not u['admin']:
+            raise HTTPException(403, 'admins only')
+        if not allowed(request, config.admin_from):
+            raise HTTPException(403, 'the admin page is not open to this address')
+        return u
+
+    # ---------- the security record ----------
+    # What happened to whom, from where: signing in (and failing), changes to an account, an admin's doings. What
+    # the apps hold for anyone (links, groups) is never in it. Kept log_days days (the admin page's).
+    def log(kind, request=None, user=None, username=None, actor=None, detail='', tried=None):
+        db.run('insert into events (at, user_id, username, kind, ip, agent, actor, detail, tried) values (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+               time.time(), user['id'] if user else None, user['username'] if user else username, kind,
+               client(request) if request else None, (request.headers.get('user-agent', '') if request else '')[:200],
+               actor['username'] if actor else None, str(detail)[:200], tried[:60] if tried else None)
+
+    # (what kind of happening each is: signing in and out, a change to one's own account, an admin's doing; and how it
+    # went: failed, a warning (held off), or fine)
+    EVENT_KINDS = {
+        'signin': ('login_ok', 'login_fail', 'login_locked', 'login_refused', 'twofa_fail', 'recovery_used', 'logout', 'logout_others', 'session_ended', 'rate_limited',
+                   'connected', 'disconnected'),
+        'account': ('signup', 'password_changed', 'password_wrong', 'account_deleted', 'twofa_on', 'twofa_off', 'recovery_new'),
+        'admin': ('setup', 'user_added', 'role_changed', 'suspended', 'unsuspended', 'twofa_reset', 'password_reset', 'user_deleted', 'settings_changed',
+                  'logout_all', 'invite_created', 'invite_deleted', 'db_moved', 'server_updated', 'tailscale_serve',
+                  'backup_made', 'backup_deleted', 'backup_restored'),
+    }
+    EVENT_BAD = ('login_fail', 'login_refused', 'twofa_fail', 'password_wrong')
+    EVENT_WARN = ('login_locked', 'rate_limited')
+
+    def event(r) -> dict:
+        k = r['kind']
+        return {'id': r['id'], 'at': r['at'], 'user_id': r['user_id'], 'username': r['username'], 'kind': k,
+                'ip': r['ip'] or '', 'agent': r['agent'] or '', 'actor': r['actor'], 'detail': r['detail'] or '', 'tried': r['tried'],
+                'category': next((c for c, ks in EVENT_KINDS.items() if k in ks), 'admin'),
+                'result': 'bad' if k in EVENT_BAD else 'warn' if k in EVENT_WARN else 'ok'}
+
+    def event_filter(show: str | None):
+        """The record narrowed to one kind (signin, account, admin) or to what went wrong (bad: failed or held off)."""
+        ks = EVENT_BAD + EVENT_WARN if show == 'bad' else EVENT_KINDS.get(show or '')
+        return (f" and kind in ({','.join('?' * len(ks))})", list(ks)) if ks else ('', [])
+
+    def clean_name(v) -> str:
+        """A name to go by: up to auth.NAME_MAX characters (as many as show whole), spaces tidied; empty: none."""
+        name = ' '.join(str(v or '').split())
+        if len(name) > auth.NAME_MAX:
+            raise HTTPException(400, 'the name is too long')
+        return name
+
+    def no_users() -> bool:
+        return db.one('select count(*) n from users')['n'] == 0
+
+    def public(u) -> dict:
+        return {'id': u['id'], 'space': u['space'], 'username': u['username'], 'name': u['name'] or '', 'admin': bool(u['admin']), 'disabled': bool(u['disabled']),
+                'avatar': f"/api/core/users/{u['id']}/avatar?v={int(u['avatar_at'] or 0)}" if u['avatar'] else None,
+                'twofa': bool(u['totp_secret']), 'accent': accent_of(u['id']),
+                'created_at': u['created_at'], 'last_seen': u['last_seen']}
+
+    # An account's accent colour (its look, in its synced data: the latest change of it, or the copy's), for its
+    # letter in a circle where it has no photo. Worked out once for each state of its data (its latest change and its
+    # copy, by number): asked again with nothing new, as for every row of a list, the same answer at once.
+    DEFAULT_ACCENT = 'purple'
+    accents: dict[int, tuple] = {}  # (user id -> (latest change, copy, accent))
+
+    def accent_of(uid) -> str:
+        # (its look in any app's data: the latest change of it there, else a copy's)
+        head = db.one('select max(rowid) n from sync_ops where user_id = ?', uid)['n']
+        snap = db.one('select max(at) at from sync_snapshots where user_id = ?', uid)
+        state = (head, snap['at'] if snap else None)
+        if uid in accents and accents[uid][:2] == state:
+            return accents[uid][2]
+        accent = None
+        for r in db.q('select body from sync_ops where user_id = ? and body like ? order by rowid desc limit 20', uid, '%"o":"look"%'):
+            try:
+                for op in reversed(json.loads(r['body']).get('ops') or []):
+                    if isinstance(op, dict) and op.get('o') == 'look' and isinstance((op.get('f') or {}).get('accent'), str):
+                        accent = op['f']['accent']
+                        break
+            except (ValueError, AttributeError):
+                pass
+            if accent:
+                break
+        if accent is None and snap['at']:
+            try:
+                a = (json.loads(db.one('select body from sync_snapshots where user_id = ? order by at desc limit 1', uid)['body']).get('look') or {}).get('accent')
+            except (ValueError, AttributeError, TypeError):
+                a = None
+            accent = a if isinstance(a, str) else None
+        accents[uid] = (*state, (accent or DEFAULT_ACCENT)[:20])
+        return accents[uid][2]
+
+    # Several accounts at once in one browser: the one in use (auth.COOKIE) and the others (auth.MORE), each a
+    # session of its own. Signing in again adds an account (the one in use joins the others); switching swaps
+    # one of them in; signing out ends the one in use, and the next takes over.
+    def accounts_of(request: Request):
+        """The browser's accounts: [(token, user)], the one in use first; ended sessions dropped."""
+        out, seen = [], set()
+        tokens = [request.cookies.get(auth.COOKIE, '')] + request.cookies.get(auth.MORE, '').split(',')
+        for i, tok in enumerate(tokens):
+            u = auth.session_user(db, tok, touch=False) if tok else None
+            if u and u['session_kind'] != 'cookie':
+                u = None  # (a token put in a cookie: not a sign-in)
+            if u and u['id'] not in seen:
+                seen.add(u['id'])
+                out.append((tok, u))
+            elif i == 0:
+                out.append((None, None))  # (none in use)
+        return out
+
+    def set_accounts(r: Response, request: Request, tokens: list, keep: bool | None = None):
+        """Cookies for these tokens, the first in use (none: signed out). `keep`: as signing in asked ("stay signed
+        in"); left out, as the cookies were."""
+        secure = request.url.scheme == 'https' or request.headers.get('x-forwarded-proto') == 'https'
+        if keep is None:
+            keep = request.cookies.get(auth.KEEP) != '0'
+        # (staying signed in off, here or for the whole server: cookies for as long as the browser's open)
+        persist = keep and int(db.setting('session_days')) > 0
+        opts = dict(httponly=True, samesite='lax', secure=secure, max_age=int(auth.session_seconds(db)) if persist else None, path='/')
+        r.set_cookie(auth.KEEP, '1' if keep else '0', **opts)
+        tokens = [t for t in tokens if t]
+        if tokens:
+            r.set_cookie(auth.COOKIE, tokens[0], **opts)
+        elif auth.COOKIE in request.cookies:
+            r.delete_cookie(auth.COOKIE, path='/')
+        if tokens[1:]:
+            r.set_cookie(auth.MORE, ','.join(tokens[1:]), **opts)
+        elif auth.MORE in request.cookies:  # (only when there was one to take away)
+            r.delete_cookie(auth.MORE, path='/')
+        return r
+
+    def takeover(request: Request):
+        """The account in use is gone (its sign-in ended, or it was turned off) but others are signed in here:
+        their tokens, the next first, to set (see set_accounts); else None."""
+        found = accounts_of(request)
+        if found[0][1]:
+            return None
+        rest = [t for t, u in found[1:] if u]
+        return rest or None
+
+    def sign_in(request: Request, user_id: int, keep: bool = True) -> Response:
+        db.purge_sessions()
+        db.purge_events()
+        found = accounts_of(request)
+        # (signed in again here: this browser's old sign-in for the account ends, not left over as another device)
+        for t, u in found:
+            if u and u['id'] == user_id:
+                auth.end_session(db, t)
+        touched(request).add(user_id)
+        token = auth.new_session(db, user_id, request.headers.get('user-agent', ''), client(request), keep)
+        # (the accounts already here stay; the oldest go past the limit)
+        rest = [(t, u) for t, u in found if u and u['id'] != user_id]
+        for t, _ in rest[auth.MAX_ACCOUNTS - 1:]:
+            auth.end_session(db, t)
+        return set_accounts(JSONResponse({'ok': True}), request, [token] + [t for t, _ in rest[:auth.MAX_ACCOUNTS - 1]], keep)
+
+    def limit_for(path: str) -> int:
+        if re.match(r'^/api/[^/]+/sync/', path):
+            return MAX_SYNC_BODY
+        return plugins.limit_for(path) or MAX_BODY  # (an app's route may take more: see plugin.Routes)
+
+    async def body(request: Request) -> dict:
+        # (JSON only: a form posted from another site can't send it, nor the cookie's SameSite=Lax POST;
+        # and small: read only up to MAX_BODY (sync: MAX_SYNC_BODY), however it's sent)
+        if request.headers.get('content-type', '').split(';')[0] != 'application/json':
+            raise HTTPException(415, 'JSON expected')
+        if hasattr(request.state, 'body'):  # (read once already, by a check before: the same again)
+            return request.state.body
+        limit = limit_for(request.url.path)
+        raw = bytearray()
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > limit:
+                raise HTTPException(413, 'too large')
+        # (sent gzipped, as the extension does with what's big: unpacked, but never past the limit, however small
+        # it came: a "zip bomb" stops there)
+        if request.headers.get('content-encoding', '').strip().lower() == 'gzip':
+            import zlib
+            unzip = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            try:
+                out = unzip.decompress(bytes(raw), limit + 1)
+            except zlib.error:
+                raise HTTPException(400, 'bad gzip')
+            if len(out) > limit or unzip.unconsumed_tail:
+                raise HTTPException(413, 'too large')
+            raw = out
+        try:
+            import json
+            data = json.loads(raw or b'{}')
+        except Exception:
+            raise HTTPException(400, 'bad JSON')
+        request.state.body = data if isinstance(data, dict) else {}
+        return request.state.body
+
+    # (who's asking: the connection's address, or, from a trusted proxy, the one it says it's passing on:
+    # uvicorn does that, believing only config.trusted_proxies)
+    def client(request: Request) -> str:
+        return request.client.host if request.client else '?'
+
+    def allowed(request: Request, networks) -> bool:
+        try:
+            ip = ipaddress.ip_address(client(request))
+            if ip.version == 6 and ip.ipv4_mapped:
+                ip = ip.ipv4_mapped
+            return any(ip in ipaddress.ip_network(n, strict=False) for n in networks)
+        except ValueError:
+            return False
+
+    # ---------- guarding it ----------
+    # Against floods: each address gets so many API calls a minute (signing in has its own, stricter limit:
+    # see auth.Throttle); bodies are small (see body). The database is only ever asked with parameters, never
+    # text put together from what's sent, so nothing sent can change a query. And every answer says: no
+    # framing by other sites, no guessing at content types, no full addresses passed on to other sites.
+    # (A flood bigger than one computer: for what's in front of it, a proxy or Tailscale, to stop.)
+    hits: dict[str, deque] = {}
+    held: dict[str, tuple] = {}  # (an address held off: how many since last kept in the record, and when)
+
+    @app.middleware('http')
+    async def guard(request: Request, call_next):
+        # (the hub's pages (hubcat.ghyeok.com, another site) asking with a token: let read the answers (CORS), and
+        # asked first by the browser (preflight) answered here; no cookies with them (credentials off: a token only).
+        # Older Chrome asks too whether a public page may reach this private address (Private Network Access).)
+        origin = request.headers.get('origin', '').rstrip('/')
+        cors = request.url.path.startswith('/api/') and bool(origin) and origin in hub_origins()
+        if cors and request.method == 'OPTIONS' and request.headers.get('access-control-request-method'):
+            h = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE',
+                 'Access-Control-Allow-Headers': 'Authorization, Content-Type, Content-Encoding, X-Corecat-Account', 'Access-Control-Max-Age': '600'}
+            if request.headers.get('access-control-request-private-network') == 'true':
+                h['Access-Control-Allow-Private-Network'] = 'true'
+            return Response(status_code=204, headers=h)
+        if request.url.path.startswith('/api/'):
+            # (a change asked from another site, or another port or subdomain of this one (the browser says which):
+            # refused, the extension's own aside, and one with a token (a browser never adds one by itself, as it does a
+            # cookie). SameSite cookies don't stop a page on localhost:3000 posting to localhost:8080, nor a request
+            # with no body, which the JSON check (see body) doesn't see)
+            if request.method not in ('GET', 'HEAD', 'OPTIONS') and request.headers.get('sec-fetch-site') in ('cross-site', 'same-site') \
+                    and not request.headers.get('origin', '').startswith(('chrome-extension://', 'moz-extension://')) and not bearer(request) \
+                    and not (request.method == 'POST' and request.url.path == '/api/core/token'):  # (a hub's code for a token: no cookie to it)
+                return JSONResponse({'detail': 'not from another site'}, 403)
+            try:
+                length = int(request.headers.get('content-length') or 0)
+            except ValueError:
+                return JSONResponse({'detail': 'bad content-length'}, 400)
+            if length > limit_for(request.url.path):
+                return JSONResponse({'detail': 'too large'}, 413)
+            now, who = time.time(), client(request)
+            q = hits.setdefault(who, deque())
+            while q and now - q[0] > 60:
+                q.popleft()
+            if len(q) >= API_PER_MINUTE:
+                # (kept in the security record: the first time, then at most once a minute, with how many since)
+                n, last = held.get(who, (0, 0))
+                n += 1
+                if now - last > 60:
+                    log('rate_limited', request, detail=f'n:{n}')
+                    held[who] = (0, now)
+                else:
+                    held[who] = (n, last)
+                return JSONResponse({'detail': 'too many requests: wait a minute'}, 429, headers={'Retry-After': '60'})
+            q.append(now)
+            if len(hits) > 10000:  # (forget addresses gone quiet)
+                for k in [k for k, v in hits.items() if not v or now - v[-1] > 60]:
+                    hits.pop(k, None)
+        response = await call_next(request)
+        if cors:
+            response.headers.setdefault('Access-Control-Allow-Origin', origin)
+            response.headers['Vary'] = 'Origin'
+        response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+        response.headers.setdefault('X-Frame-Options', 'DENY')
+        response.headers.setdefault('Referrer-Policy', 'same-origin')
+        return response
+
+    async def with_password(request: Request):
+        u = need_user(request)
+        who = client(request)
+        if throttle.blocked(who):
+            raise HTTPException(429, 'too many tries: wait a few minutes')
+        if not auth.check_password(str((await body(request)).get('password', '')), u['password']):
+            throttle.failed(who)  # (as a failed sign-in: else a borrowed session could guess it fast)
+            log('password_wrong', request, user=u)
+            raise HTTPException(403, 'the current password is wrong')
+        return u
+
+    def admins() -> int:
+        return db.one('select count(*) n from users where admin = 1 and disabled = 0')['n']
+
+    # ---------- live: open pages told at once when what they show changes ----------
+    # Server-sent events, one connection a page: `head` (the account's latest sync change, for the dashboard's
+    # extension to take), `me` (the account itself: its name, photo, 2FA, devices, record: for its account page
+    # and the dashboard's Account dialog) and, to admins, `admin` (accounts, invites, settings, the record).
+    # After any change through the API (not sync's own), the accounts it had to do with hear `me`, and admins
+    # `admin`. Each listener a queue; at most so many an account.
+    listeners: dict[int, set] = {}
+    LISTENERS = 20
+    STREAMS_FROM = 40   # (from one address, at most: a few accounts can't hold every connection the server takes)
+    STREAMS = 150       # (in all: room left for everything else (the server takes 200 at once))
+    streams_from: dict[str, int] = {}
+
+    def notify(uids, kind, data=None):
+        # (most changes are made in handlers on worker threads: a queue of the event loop's, put to from there, wouldn't
+        # wake the stream waiting on it, which then heard only when something else woke the loop, up to 20 seconds on.
+        # From another thread, handed to the loop to put.)
+        try:
+            here = asyncio.get_running_loop()
+        except RuntimeError:
+            here = None
+        for uid in uids:
+            for q in list(listeners.get(uid, ())):
+                put = lambda q=q, item=(kind, data, uid): q.full() or q.put_nowait(item)  # (full: far behind anyway)
+                loop = getattr(q, 'loop', None)
+                try:
+                    if loop is not None and loop is not here: loop.call_soon_threadsafe(put)
+                    else: put()
+                except Exception:
+                    pass  # (the loop closed: the stream's gone)
+
+    def notify_admins():
+        admins = {r['id'] for r in db.q('select id from users where admin = 1')}
+        notify([uid for uid in listeners if uid in admins], 'admin')
+
+    def sync_head(uid, app) -> int:
+        r = db.one('select max(seq) n from sync_ops where user_id = ? and app = ?', uid, app)
+        snap = db.one('select seq from sync_snapshots where user_id = ? and app = ?', uid, app)
+        return max(r['n'] or 0, snap['seq'] if snap else 0)
+
+    def sync_user(request: Request):
+        """The account signed in, which must be the one the browser keeps the data for (X-Corecat-Account: its
+        key): another signed in meanwhile (in the server's pages), and nothing of one goes into the other."""
+        u = need_user(request)
+        want = request.headers.get('x-corecat-account')
+        if want is not None and want != str(u['space'] or u['id']):
+            raise HTTPException(409, 'another account is signed in')
+        return u
+
+    def related(uid) -> set:
+        """Whoever sees this account in a list of their own: its shares' members, and those it has mail with."""
+        out = {r['user_id'] for r in db.q('select m2.user_id from share_members m1 join share_members m2 on m1.share_id = m2.share_id where m1.user_id = ?', uid)}
+        out |= {r['u'] for r in db.q('select from_id u from mail where to_id = ? and deleted is null union select to_id u from mail where from_id = ? and deleted is null', uid, uid) if r['u']}
+        out.discard(uid)
+        return out
+
+    def person(u) -> dict:
+        """Someone as another account sees them: who, not what (no admin, last seen...)."""
+        if not u:
+            return None
+        return {'id': u['id'], 'username': u['username'], 'name': u['name'] or '', 'twofa': bool(u['totp_secret']), 'accent': accent_of(u['id']),
+                'avatar': f"/api/core/users/{u['id']}/avatar?v={int(u['avatar_at'] or 0)}" if u['avatar'] else None}
+
+    # (an account as a person shows: what person() reads, not its photo itself)
+    PERSON_COLS = 'id, username, name, totp_secret, avatar_at, avatar is not null as avatar'
+
+    def people(ids) -> dict:
+        """Several accounts at once, by id (one query, not one each: as for a mailbox's senders)."""
+        ids = sorted({i for i in ids if i is not None})
+        return {u['id']: u for u in db.q(f"select {PERSON_COLS} from users where id in ({','.join('?' * len(ids))})", *ids)} if ids else {}
+
+    def ops_of(data) -> list:
+        """A request's changes: a list of objects (each its id and body), so many at most; anything else is refused."""
+        ops = data.get('ops', [])
+        if not isinstance(ops, list) or not all(isinstance(o, dict) for o in ops):
+            raise HTTPException(400, 'ops: a list of {id, body}')
+        return ops[:2000]
+
+    return SimpleNamespace(**{k: v for k, v in locals().items() if not k.startswith('_')})

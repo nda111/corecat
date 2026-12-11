@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{name}}</title>
+  <link rel="icon" href="/_server/icon32.png">
+  <!-- (the web fonts load without holding the page up: it shows at once, in the system font until they come) -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600&display=swap">
+  <link rel="stylesheet" href="/_server/pretendard.css">
+  <link rel="stylesheet" href="/_server/pages.css">
+  <script src="/_server/look.js"></script>
+  <script type="module" src="/_server/setup.js"></script>
+</head>
+<body data-checking>
+  <div class="wrap">
+    <div class="brand"><span class="logo"></span>{{name}}</div>
+    <form class="card" id="form" novalidate>
+      <h1 data-t="setupTitle">Set up your server</h1>
+      <p class="muted" data-t="setupText"></p>
+      <label><span data-t="username">Username</span> <span class="muted small" data-t="userHint"></span><input type="text" id="username" maxlength="14" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
+      <label><span data-t="displayName">Name</span> <span class="muted small" data-t="optional">(optional)</span><input type="text" id="name" autocomplete="name" maxlength="24" spellcheck="false"></label>
+      <label><span data-t="password">Password</span> <span class="muted small" data-t="pwHint"></span><input type="password" id="password" autocomplete="new-password"></label>
+      <label><span data-t="passwordAgain">Password again</span><input type="password" id="again" autocomplete="new-password"></label>
+      <p class="msg" id="msg"></p>
+      <button type="submit" class="btn primary wide" id="go" data-t="setupButton">Create admin account</button>
+    </form>
+    <footer class="foot">© 2026 Yu Geunhyeok · <a href="https://hubcat.ghyeok.com/privacy" target="_blank" rel="noopener" data-t="privacy">Privacy</a> · <a href="https://github.com/nda111/hubcat" target="_blank" rel="noopener">GitHub</a></footer>
+  </div>
+</body>
+</html>
