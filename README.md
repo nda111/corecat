@@ -66,6 +66,15 @@ alone, as before.
   ```
 
   The apps installed (their `corecat.apps` entry points) are found and put on it.
+- **Moving 1.x servers in** (tabcat-server, bibcat-server): the product's command, one `--from` for each, read only:
+
+  ```sh
+  hubcat-server migrate --from tabcat ~/.tabcat --from bibcat ~/.local/share/bibcat-server --dry-run
+  ```
+
+  An account on both is made one (either password works until it signs in with one). Each app's synced data, shared
+  workspaces and mail move as they were; its own tables and files (tabcat's browsers, bibcat's PDFs) through its plugin's
+  `@app.from_1x`. See [`server/corecat/migrate.py`](server/corecat/migrate.py).
 
 While 2.0 is being made, an app takes corecat from the folder beside it (`file:../../corecat/ui`,
 `corecat-server = { path = "../../corecat/server", editable = true }`); at release, from this repository's releases.
@@ -86,6 +95,7 @@ uv run python tests/test_api.py        # accounts, admin, sync, shares, backups,
 uv run python tests/test_plugins.py    # apps as plugins
 uv run python tests/test_connect.py    # connecting a hub or an extension: PKCE, tokens, CORS
 uv run python tests/test_bus.py        # the bus
+uv run python tests/test_migrate.py    # moving 1.x servers in
 ```
 
 English and Korean only.

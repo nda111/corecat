@@ -160,7 +160,7 @@ class TooNew(RuntimeError):
 
 
 class NotOurs(RuntimeError):
-    """The database file isn't corecat's: a tabcat-server or bibcat-server 1.x one (moved over with hubcat's tool), or
+    """The database file isn't corecat's: a tabcat-server or bibcat-server 1.x one (moved in with the migrate command), or
     something else."""
 
 
@@ -184,9 +184,16 @@ def _v1(conn):
                  f'begin update users set color = case abs(random()) % {len(PALETTE)} {pick} end where id = new.id; end')
 
 
+def _v2(conn):
+    """An account made of two 1.x servers' (see migrate.py): the other server's password too, either good until it signs
+    in with one (JSON: the hashes; none: just its own)."""
+    conn.execute('alter table users add column merged_passwords text')
+
+
 # Each version's step from the one before (index n takes version n to n + 1). Versions:
 #   1  corecat 1.0.0
-MIGRATIONS = [_v1]
+#   2  corecat 1.0.0: users.merged_passwords (moving 1.x servers in)
+MIGRATIONS = [_v1, _v2]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -216,8 +223,8 @@ class DB:
         have = self.conn.execute('pragma user_version').fetchone()[0]
         tables = {r[0] for r in self.conn.execute("select name from sqlite_master where type = 'table'")}
         if tables and 'app_schema' not in tables:
-            raise NotOurs(f'{self.path} is not a corecat database' + (' (a tabcat-server or bibcat-server 1.x one: move it over with '
-                          "hubcat's migration tool, not by opening it here)" if {'users', 'sync_ops'} <= tables else ''))
+            raise NotOurs(f'{self.path} is not a corecat database' + (' (a tabcat-server or bibcat-server 1.x one: move it in with '
+                          "the migrate command, not by opening it here)" if {'users', 'sync_ops'} <= tables else ''))
         if have > SCHEMA_VERSION:
             raise TooNew(f'{self.path} is from a newer server (database version {have}; this one knows up to '
                          f'{SCHEMA_VERSION}). Update the server, or use a copy made before.')

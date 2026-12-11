@@ -27,6 +27,42 @@ def files_of(db, uid) -> Path:
     return Path(db.path).parent / 'files' / str(uid)
 
 
+@app.from_1x
+def from_1x(move):
+    """bibcat-server 1.x's PDFs: files/<account>/<hash> beside its database, to the account's new number here"""
+    n = 0
+    for old in (move.folder / 'files').iterdir() if (move.folder / 'files').is_dir() else []:
+        new = move.user(int(old.name)) if old.name.isdigit() else None
+        if new is None:
+            continue
+        for f in old.iterdir():
+            if FILE_NAME.match(f.name):
+                move.copy(f, move.data_dir / 'files' / str(new) / f.name)
+                n += 1
+    move.moved('files', n)
+    # what each account's library comes to: its latest copy, then the changes after it (each a whole reference or
+    # collection, or null: gone)
+    lib, trash, cols, pdfs = 0, 0, 0, 0
+    for _, snap, changes in move.synced():
+        items = {i['id']: i for i in (snap or {}).get('items', []) if isinstance(i, dict)}
+        collections = {c['id']: c for c in (snap or {}).get('collections', []) if isinstance(c, dict)}
+        for c in changes:
+            into = items if c.get('kind') == 'item' else collections if c.get('kind') == 'collection' else None
+            if into is not None:
+                if c.get('value') is None:
+                    into.pop(c.get('id'), None)
+                else:
+                    into[c.get('id')] = c['value']
+        lib += sum(1 for i in items.values() if not i.get('trashed'))
+        trash += sum(1 for i in items.values() if i.get('trashed'))
+        cols += len(collections)
+        pdfs += sum(len(i.get('files') or []) for i in items.values() if not i.get('trashed'))
+    move.holds('references', lib)
+    move.holds('in the trash', trash)
+    move.holds('collections', cols)
+    move.holds('attached PDFs', pdfs)
+
+
 @app.route.get('/files')
 def list_files(user, db):
     """The files kept for the account: their names (hashes) and sizes"""

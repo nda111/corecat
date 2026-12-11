@@ -92,7 +92,7 @@ def install(c):
                 raise HTTPException(409, 'change your own password on your account page')
             if not auth.valid_password(data['password']):
                 raise HTTPException(400, 'the password is too short')
-            db.run('update users set password = ? where id = ?', auth.hash_password(data['password']), uid)
+            db.run('update users set password = ?, merged_passwords = null where id = ?', auth.hash_password(data['password']), uid)
             db.run('delete from sessions where user_id = ?', uid)
             log('password_reset', request, user=u, actor=me_)
         return public(db.one('select * from users where id = ?', uid))

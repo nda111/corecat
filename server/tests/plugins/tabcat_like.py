@@ -32,6 +32,62 @@ create index if not exists device_tabs_device on device_tabs(device);
 ''')
 
 
+@app.from_1x
+def from_1x(move):
+    """tabcat-server 1.x's browsers: their names, order and hiding as the user gave them (what's open in each, sent again
+    as each connects; its sign-in, gone with it)"""
+    n = 0
+    for r in move.src.execute('select * from device_tabs') if move.has('device_tabs') else []:
+        r = dict(r)
+        if move.user(r['user_id']):
+            move.db.conn.execute('insert into device_tabs (user_id, device, name, at, body, label, forgotten, position) values (?, ?, ?, ?, ?, ?, ?, ?)',
+                                 (move.user(r['user_id']), r['device'], r['name'], r['at'], r['body'], r.get('label') or '', r.get('forgotten'), r.get('position')))
+            n += 1
+    move.moved('browsers', n)
+    # what each account's links come to: its latest copy, and the changes after it (only what's under what matters:
+    # added, moved, deleted)
+    kinds = {}
+    for _, snap, ops in move.synced():
+        for t, k in count(snap, ops).items():
+            kinds[t] = kinds.get(t, 0) + k
+    for what, t in (('workspaces', 'workspace'), ('categories', 'category'), ('groups', 'group'), ('folders', 'folder'), ('links', 'link')):
+        move.holds(what, kinds.get(t, 0))
+
+
+KIDS = ('categories', 'groups', 'items')
+
+
+def count(snap, changes):
+    """How many of each kind (workspace, category, group, folder, link) the data has: its copy, then its changes"""
+    nodes = {}  # id -> [kind, its parent's id]
+
+    def walk(items, parent):
+        for n in items or []:
+            if isinstance(n, dict) and n.get('id'):
+                nodes[n['id']] = [n.get('type'), parent]
+                for k in KIDS:
+                    walk(n.get(k), n['id'])
+    walk((snap or {}).get('workspaces'), None)
+    for body in changes:
+        for op in (body.get('ops') if isinstance(body, dict) and body.get('v') == 1 else None) or []:
+            o, i, p = op.get('o'), op.get('id'), op.get('p')
+            if o == 'add' and i not in nodes and (p is None or p in nodes):
+                nodes[i] = [(op.get('f') or {}).get('type'), p]
+            elif o in ('add', 'move') and i in nodes and (p is None or p in nodes):
+                nodes[i][1] = p
+            elif o == 'del' and i in nodes:
+                gone, more = set(), {i}
+                while more:
+                    gone |= more
+                    more = {k for k, (_, par) in nodes.items() if par in more} - gone
+                for k in gone:
+                    nodes.pop(k, None)
+    out = {}
+    for t, _ in nodes.values():
+        out[t] = out.get(t, 0) + 1
+    return out
+
+
 @app.on('tidy')
 def tidy():
     app.core.db.run('delete from device_tabs where at < ?', time.time() - DEVICE_TABS_DAYS * 86400)

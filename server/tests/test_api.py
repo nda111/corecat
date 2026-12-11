@@ -602,9 +602,17 @@ check(c.post('/api/tabcat/mail/seen', json={'ids': []}).status_code == 200, 'an 
 # lists answered as objects, as the others are
 check(isinstance(c.get('/api/core/admin/users').json().get('users'), list) and isinstance(c.get('/api/core/admin/invites').json().get('invites'), list)
       and isinstance(c.get('/api/core/me/sessions').json().get('sessions'), list), 'the users, invitations and sign-ins: each in its own field')
-# the database at version 1 (corecat 1.0.0: tabcat-server 1.x's two in one): its indexes there, and used where looked up by them
-from corecat.db import SCHEMA_VERSION as V
-check(V == 1, f'the database at version 1 ({V})')
+# the database at version 2 (corecat 1.0.0: tabcat-server 1.x's two in one; then an account's other password, moving 1.x in):
+# one at 1 brought up, a copy kept first; its indexes there, and used where looked up by them
+from corecat.db import SCHEMA_VERSION as V, MIGRATIONS
+check(V == 2, f'the database at version 2 ({V})')
+one = pathlib.Path(tempfile.mkdtemp()) / 'corecat.db'
+with sqlite3.connect(one) as raw:
+    MIGRATIONS[0](raw); raw.execute('pragma user_version = 1')
+raw.close()
+up = DB(one)
+check(up.conn.execute('pragma user_version').fetchone()[0] == 2 and 'merged_passwords' in [r[1] for r in up.conn.execute('pragma table_info(users)')]
+      and one.with_name('corecat.db.v1.bak').exists(), 'one at version 1: brought up to 2, a copy of it kept first')
 idx_db = DB(pathlib.Path(tempfile.mkdtemp()) / 'corecat.db')
 idx = {r['name'] for r in idx_db.q("select name from sqlite_master where type = 'index'")}
 check({'sessions_user', 'sessions_short', 'mail_deleted', 'invites_created_by', 'invites_used_by'} <= idx and not any('device_tabs' in i for i in idx), f'its indexes, none of an app\'s ({sorted(idx)})')

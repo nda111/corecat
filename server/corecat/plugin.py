@@ -100,6 +100,7 @@ class App:
         self.steps = []      # (its tables: see schema)
         self.answers = {}    # (type -> handler: see answer)
         self.hooks = {k: [] for k in HOOKS}
+        self.importers = []  # (its 1.x server's own tables and files, moved in: see from_1x)
         self.core = None     # (the server's shared parts, once it runs: see core.make)
 
     def __repr__(self):
@@ -136,6 +137,13 @@ class App:
             self.hooks[kind].append(fn)
             return fn
         return deco
+
+
+    def from_1x(self, fn):
+        """Its 1.x server's own tables and files, moved in with the rest (see migrate.py): fn(move), move a migrate.Move
+        (the 1.x database's copy, the new one, accounts' new ids, both data folders, whether it's only looking)."""
+        self.importers.append(fn)
+        return fn
 
 
 def fits(spec: str, version: str = __version__) -> bool:

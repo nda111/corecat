@@ -5,7 +5,9 @@
 <name>-server reset-password USERNAME [--data-dir D]   (asks for the new password; turns the account back on)
 <name>-server make-admin USERNAME [--data-dir D]       (an admin again, and turned on: locked out of the admin page)
 <name>-server reset-2fa USERNAME [--data-dir D]        (two-step sign-in off: the phone and the recovery codes gone)
-<name>-server reset-server [--data-dir D]              (every account, invitation and setting gone: set it up again)"""
+<name>-server reset-server [--data-dir D]              (every account, invitation and setting gone: set it up again)
+<name>-server migrate --from APP PATH [--from APP PATH] [--dry-run] [--data-dir D]
+                                                       (1.x servers moved in, one app each: see migrate.py)"""
 import argparse
 import getpass
 import os
@@ -18,7 +20,7 @@ def main(argv=None, name=None, defaults=None):
     from . import config as C
     name = name or os.environ.get('CORECAT_NAME') or (defaults or {}).get('name') or C.NAME
     ap = argparse.ArgumentParser(prog=f'{name}-server', description=f'Your own {name} server.')
-    ap.add_argument('command', nargs='?', default='run', choices=['run', 'reset-password', 'make-admin', 'reset-2fa', 'reset-server'])
+    ap.add_argument('command', nargs='?', default='run', choices=['run', 'reset-password', 'make-admin', 'reset-2fa', 'reset-server', 'migrate'])
     ap.add_argument('username', nargs='?')
     ap.add_argument('--data-dir')
     ap.add_argument('--host')
@@ -31,6 +33,9 @@ def main(argv=None, name=None, defaults=None):
     ap.add_argument('--public-url', help="the address it's reached at, behind a proxy of one's own")
     ap.add_argument('--logo', help="the product's logo for the server's pages: an SVG of one colour")
     ap.add_argument('--icon', help="the product's tab icon for the server's pages: a PNG, 32 px")
+    ap.add_argument('--from', dest='sources', nargs=2, action='append', metavar=('APP', 'PATH'),
+                    help='migrate: a 1.x server to move in, its app and its database (or data folder): tabcat ~/.tabcat')
+    ap.add_argument('--dry-run', action='store_true', help='migrate: say what would be moved, and change nothing')
     ap.add_argument('--reload', action='store_true', help="start again when the server's code changes (while working on it)")
     a = ap.parse_args(argv)
     cfg = C.load(a.data_dir, a.host, a.port, a.setup_from, a.admin_from, a.trusted_proxies, a.hello_from, a.tailscale_port, a.public_url, name=name,
@@ -41,6 +46,19 @@ def main(argv=None, name=None, defaults=None):
         cfg.data_dir.mkdir(parents=True, exist_ok=True)
         log = open(cfg.data_dir / f'{name}-server.log', 'a', encoding='utf-8', buffering=1)
         sys.stdout, sys.stderr = sys.stdout or log, sys.stderr or log
+    if a.command == 'migrate':
+        from . import migrate
+        from .plugin import App, discover
+        apps = [x for x in discover() if isinstance(x, App)]
+        try:
+            report = migrate.run(cfg.db_path, [(app, path) for app, path in a.sources or []], apps, dry=a.dry_run)
+        except migrate.MoveError as e:
+            sys.exit(f'nothing moved: {e}')
+        migrate.show(report, a.dry_run)
+        if not a.dry_run:
+            print(f'into {cfg.db_path}: start {name}-server')
+        return
+
     if a.command != 'reset-server':  # (the database brought up to this version first: or, from a newer server, not opened)
         from .db import DB, NotOurs, TooNew
         # (a folder it can't write to, as a new one bind-mounted into Docker is (root's): said so, and what to do)
@@ -64,7 +82,7 @@ def main(argv=None, name=None, defaults=None):
             pw = getpass.getpass('New password: ')
             if not auth.valid_password(pw) or pw != getpass.getpass('Again: '):
                 sys.exit('passwords: 8 characters or more, the same twice')
-            db.run('update users set password = ?, disabled = 0 where username = ?', auth.hash_password(pw), a.username)
+            db.run('update users set password = ?, merged_passwords = null, disabled = 0 where username = ?', auth.hash_password(pw), a.username)
             db.run('delete from sessions where user_id = (select id from users where username = ?)', a.username)
             print('done')
         elif a.command == 'make-admin':

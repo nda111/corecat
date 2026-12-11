@@ -16,6 +16,7 @@ dependencies = [
     "zeroconf>=0.131",
     "packaging>=23",
     "websockets>=13",
+    "rich>=15.0.0",
 ]
 
 # (working on it: uv sync, then uv run python tests/<file>.py)

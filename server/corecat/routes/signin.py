@@ -80,7 +80,14 @@ def install(c):
             log('login_locked', request, user=db.one('select * from users where username = ?', tried), tried=tried)
             raise HTTPException(429, 'too many tries: wait a few minutes')
         u = db.one('select * from users where username = ?', tried)
-        if not u or not auth.check_password(str(data.get('password', '')), u['password']):
+        pw = str(data.get('password', ''))
+        # (an account made of two 1.x servers': either's password, until it signs in with one, which is then its own)
+        if u and u['merged_passwords']:
+            good = next((h for h in [u['password'], *json.loads(u['merged_passwords'])] if auth.check_password(pw, h)), None)
+            if good:
+                db.run('update users set password = ?, merged_passwords = null where id = ?', good, u['id'])
+                u = db.one('select * from users where id = ?', u['id'])
+        if not u or not auth.check_password(pw, u['password']):
             throttle.failed(who)
             # (the username tried kept apart from the account: no account at all, the account stays empty)
             log('login_fail', request, user=u, tried=tried, detail='' if u else 'unknown')
@@ -234,7 +241,7 @@ def install(c):
             raise HTTPException(403, 'the current password is wrong')
         if not auth.valid_password(data.get('new', '')):
             raise HTTPException(400, 'the new password is too short')
-        db.run('update users set password = ? where id = ?', auth.hash_password(data['new']), u['id'])
+        db.run('update users set password = ?, merged_passwords = null where id = ?', auth.hash_password(data['new']), u['id'])
         log('password_changed', request, user=u)
         # (signed out everywhere else)
         db.run('delete from sessions where user_id = ? and token != ?', u['id'], auth.token_hash(request.cookies.get(auth.COOKIE, '')))
