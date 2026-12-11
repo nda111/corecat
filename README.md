@@ -62,10 +62,12 @@ alone, as before.
   ```python
   from corecat import cli, updates
   updates.configure(repo='nda111/hubcat', package='hubcat-server', version=__version__)   # its releases, for the admin page
-  cli.main(name='hubcat', defaults={'port': 8123, 'tailscale_port': 10000, 'logo': LOGO, 'icon': ICON})
+  cli.main(name='hubcat', defaults={'port': 8123, 'tailscale_port': 10000, 'logo': LOGO, 'icon': ICON, 'preview': PREVIEW})
   ```
 
-  The apps installed (their `corecat.apps` entry points) are found and put on it.
+  The apps installed (their `corecat.apps` entry points) are found and put on it. `PREVIEW` is what a link to the server's pages
+  shows in a chat app (KakaoTalk, Slack): a PNG, 1200 x 630, on white, the logo big at the left and the name beside it, made with
+  `uv run python ui/icons/make.py LOGO.svg --color '#000' --preview hubcat --preview-to preview.png` (a site's `og:image` too).
 - **Moving 1.x servers in** (tabcat-server, bibcat-server): the product's command, one `--from` for each, read only:
 
   ```sh

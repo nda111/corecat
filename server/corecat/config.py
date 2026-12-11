@@ -52,6 +52,9 @@ class Config:
     # product's own (hubcat's CSW Studio logo), not corecat's; unset, the pages show the name alone and the browser's own icon
     logo: str = ''
     icon: str = ''
+    # what a link to its pages shows in a chat app (KakaoTalk, Slack): a PNG, 1200 x 630 (made by corecat's ui/icons/make.py
+    # --preview: on white, the logo and the name); unset, the name alone
+    preview: str = ''
 
     # the database file: in the data folder, unless moved (the admin page can, on the server's own computer:
     # it's kept in config.toml as `database`)
@@ -67,7 +70,7 @@ def _list(v):
 
 
 def load(data_dir=None, host=None, port=None, setup_from=None, admin_from=None, trusted_proxies=None, hello_from=None,
-         tailscale_port=None, public_url=None, name=None, hub_origins=None, logo=None, icon=None, extensions=None, defaults=None) -> Config:
+         tailscale_port=None, public_url=None, name=None, hub_origins=None, logo=None, icon=None, preview=None, extensions=None, defaults=None) -> Config:
     """The config: each setting from the arguments, else the environment (CORECAT_*), else config.toml, else the product's
     `defaults` ({'port': 8123, 'tailscale_port': 10000, 'logo': ..., ...}), else corecat's own."""
     d = {f: getattr(Config, f) for f in Config.__dataclass_fields__ if f not in ('data_dir',)}
@@ -97,6 +100,7 @@ def load(data_dir=None, host=None, port=None, setup_from=None, admin_from=None, 
         extensions=_list(pick(extensions, 'CORECAT_EXTENSIONS', 'extensions', Config.extensions)),
         logo=str(pick(logo, 'CORECAT_LOGO', 'logo', '')),
         icon=str(pick(icon, 'CORECAT_ICON', 'icon', '')),
+        preview=str(pick(preview, 'CORECAT_PREVIEW', 'preview', '')),
         database=str(os.environ.get('CORECAT_DATABASE') or file.get('database', d['database'])),
     )
 

@@ -85,7 +85,7 @@ def install(c):
         if not user_of(request):  # (signed in here first; then back to this)
             here = request.url.path + '?' + request.url.query
             return RedirectResponse('/login?next=' + quote(here, safe=''))
-        page = c.page('connect.html')  # (who's asking, as the page names it: a hub by its address, an app's extension by its app)
+        page = c.page('connect.html', request)  # (who's asking, as the page names it: a hub by its address, an app's extension by its app)
         page.body = page.body.replace(b'{{asker}}', html.escape(a['asker']).encode())
         page.headers['content-length'] = str(len(page.body))
         return page

@@ -815,6 +815,19 @@ lg, ic = branded.get('/_server/logo.svg'), branded.get('/_server/icon32.png')
 check(b'data-nologo' not in r.content and b'rel="icon" href="/_server/icon32.png"' in r.content and lg.headers['content-type'].startswith('image/svg+xml') and b'circle' in lg.content
       and ic.headers['content-type'] == 'image/png', "the product's logo and icon given (config): shown, from where it said")
 check(C.load(tempfile.mkdtemp(), logo='/x/logo.svg').logo == '/x/logo.svg' and C.load(tempfile.mkdtemp()).logo == '', 'logo and icon: from the config (config.toml, CORECAT_LOGO, --logo), none by default')
+# a link to the pages sent in a chat app (KakaoTalk): its preview, the name, and the product's picture (config.preview) in full
+check(b'og:title' in r.content and b'og:image' not in plain.get('/setup').content and plain.get('/_server/preview.png').status_code == 404,
+      'no preview given: a link shows the name alone')
+(brand_dir / 'preview.png').write_bytes(b'\x89PNG\r\n\x1a\n' + b'1' * 20)
+shown = TestClient(create_app(C.load(tempfile.mkdtemp(), preview=str(brand_dir / 'preview.png')), apps=APPS), follow_redirects=False, client=('127.0.0.1', 1))
+pv, lp = shown.get('/_server/preview.png'), shown.get('/setup', headers={'host': 'cat.example.org', 'x-forwarded-proto': 'https'})
+check(pv.headers['content-type'] == 'image/png' and pv.content.endswith(b'1' * 20)
+      and b'<meta property="og:image" content="https://cat.example.org/_server/preview.png">' in lp.content and b'summary_large_image' in lp.content,
+      "the preview given (config): a link shows it, its address in full as the asker reached the server")
+lp = TestClient(create_app(C.load(tempfile.mkdtemp(), preview=str(brand_dir / 'preview.png'), public_url='https://cats.example.net/'), apps=APPS),
+                follow_redirects=False, client=('127.0.0.1', 1)).get('/setup', headers={'host': '"><script>'})
+check(b'content="https://cats.example.net/_server/preview.png"' in lp.content and b'"><script>' not in lp.content,
+      "its address the public one, when said (public_url); nothing the asker sent written into the page as it is")
 # a product's own defaults (hubcat's), before corecat's (which belong to no product), after config.toml, the environment and arguments
 pd = tempfile.mkdtemp()
 cfg = C.load(pd, defaults={'port': 8123, 'tailscale_port': 10000, 'hub_origins': ('https://hub.example.org',)})

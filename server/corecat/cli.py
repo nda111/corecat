@@ -1,5 +1,5 @@
 """The server's command line, for the product to call as its own: its name and its defaults (hubcat-server, say:
-    corecat.cli.main(name='hubcat', defaults={'port': 8123, 'tailscale_port': 10000, 'logo': ..., 'icon': ...})):
+    corecat.cli.main(name='hubcat', defaults={'port': 8123, 'tailscale_port': 10000, 'logo': ..., 'icon': ..., 'preview': ...})):
 
 <name>-server [run] [--data-dir D] [--host H] [--port P] [--tailscale-port N] [--public-url URL] [--reload]
 <name>-server reset-password USERNAME [--data-dir D]   (asks for the new password; turns the account back on)
@@ -33,13 +33,14 @@ def main(argv=None, name=None, defaults=None):
     ap.add_argument('--public-url', help="the address it's reached at, behind a proxy of one's own")
     ap.add_argument('--logo', help="the product's logo for the server's pages: an SVG of one colour")
     ap.add_argument('--icon', help="the product's tab icon for the server's pages: a PNG, 32 px")
+    ap.add_argument('--preview', help="what a link to the server's pages shows in a chat app: a PNG, 1200 x 630")
     ap.add_argument('--from', dest='sources', nargs=2, action='append', metavar=('APP', 'PATH'),
                     help='migrate: a 1.x server to move in, its app and its database (or data folder): tabcat ~/.tabcat')
     ap.add_argument('--dry-run', action='store_true', help='migrate: say what would be moved, and change nothing')
     ap.add_argument('--reload', action='store_true', help="start again when the server's code changes (while working on it)")
     a = ap.parse_args(argv)
     cfg = C.load(a.data_dir, a.host, a.port, a.setup_from, a.admin_from, a.trusted_proxies, a.hello_from, a.tailscale_port, a.public_url, name=name,
-                 logo=a.logo, icon=a.icon, defaults={k: v for k, v in (defaults or {}).items() if k != 'name'})
+                 logo=a.logo, icon=a.icon, preview=a.preview, defaults={k: v for k, v in (defaults or {}).items() if k != 'name'})
     # (started with no console, as pythonw is from Windows' Task Scheduler: nowhere to write, and the web server's logging
     # stops it before it starts; what it says goes to <name>-server.log in the data folder instead)
     if sys.stdout is None or sys.stderr is None:
@@ -114,7 +115,7 @@ def main(argv=None, name=None, defaults=None):
         os.environ.update(CORECAT_NAME=name, CORECAT_DATA=str(cfg.data_dir), CORECAT_HOST=cfg.host, CORECAT_PORT=str(cfg.port),
                           CORECAT_SETUP_FROM=','.join(cfg.setup_from), CORECAT_ADMIN_FROM=','.join(cfg.admin_from), CORECAT_HELLO_FROM=','.join(cfg.hello_from),
                           CORECAT_TRUSTED_PROXIES=','.join(cfg.trusted_proxies), CORECAT_TAILSCALE_PORT=str(cfg.tailscale_port), CORECAT_PUBLIC_URL=cfg.public_url,
-                          CORECAT_LOGO=cfg.logo, CORECAT_ICON=cfg.icon)
+                          CORECAT_LOGO=cfg.logo, CORECAT_ICON=cfg.icon, CORECAT_PREVIEW=cfg.preview)
         uvicorn.run('corecat.server:from_env', factory=True, reload=True, reload_dirs=[os.path.dirname(__file__)], **common)
         return
     from . import mdns
