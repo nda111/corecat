@@ -1,11 +1,10 @@
 import { liveStream } from './live.js';
-// What the server's pages share: the language and look the dashboard last used on this server (it keeps
-// them in this origin's storage), the text in it, and calling the server's API.
+// What the server's pages share: the language (English or Korean), the text in it, and calling the server's API.
 import { STRINGS } from './strings.js';
 
 const store = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 
-// the language: the dashboard's setting ('auto': the browser's), else the browser's
+// the language: one set here before ('auto': the browser's), else the browser's
 const LANGS = Object.keys(STRINGS);
 function pickLang() {
   const set = store('corecat:lang');
@@ -98,7 +97,7 @@ export function say(el, text, kind = '') {
 }
 
 // A short note at the bottom (copied, saved): it rises in, and goes after a while or on a click, as the
-// dashboard's toasts
+// apps' toasts
 export function toast(text) {
   let stack = document.getElementById('toast');
   if (!stack) { stack = h('div', { id: 'toast', 'aria-live': 'polite' }); document.body.append(stack); }
@@ -131,7 +130,7 @@ export function morph(el, change, duration = 280) {
   if (Math.abs(from - to) > .5) el.animate([{ width: `${from}px` }, { width: `${to}px` }], { duration, easing: 'cubic-bezier(.22, 1, .36, 1)' });
 }
 
-// An account's letter, where it has no photo: in a circle of its own accent colour (as its dashboard has it)
+// An account's letter, where it has no photo: in a circle of its colour (picked at random as it was made: see db.PALETTE)
 const HUES = { red: 25, orange: 55, yellow: 90, lime: 125, green: 150, teal: 185, sky: 225, blue: 262, purple: 300, pink: 350 };
 export function tint(el, accent) {
   if (accent === 'orange' || accent === 'mono') { el.dataset.tint = accent; el.style.removeProperty('--hue'); }
@@ -261,42 +260,21 @@ export function passwordToggles(root = document) {
 }
 passwordToggles();
 
-// Going to the dashboard: the page fades out first, and the dashboard opens in its own way (between the server's
-// own pages, the browser fades them: see pages.css). `replace`: in place of this page in the history.
-// The dashboard takes a moment to come (its files, then the extension's data): meanwhile its loading spinner
-// (the logo in a running ring) shows here at once, and the dashboard shows its own in the same place without
-// its usual wait (told so through this origin's storage, for a few seconds: the extension may open it in a tab of its own), so one spinner seems to stay up until the board comes.
-const RING = '<div class="boot-ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="46"/><circle class="arc" cx="50" cy="50" r="46"/></svg><span class="logo"></span></div>';
+// Going elsewhere (another of the server's pages, or back to a hub): the page fades out first, then goes (between the
+// server's own pages, the browser fades them as well: see pages.css). `replace`: in place of this page in the history.
 export function go(url, replace = false) {
   const wrap = document.querySelector('.wrap');
-  const toDashboard = new URL(url, location.href).pathname === '/';
-  const nav = () => {
-    if (toDashboard) {
-      try { localStorage.setItem('corecat:bootNow', String(Date.now())); } catch { /* storage unavailable: it waits as usual */ }
-      const boot = h('div', { class: 'boot', role: 'status' });
-      boot.innerHTML = RING;
-      document.body.append(boot);
-      boot.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' });
-    }
-    if (replace) location.replace(url); else location.assign(url);
-  };
+  const nav = () => { if (replace) location.replace(url); else location.assign(url) };
   if (!wrap) return nav();
   wrap.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-8px)' }], { duration: 200, easing: 'ease-in', fill: 'forwards' })
     .finished.then(nav, nav);
 }
-document.addEventListener('click', (e) => {
-  const a = e.target.closest?.('a[href="/"]');
-  if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-  e.preventDefault();
-  go('/');
-});
 // (back here, the browser may show the page as it was left: faded)
 // Back or forward to a page the browser kept as it was: it rises in again, as when it first came (not faded, as
-// it was left for the dashboard; no spinner)
+// it was left)
 addEventListener('pageshow', (e) => {
   if (!e.persisted) return;
   for (const a of document.querySelector('.wrap')?.getAnimations() || []) a.cancel();
-  document.querySelector('body > .boot')?.remove();
   [...document.querySelectorAll('.wrap > *')].forEach((el, i) => el.animate(
     [{ opacity: 0, transform: 'translateY(10px) scale(.99)' }, { opacity: 1, transform: 'none' }],
     { duration: 420, delay: Math.min(i, 5) * 50, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' }));
@@ -306,7 +284,7 @@ addEventListener('pageshow', (e) => {
 // has it) and its fonts. The web fonts' stylesheet comes without holding the page up, so it's waited for first,
 // then the fonts it brings: else they'd swap in mid-way, the text jumping. Not more than `cap` ms, though.
 export async function reveal(cap = 600) {
-  const link = document.querySelector('link[href*="fonts.googleapis"]');
+  const link = document.querySelector('link[href*="fonts/fonts.css"]');
   const sheet = link && link.media !== 'all' ? new Promise((r) => { link.addEventListener('load', r, { once: true }); link.addEventListener('error', r, { once: true }); }) : null;
   await Promise.race([(async () => { await sheet; await document.fonts.ready; })(), new Promise((r) => setTimeout(r, cap))]);
   // (reloaded, but onto something else than it showed (the sign-in, now a notice: disconnected, say): it rises in
@@ -332,9 +310,9 @@ document.addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.classList?.contains('info-dot')) { e.preventDefault(); e.target.classList.toggle('open'); }
 });
 
-// ---------- the dashboard's feel ----------
+// ---------- the apps' feel ----------
 
-// Scrolling with give at the ends and a slim scrollbar: the dashboard's own (its file, on this server)
+// Scrolling with give at the ends and a slim scrollbar, as in the apps (scroll-feel.js, from @corecat/ui's)
 import('/_server/scroll-feel.js').then(({ scrollFeel }) => scrollFeel(document.documentElement, { inner: true })).catch(() => {});
 
 // A dialog in place of the browser's confirm(): resolves true (OK) or false. `input`: a phrase to type first
@@ -374,7 +352,7 @@ export function modal({ title, text = '', ok, danger = false, input = null, pass
 
 // Number fields: − / + beside the value; the wheel over it steps it too; a step slides the new value in from
 // the side it came. Changes are announced as a 'change' (once a burst of steps settles). `zero`: what 0 means,
-// said in its place (as the dashboard's "Off").
+// said in its place (as the apps' "Off").
 // (`delay`: how long after the last step it's saved; `pending()`: a step not saved yet)
 export function stepper(input, { zero = null, delay = 400 } = {}) {
   const wrap = h('div', { class: 'stepper' });

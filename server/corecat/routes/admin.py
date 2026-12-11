@@ -115,13 +115,14 @@ def install(c):
         need_admin(request)
         # (hub_origins: the hubs the admin added, beside the config's (config_hubs), whose pages may use the server)
         return {'signup': db.setting('signup'), **{k: int(db.setting(k)) for k in NUMBERS},
-                'hub_origins': (db.setting('hub_origins') or '').split(), 'config_hubs': list(config.hub_origins)}
+                'hub_origins': (db.setting('hub_origins') or '').split(), 'config_hubs': list(config.hub_origins),
+                'extensions': (db.setting('extensions') or '').split(), 'config_extensions': list(config.extensions)}
 
     @app.put('/api/core/admin/settings')
     async def put_settings(request: Request):
         me_ = need_admin(request)
         data = await body(request)
-        before = {k: db.setting(k) for k in ['signup', 'hub_origins', *NUMBERS]}
+        before = {k: db.setting(k) for k in ['signup', 'hub_origins', 'extensions', *NUMBERS]}
         if 'signup' in data:
             if data['signup'] not in ('closed', 'invite', 'open'):
                 raise HTTPException(400, 'signup: closed, invite or open')
@@ -141,6 +142,11 @@ def install(c):
             if not isinstance(hubs, list) or len(hubs) > 20 or not all(isinstance(h, str) and ok.match(h.strip().rstrip('/').lower()) for h in hubs):
                 raise HTTPException(400, 'hub_origins: a list of origins (https://host[:port])')
             db.set_setting('hub_origins', ' '.join(dict.fromkeys(h.strip().rstrip('/').lower() for h in hubs)))
+        if 'extensions' in data:  # (an app's extension that may connect itself: "<its id>=<its app>", one built to be tried, say)
+            exts = data['extensions']
+            if not isinstance(exts, list) or len(exts) > 20 or not all(isinstance(x, str) and re.fullmatch(r'[a-p]{32}=[a-z][a-z0-9-]{1,30}', x.strip()) for x in exts):
+                raise HTTPException(400, 'extensions: a list of "<extension id>=<app>"')
+            db.set_setting('extensions', ' '.join(dict.fromkeys(x.strip() for x in exts)))
         changed = [f'{k}={db.setting(k)}' for k, v in before.items() if db.setting(k) != v]
         if changed:
             log('settings_changed', request, actor=me_, detail=', '.join(changed))

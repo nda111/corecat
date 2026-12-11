@@ -212,7 +212,7 @@ function row(u) {
   if (more) more.innerHTML = DOTS;
   const tr = h('tr', { 'data-key': u.id },
     // (the profile photo, or the name's first letter in the account's own colour)
-    h('td', { class: 'pic' }, tint(h('span', { class: 'avatar', 'aria-hidden': 'true' }, u.avatar ? h('img', { src: u.avatar, alt: '' }) : [...u.username][0].toUpperCase()), u.accent)),
+    h('td', { class: 'pic' }, tint(h('span', { class: 'avatar', 'aria-hidden': 'true' }, u.avatar ? h('img', { src: u.avatar, alt: '' }) : [...u.username][0].toUpperCase()), u.color)),
     // (the name to go by, if any, then the username, smaller: all on one line, however long: the name cut short with
     // an ellipsis, the username (the ID) and the chips always whole)
     h('td', { class: 'user' }, h('div', { class: 'user-line' }, h('span', { class: 'who', title: u.name ? `${u.name} ${u.username}` : u.username }, h('b', { 'data-f': 'name', class: u.name ? 'cut' : '' }, u.name || u.username), u.name ? h('span', { class: 'muted small', 'data-f': 'uname' }, ` ${u.username}`) : null,
@@ -329,6 +329,39 @@ $('#invite-form').addEventListener('submit', async (e) => {
   await invites();
 });
 
+// ---------- hubs: whose pages may use the server (the configured one, and those added here), and each account's tokens ----------
+async function hubs() {
+  const [s, { tokens }] = await Promise.all([api('admin/settings'), api('admin/tokens')]);
+  await flip($('#hub-origins'), () => $('#hub-origins').replaceChildren(
+    ...s.config_hubs.map((o) => h('tr', { 'data-key': o }, h('td', {}, h('code', {}, o)), h('td', { class: 'muted small' }, t('hubFixed')), h('td', {}))),
+    ...s.hub_origins.map((o) => h('tr', { 'data-key': o }, h('td', {}, h('code', {}, o)), h('td', { class: 'muted small' }, t('hubAdded')),
+      h('td', {}, h('button', { type: 'button', class: 'btn small danger', onclick: () => saveHubs(s.hub_origins.filter((x) => x !== o)) }, t('remove')))))));
+  await flip($('#hub-tokens'), () => {
+    if (!tokens.length) return $('#hub-tokens').replaceChildren(h('tr', { 'data-key': 'none' }, h('td', { class: 'muted small' }, t('hubNoTokens'))));
+    $('#hub-tokens').replaceChildren(...tokens.map((x) => {
+      const host = (() => { try { return new URL(x.client).host } catch { return x.client || '?' } })();
+      const tr = h('tr', { 'data-key': x.id },
+        h('td', {}, x.user.username),
+        h('td', { class: 'muted small' }, [host, x.apps ? x.apps.join(', ') : t('hubAllApps'), t('lastSeenAt', { date: date(x.last_seen) })].join(' · ')),
+        h('td', {}, h('button', { type: 'button', class: 'btn small danger', onclick: () => api(`admin/tokens/${x.id}`, { method: 'DELETE' }).then(() => leave(tr)).then(hubs) }, t('hubEnd'))));
+      return tr;
+    }));
+  });
+}
+async function saveHubs(list) {
+  try { await api('admin/settings', { method: 'PUT', body: { hub_origins: list } }); say($('#hub-msg'), ''); }
+  catch (err) { say($('#hub-msg'), err.message, 'error'); }
+  await hubs();
+}
+$('#hub-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const o = $('#hub-origin').value.trim().replace(/\/+$/, '');
+  if (!o) return;
+  const s = await api('admin/settings');
+  await saveHubs([...s.hub_origins, o]);
+  if (!$('#hub-msg').textContent) $('#hub-origin').value = '';
+});
+
 // ---------- backups ----------
 const KIND = { auto: 'backupAuto', manual: 'backupManual', before: 'backupBefore' };
 async function showBackups(got = null) {
@@ -353,7 +386,7 @@ async function restoreBackup(b) {
     const r = await api(`admin/backups/${encodeURIComponent(b.name)}/restore`, { method: 'POST' });
     toast(t('backupRestored', { name: r.before }));
     await showBackups(r);
-    await Promise.all([users(), settings(), invites(), info()]).catch(() => {}); // (all of it as it was then)
+    await Promise.all([users(), settings(), invites(), hubs(), info()]).catch(() => {}); // (all of it as it was then)
   } catch (err) { say($('#backup-msg'), err.message, 'error'); }
 }
 async function deleteBackup(b) {
@@ -426,7 +459,7 @@ const PER_PAGE = 15;
 let evPage = 1, evShow = '';
 // (an account as the record shows it: its photo and its username, the ID it signs in with)
 // (one gone since, known by its username alone: its letter, in the plain colour)
-const person = (p) => [tint(h('span', { class: 'avatar', 'aria-hidden': 'true' }, p.avatar ? h('img', { src: p.avatar, alt: '' }) : [...p.username][0].toUpperCase()), p.accent || 'purple'),
+const person = (p) => [tint(h('span', { class: 'avatar', 'aria-hidden': 'true' }, p.avatar ? h('img', { src: p.avatar, alt: '' }) : [...p.username][0].toUpperCase()), p.color || 'purple'),
   h('span', { class: 'ev-name' }, p.username)];
 function eventRow(g) {
   // (whose doing it was: the admin's, for an admin's doing (whom it was done to, beside what); else the account's
@@ -681,7 +714,7 @@ $('#db-form').addEventListener('submit', async (e) => {
 });
 
 // (shown once all of it's here: see reveal in pages.js)
-try { await Promise.all([users(), settings(), invites(), showBackups(), info(), eventAccounts().then(() => events())]); } finally { await showPage(); }
+try { await Promise.all([users(), settings(), invites(), hubs(), showBackups(), info(), eventAccounts().then(() => events())]); } finally { await showPage(); }
 // Kept up to date while it's looked at: every few seconds, and on coming back to it; not while a dialog's open
 // or something's being typed (what changed moves as it does when done here)
 // (live: told at once by the server, see live in pages.js; held off meanwhile: once that's over)
@@ -694,7 +727,7 @@ async function refresh() {
   clearTimeout(missed);
   refreshing = true;
   // (the record: the page open, as it now is)
-  try { await Promise.all([users(), settings(), invites(), showBackups(), info(), eventAccounts().then(() => events())]); } catch { /* (the server away for a moment: next time) */ }
+  try { await Promise.all([users(), settings(), invites(), hubs(), showBackups(), info(), eventAccounts().then(() => events())]); } catch { /* (the server away for a moment: next time) */ }
   refreshing = false;
 }
 setInterval(refresh, 60000); // (and now and then anyway)

@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "corecat test extension (tabcat)",
+  "version": "1.0.0",
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["identity", "storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "externally_connectable": { "matches": ["https://*.ghyeok.com/*", "http://localhost/*"] },
+  "web_accessible_resources": [{ "resources": ["hello.json"], "matches": ["<all_urls>"] }]
+}

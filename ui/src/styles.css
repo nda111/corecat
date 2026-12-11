@@ -1,0 +1,109 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+/* the apps' fonts, kept here (Archivo, Pretendard): see fonts/fonts.css */
+@import "./fonts/fonts.css";
+
+/* The components' own classes, whichever app imports this */
+@source "./";
+
+/* dark: the system's choice, or data-theme on <html> */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) { &:where(:root:not([data-theme="light"]) *, :root:not([data-theme="light"])) { @slot; } }
+  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
+}
+
+/* hover: only where something hovers. Not on a phone or a tablet, which may say it does (data-touch on <html>, set by the app from what
+   the browser says it is): a finger that scrolled would leave what it passed over lit */
+@custom-variant hover {
+  @media (hover: hover) { &:where(:root:not([data-touch]) *):hover { @slot; } }
+}
+
+/* Colours: tabcat's greys, under shadcn/ui's names, with each app's own colour from its theme (themes/<app>.css, imported after this;
+   none: black, the hub's). light-dark() follows color-scheme, so each is written once. */
+:root {
+  color-scheme: light dark;
+  --radius: 10px;
+  --background: light-dark(#f4f2ef, #18171a);
+  --foreground: light-dark(#24211e, #ebe8e4);
+  --card: light-dark(#ffffff, #222125);
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: light-dark(#000000, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #18171a);
+  /* (buttons that are filled: quieter than the colour itself, which is for what's small) */
+  --action: light-dark(#1c1b1a, #ebe8e4);
+  --action-hover: light-dark(#000000, #ffffff);
+  --secondary: light-dark(#ebe6df, #2c2a30);
+  --secondary-foreground: var(--foreground);
+  --muted: light-dark(#faf9f7, #1d1c20);
+  --muted-foreground: light-dark(#6b645d, #9a958f);
+  --accent: light-dark(#e8e2da, #2c2a30);
+  --accent-foreground: var(--foreground);
+  --selected: light-dark(#e8e2da, #34323a);
+  --destructive: light-dark(#c43a30, #e5695f);
+  --border: light-dark(#e4e0da, #34323a);
+  --input: light-dark(#d6d0c8, #44414b);
+  --ring: var(--primary);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-selected: var(--selected);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --ease-out-soft: cubic-bezier(.22, 1, .36, 1); /* (as easeOutSoft in motion.ts) */
+  /* Archivo for Latin letters, Pretendard for Korean (fonts/fonts.css: kept here, nothing fetched from another site), else the system's */
+  --font-sans: "Archivo", "Pretendard Adjusted", system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+}
+
+/* Another language (see changeSmoothly in lib/smoothly.ts): each piece of text fades into the next, and what it's in grows or shrinks */
+@supports (view-transition-name: match-element) {
+  /* (only what's filled and so seen to be another size: the browser takes a picture of each, and that's waited for) */
+  .changes-smoothly [data-morphs] { view-transition-name: match-element; view-transition-class: words; }
+}
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 200ms; animation-timing-function: var(--ease-out-soft); }
+::view-transition-image-pair(.words) { overflow: clip; }
+::view-transition-old(.words), ::view-transition-new(.words) { width: auto; height: 100%; object-fit: none; object-position: left center; }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  ::selection { background: color-mix(in srgb, var(--primary) 28%, transparent); }
+  body { @apply bg-background text-foreground font-sans text-sm antialiased; }
+}
+
+/* A link's underline, which comes and goes */
+.fades-underline { text-decoration: underline transparent; text-underline-offset: 4px; transition: text-decoration-color .2s ease-out; }
+.fades-underline:hover { text-decoration-color: currentColor; }
+@keyframes password-in { from { color: transparent; } }
+@keyframes password-out { to { opacity: 0; } }
+
+/* A thin scroll bar of our own (lib/thumb.ts), as pdfcat's extension settings have it: quiet until wanted, the app's colour when held */
+.corecat-thumb { position: absolute; top: 0; right: 0; width: 12px; padding: 0 3px; display: flex; justify-content: flex-end; opacity: 0; pointer-events: none; transition: opacity .3s; touch-action: none; }
+.corecat-thumb[data-shown] { opacity: 1; pointer-events: auto; transition-duration: .15s; }
+.corecat-thumb > div { width: 4px; height: 100%; border-radius: 99px; background: color-mix(in srgb, var(--muted-foreground) 40%, transparent); transition: width .2s ease-out, background-color .2s ease-out; }
+.corecat-thumb:hover > div, .corecat-thumb[data-held] > div { width: 6px; background: color-mix(in srgb, var(--primary) 60%, transparent); }

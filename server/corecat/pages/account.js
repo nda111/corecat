@@ -50,11 +50,11 @@ $('#admin-link').hidden = !me.admin;
 // ---------- the profile photo ----------
 // shown: the photo, or the name's first letter; a new one springs in
 function showAvatar(user, animate = false) {
-  current = { ...current, avatar: user.avatar, accent: user.accent }; // (what's shown: see refreshMe)
+  current = { ...current, avatar: user.avatar, color: user.color }; // (what's shown: see refreshMe)
   const el = $('#avatar');
   el.replaceChildren(user.avatar ? Object.assign(document.createElement('img'), { src: user.avatar, alt: '' }) : [...user.username][0].toUpperCase());
   el.classList.toggle('has-photo', !!user.avatar);
-  tint(el, user.accent);
+  tint(el, user.color);
   // (the remove button: there only with a photo, popping in and out)
   const rm = $('#photo-remove'), show = !!user.avatar;
   if (!animate || rm.hidden === !show) rm.hidden = !show;
@@ -211,6 +211,8 @@ async function collapse(row) {
 const PER_PAGE = 5;
 let page = 0, all = [];
 let shownDevices = '';
+// (a browser signed in here, by what it is; a hub connected to the account (its token), by the hub's address)
+const label = (d) => d.kind === 'token' ? t('hubConnection', { hub: (() => { try { return new URL(d.client).host } catch { return d.client || '?' } })() }) : deviceName(d.agent);
 async function devices(onlyChanged = false) {
   const now = (await api('me/sessions')).sessions.sort((a, b) => b.current - a.current); // (this one first, the rest by last use)
   if (onlyChanged && JSON.stringify(now) === shownDevices) return;
@@ -237,15 +239,15 @@ async function drawDevices(dir = 0) {
   const draw = () => box.replaceChildren(...list.map((d) => {
     const row = h('div', { class: 'device', 'data-key': d.id },
       h('div', { class: 'device-text' },
-        h('div', { class: 'device-name' }, deviceName(d.agent), d.current ? h('span', { class: 'tag accent' }, t('thisDevice')) : null),
-        h('div', { class: 'muted small' }, [d.ip, t('firstSignIn', { date: date(d.created_at) }), t('lastSeenAt', { date: date(d.last_seen) })].filter(Boolean).join(' · '))),
+        h('div', { class: 'device-name' }, label(d), d.current ? h('span', { class: 'tag accent' }, t('thisDevice')) : null),
+        h('div', { class: 'muted small' }, [d.kind === 'token' ? (d.apps ? d.apps.join(', ') : t('hubAllApps')) : null, d.ip, t('firstSignIn', { date: date(d.created_at) }), t('lastSeenAt', { date: date(d.last_seen) })].filter(Boolean).join(' · '))),
       d.current ? null : outButton(async () => {
         await api(`me/sessions/${d.id}`, { method: 'DELETE' });
         // (one from the next page will take its place: it only fades, the rest gliding up as it's drawn again,
         // the list's height the same; none will: it folds shut)
         if (all.length > (page + 1) * PER_PAGE) await row.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(14px)' }], { duration: 180, easing: 'ease-in', fill: 'forwards' }).finished;
         else await collapse(row);
-        toast(t('deviceSignedOut', { device: deviceName(d.agent) }));
+        toast(t('deviceSignedOut', { device: label(d) }));
         devices();
       }));
     return row;
@@ -364,7 +366,7 @@ async function refreshMe() {
   const now = await api('me');
   onlyAdmin(!!now.only_admin, true);
   if (now.name !== current.name && $('#name-input').hidden && !saving) { current = { ...current, name: now.name }; showName(true); }
-  if ((now.avatar || null) !== (current.avatar || null) || now.accent !== current.accent) showAvatar(now, true);
+  if ((now.avatar || null) !== (current.avatar || null) || now.color !== current.color) showAvatar(now, true);
   appear($('#admin-link'), !!now.admin); // (made an admin, or no longer: the button comes, or goes)
   // (2FA turned on or off elsewhere: not while it's being set up here, or its codes are showing)
   if (!!now.twofa !== twofaOn && !$('.twofa-setup:not([hidden])') && !$('#twofa .codes')) {

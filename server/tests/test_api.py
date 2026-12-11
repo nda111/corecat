@@ -40,7 +40,7 @@ check(r.status_code == 200 and 'corecat_session' in r.cookies, 'the first accoun
 check('httponly' in r.headers['set-cookie'].lower() and 'samesite=lax' in r.headers['set-cookie'].lower(), '(its cookie: HttpOnly, SameSite=Lax)')
 check(c.get('/api/core/me').json()['admin'] is True, 'it is an admin')
 check(c.post('/api/core/setup', json=J(username='x2', password='12345678')).status_code == 409, 'a second "first" account is refused')
-check(c.get('/').headers.get('location') == '/account' and b'<title>hubcat</title>' in c.get('/account').content, 'signed in: / goes to the account page, the product named')
+check(c.get('/').headers.get('location') == '/account' and b'<title>corecat</title>' in c.get('/account').content, 'signed in: / goes to the account page, the product named')
 check(c.get('/admin').status_code == 200, 'and the admin page')
 
 # accounts
@@ -110,11 +110,11 @@ try:
 except NotOurs as e:
     check('1.x' in str(e) and not list(old_dir.glob('*.bak')), f'a tabcat-server 1.x database is refused, saying what it is, nothing changed ({e})')
 new_dir = pathlib.Path(tempfile.mkdtemp())
-fresh = DB(new_dir / 'hubcat.db')
+fresh = DB(new_dir / 'corecat.db')
 check(fresh.one('pragma user_version')[0] == SCHEMA_VERSION and not list(new_dir.glob('*.bak')), 'a new file: numbered, no copy')
 fresh.run(f'pragma user_version = {SCHEMA_VERSION + 1}'); fresh.conn.close()
 try:
-    DB(new_dir / 'hubcat.db'); check(False, 'a file from a newer server is refused')
+    DB(new_dir / 'corecat.db'); check(False, 'a file from a newer server is refused')
 except TooNew as e:
     check('newer' in str(e), 'a file from a newer server is refused, saying why')
 import subprocess
@@ -168,13 +168,13 @@ check(c.get('/api/core/username', params={'name': 'boss'}).json() == {'valid': T
 a3.post('/api/core/login', json=J(username='root', password='12345678'))
 check(a3.post('/api/core/admin/database', json={'path': tempfile.mkdtemp()}).status_code == 403, 'moving the database from another computer: refused')
 info0 = c.get('/api/core/admin/info').json()
-check(info0['here'] is True and info0['db_path'].endswith('hubcat.db'), 'info tells where the database is, and that this is the server computer')
+check(info0['here'] is True and info0['db_path'].endswith('corecat.db'), 'info tells where the database is, and that this is the server computer')
 check(c.post('/api/core/admin/database', json={'path': 'relative/place'}).status_code == 400, 'a relative path: refused')
-taken = tempfile.mkdtemp(); open(os.path.join(taken, 'hubcat.db'), 'w').close()
+taken = tempfile.mkdtemp(); open(os.path.join(taken, 'corecat.db'), 'w').close()
 check(c.post('/api/core/admin/database', json={'path': taken}).status_code == 409, 'a file there already: refused')
 dest_dir = tempfile.mkdtemp()
 r = c.post('/api/core/admin/database', json={'path': dest_dir})
-moved = os.path.join(os.path.realpath(dest_dir), 'hubcat.db')
+moved = os.path.join(os.path.realpath(dest_dir), 'corecat.db')
 check(r.status_code == 200 and r.json()['db_path'] == moved and os.path.exists(moved) and not os.path.exists(info0['db_path']), f'moved to a folder: hubcat.db there, the old file gone ({r.json()})')
 check(c.get('/api/core/me').status_code == 200 and c.get('/api/core/admin/users').status_code == 200, 'and the server goes on with it, signed in as before')
 check(C.load(app.state.config.data_dir).db_path == pathlib.Path(moved), 'the next start finds it there (config.toml)')
@@ -590,7 +590,7 @@ check({x['username']: x['role'] for x in info['members']}['ben'] == 'editor' and
 # the rest
 check([(a['name'], a['on']) for a in c.get('/api/core/admin/info').json()['apps']] == [('tabcat', True), ('bibcat', True)], 'info tells the apps here')
 check(c.get('/api/core/admin/backup').content[:15] == b'SQLite format 3', 'the backup is the database')
-check(c.get('/../config.toml').status_code == 404 and c.get('/%2e%2e/hubcat.db').status_code == 404 and c.get('/_server/..%2Fdb.py').status_code == 404,
+check(c.get('/../config.toml').status_code == 404 and c.get('/%2e%2e/corecat.db').status_code == 404 and c.get('/_server/..%2Fdb.py').status_code == 404,
       "no files of the data folder, nor of the server's own, but its pages'")
 # The fixes from the docs' review: bad input refused as such (400), not a server error; deleting no invitation said so
 check(all(c.post('/api/core/admin/invites', json=J(days=d)).status_code == 400 for d in ('abc', -1, True, 99999)), 'an invitation for a bad number of days: refused')
@@ -605,7 +605,7 @@ check(isinstance(c.get('/api/core/admin/users').json().get('users'), list) and i
 # the database at version 1 (corecat 1.0.0: tabcat-server 1.x's two in one): its indexes there, and used where looked up by them
 from corecat.db import SCHEMA_VERSION as V
 check(V == 1, f'the database at version 1 ({V})')
-idx_db = DB(pathlib.Path(tempfile.mkdtemp()) / 'hubcat.db')
+idx_db = DB(pathlib.Path(tempfile.mkdtemp()) / 'corecat.db')
 idx = {r['name'] for r in idx_db.q("select name from sqlite_master where type = 'index'")}
 check({'sessions_user', 'sessions_short', 'mail_deleted', 'invites_created_by', 'invites_used_by'} <= idx and not any('device_tabs' in i for i in idx), f'its indexes, none of an app\'s ({sorted(idx)})')
 uses = ' '.join(r[3] for r in idx_db.q("explain query plan select 1 from sessions where substr(token, 1, 16) = ? and expires_at > ?", 'x', 0))
@@ -632,7 +632,7 @@ for _ in range(60):
     try: answered = json.loads(urllib.request.urlopen(f'http://127.0.0.1:{quiet_port}/api/core/server', timeout=1).read()); break
     except Exception: time.sleep(.25)
 quiet.terminate(); quiet.wait(10)
-check(answered and answered.get('corecat') and os.path.exists(os.path.join(quiet_dir, 'hubcat-server.log')), f'started with no console: it answers, its words in hubcat-server.log ({answered})')
+check(answered and answered.get('corecat') and os.path.exists(os.path.join(quiet_dir, 'corecat-server.log')), f'started with no console: it answers, its words in corecat-server.log ({answered})')
 
 # backups: one made on starting (every 24 hours by default), in backups/ beside the database, gzipped; made by hand,
 # listed, downloaded, put back (a copy of how it was first), deleted; only the last backup_keep automatic ones kept
@@ -738,7 +738,7 @@ for answers, want, what in (
     check(got == [want], f"another computer's server {what} ({got})")
 UR.urlopen = real_open
 TS.status, TS.peers = real
-# the Tailscale HTTPS port (tailscale_port: 10000 unless set; 443 is the address with no port): served
+# the Tailscale HTTPS port (tailscale_port: 443 unless set or the product says (hubcat: 10000)): served
 # there, turned off where it's served, and its address read from what Tailscale serves (any port, with none for 443)
 ran = []
 def fake_ts(serving):
@@ -760,7 +760,7 @@ check(('serve', '--bg', '--https=10001', 'http://127.0.0.1:8091') in ran, f'serv
 ran.clear(); TS.serve(False, 8080, 10000)
 check([a for a in ran if 'off' in a] == [('serve', '--https=443', 'off')], f'turned off where it is served, not where it would be ({ran})')
 TS._run, TS.cli = real_run, real_cli
-check(C.load(tempfile.mkdtemp()).tailscale_port == 10000 and C.load(tempfile.mkdtemp(), tailscale_port=443).tailscale_port == 443, 'tailscale_port: 10000 unless set')
+check(C.load(tempfile.mkdtemp()).tailscale_port == 443 and C.load(tempfile.mkdtemp(), tailscale_port=10000).tailscale_port == 10000, 'tailscale_port: 10000 unless set')
 # hello_from: kept to some networks (a campus's public ones, say); to others, no such thing here
 import pathlib
 camp = tempfile.mkdtemp(); pathlib.Path(camp, 'config.toml').write_text('hello_from = "163.160.0.0/16, 163.180.0.0/16"\n')
@@ -772,6 +772,57 @@ check(outside.get('/api/core/hello').status_code == 404 and outside.get('/api/co
 nobody = tempfile.mkdtemp(); pathlib.Path(nobody, 'config.toml').write_text('hello_from = ""\n')
 check(TestClient(create_app(C.load(nobody), apps=APPS), client=('127.0.0.1', 1)).get('/api/core/hello').status_code == 404, 'empty: to no one')
 check(C.load(camp).hello_from == ('163.160.0.0/16', '163.180.0.0/16') and C.load(tempfile.mkdtemp()).hello_from == ('0.0.0.0/0', '::/0'), 'read from config.toml; anyone by default')
+# the apps' fonts (Archivo, Pretendard), kept on the server: nothing fetched from another site
+fp = TestClient(create_app(C.load(tempfile.mkdtemp()), apps=APPS), follow_redirects=False, client=('127.0.0.1', 1))
+page_ = fp.get('/setup')
+csp = page_.headers['content-security-policy']
+check(b'/_server/fonts/fonts.css' in page_.content and b'googleapis' not in page_.content and b'jsdelivr' not in page_.content
+      and "font-src 'self' data:;" in csp and 'googleapis' not in csp, "the pages' fonts from the server only (and the CSP says so)")
+css = fp.get('/_server/fonts/fonts.css')
+check(css.status_code == 200 and "'Pretendard Adjusted'" in css.text and "'Archivo'" in css.text, 'fonts.css: Archivo and Pretendard')
+w = fp.get('/_server/fonts/archivo/archivo-latin-wght-normal.woff2')
+check(w.status_code == 200 and w.content[:4] == b'wOF2' and 'max-age' in w.headers['cache-control'], 'a font file, kept a while')
+check(fp.get('/_server/fonts/pretendard/OFL.txt').status_code == 200 and 'Open Font License' in fp.get('/_server/fonts/archivo/OFL.txt').text, 'their licences, beside them')
+check(all(fp.get(x).status_code == 404 for x in ('/_server/fonts/%2e%2e/pages.js', '/_server/fonts/%2e%2e/%2e%2e/db.py', '/_server/fonts/archivo/nothing.woff2')), 'nothing else from there')
+# an account's colour (its letter's circle, where it has no photo): none to choose (each app has its own); one of the
+# palette, at random as it's made
+from corecat.db import PALETTE
+pal = TestClient(create_app(C.load(tempfile.mkdtemp()), apps=APPS), follow_redirects=False, client=('127.0.0.1', 1))
+pal.post('/api/core/setup', json={'username': 'boss', 'password': 'correct horse'})
+for i in range(30):
+    pal.post('/api/core/admin/users', json={'username': f'u{i}', 'password': 'password99'})
+colors = [u['color'] for u in pal.get('/api/core/admin/users').json()['users']]
+check(all(x in PALETTE for x in colors) and len(set(colors)) >= 4 and 'accent' not in pal.get('/api/core/me').json(), f'each account a colour of the palette, at random; no accent of its own ({sorted(set(colors))})')
+# the product's logo and tab icon: its own (config.logo, config.icon: hubcat's), never corecat's; none, the name alone
+plain = TestClient(create_app(C.load(tempfile.mkdtemp()), apps=APPS), follow_redirects=False, client=('127.0.0.1', 1))
+r = plain.get('/setup')
+check(b'<html data-nologo ' in r.content and b'rel="icon"' not in r.content and plain.get('/_server/logo.svg').status_code == 404 and plain.get('/_server/icon32.png').status_code == 404,
+      "no logo given: the pages show the product's name alone, and the browser's own icon (corecat has none of its own)")
+brand_dir = pathlib.Path(tempfile.mkdtemp())
+(brand_dir / 'logo.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="#000"/></svg>')
+(brand_dir / 'icon.png').write_bytes(b'\x89PNG\r\n\x1a\n' + b'0' * 20)
+branded = TestClient(create_app(C.load(tempfile.mkdtemp(), logo=str(brand_dir / 'logo.svg'), icon=str(brand_dir / 'icon.png')), apps=APPS), follow_redirects=False, client=('127.0.0.1', 1))
+r = branded.get('/setup')
+lg, ic = branded.get('/_server/logo.svg'), branded.get('/_server/icon32.png')
+check(b'data-nologo' not in r.content and b'rel="icon" href="/_server/icon32.png"' in r.content and lg.headers['content-type'].startswith('image/svg+xml') and b'circle' in lg.content
+      and ic.headers['content-type'] == 'image/png', "the product's logo and icon given (config): shown, from where it said")
+check(C.load(tempfile.mkdtemp(), logo='/x/logo.svg').logo == '/x/logo.svg' and C.load(tempfile.mkdtemp()).logo == '', 'logo and icon: from the config (config.toml, CORECAT_LOGO, --logo), none by default')
+# a product's own defaults (hubcat's), before corecat's (which belong to no product), after config.toml, the environment and arguments
+pd = tempfile.mkdtemp()
+cfg = C.load(pd, defaults={'port': 8123, 'tailscale_port': 10000, 'hub_origins': ('https://hub.example.org',)})
+check(cfg.name == 'corecat' and cfg.port == 8123 and cfg.tailscale_port == 10000 and cfg.hub_origins == ('https://hub.example.org',) and cfg.db_path.name == 'corecat.db',
+      "the product's defaults over corecat's own")
+check(C.load(pd, name='hubcat', defaults={'port': 8123}).db_path.name == 'hubcat.db' and C.load(pd, port=9001, defaults={'port': 8123}).port == 9001,
+      'its name (its database, its folder); an argument over its default')
+pathlib.Path(pd, 'config.toml').write_text('port = 9002\n')
+check(C.load(pd, defaults={'port': 8123}).port == 9002, "config.toml over the product's default")
+try:
+    C.load(pd, defaults={'prot': 1}); check(False, 'a default for no such setting: refused')
+except ValueError:
+    check(True, 'a default for no such setting: refused (a typo would be lost)')
+check(C.load(tempfile.mkdtemp()).port == 8000 and C.NAME == 'corecat', "corecat's own: no product's (port 8000, named corecat)")
+U._cache.update(release=None, checked=0)
+check(U.REPO == '' and U.latest_release(max_age=0) is None and U._cache['checked'] == 0, 'no product said where its releases are: none looked up (GitHub not asked)')
 from corecat import mdns
 check(mdns.lan_addresses('127.0.0.1') == [] and mdns.announce('0.0.0.0', 1) is None, 'mDNS: nothing said for a server on 127.0.0.1, nor in tests')
 check(all(not a.startswith(('127.', '169.254.', '100.')) for a in mdns.lan_addresses('0.0.0.0')), f"the addresses said: the local network's only ({mdns.lan_addresses('0.0.0.0')})")

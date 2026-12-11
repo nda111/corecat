@@ -1,25 +1,17 @@
-/* The server's own pages (sign in, first account, account, admin): tabcat's look, its light and dark themes
-   and the accent the dashboard last used on this server (see pages.js) */
+/* The server's own pages (sign in, connecting a hub, first account, account, admin): the hub's look, black (white in the dark),
+   its light and dark themes, and an accent an app last chose on this server, if any (see look.js) */
 :root {
   --bg: #f4f2ef; --panel: #ffffff; --panel-2: #faf9f7; --border: #e4e0da; --text: #24211e; --muted: #7d766e;
-  --hover: #e8e2da; --accent: oklch(.66 .16 300); --on-accent: #fff; --danger: #d64545; color-scheme: light; /* (tabcat's own: purple) */
+  --hover: #e8e2da; --accent: #000000; --on-accent: #ffffff; --danger: #d64545; color-scheme: light; /* (the hub's own: black) */
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #18171a; --panel: #222125; --panel-2: #1d1c20; --border: #34323a; --text: #ecebe9; --muted: #9a958f;
-  --hover: #2c2a30; --accent: oklch(.75 .13 300); color-scheme: dark;
+  --hover: #2c2a30; --accent: #ffffff; --on-accent: #000000; color-scheme: dark;
 } }
 :root[data-theme="dark"] {
   --bg: #18171a; --panel: #222125; --panel-2: #1d1c20; --border: #34323a; --text: #ecebe9; --muted: #9a958f;
-  --hover: #2c2a30; --accent: oklch(.75 .13 300); color-scheme: dark;
+  --hover: #2c2a30; --accent: #ffffff; --on-accent: #000000; color-scheme: dark;
 }
-:root[data-accent] { --accent: oklch(.66 .16 var(--hue)); }
-@media (prefers-color-scheme: dark) { :root[data-accent]:not([data-theme="light"]) { --accent: oklch(.75 .13 var(--hue)); } }
-:root[data-accent][data-theme="dark"] { --accent: oklch(.75 .13 var(--hue)); }
-:root[data-accent="orange"] { --accent: #e8822f; }
-@media (prefers-color-scheme: dark) { :root[data-accent="orange"]:not([data-theme="light"]) { --accent: #f29a52; } }
-:root[data-accent="orange"][data-theme="dark"] { --accent: #f29a52; }
-:root[data-accent="mono"] { --accent: #18171a; --on-accent: #f4f2ef; }
-:root[data-accent="mono"][data-theme="dark"] { --accent: #f4f2ef; --on-accent: #18171a; }
 * { box-sizing: border-box; }
 /* focus as on the dashboard: a thin ring in the accent colour (fields: their border turns the accent instead) */
 :focus-visible { outline: 1px solid var(--accent); outline-offset: 0; }
@@ -32,16 +24,18 @@ body {
   font: 14px/1.5 Archivo, "Pretendard Adjusted", system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   accent-color: var(--accent);
 }
-/* Korean: Pretendard (pretendard.css), and lines broken between words */
+/* Korean: Pretendard (fonts/fonts.css), and lines broken between words */
 :root:lang(ko) body { word-break: keep-all; }
 a { color: var(--accent); }
 .wrap { display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 18px; min-height: 100vh; padding: 24px 16px; }
 .wrap.top { justify-content: flex-start; padding-top: 40px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 18px; }
 .logo {
-  width: 30px; height: 30px; flex: none; background: url(/_server/logo.svg) center / contain no-repeat, var(--accent);
-  background-blend-mode: luminosity; -webkit-mask: url(/_server/logo.svg) center / contain no-repeat; mask: url(/_server/logo.svg) center / contain no-repeat;
+  /* (the product's logo, one colour (config.logo: hubcat's, the CSW Studio one): its shape, filled with the accent: black, white in the dark) */
+  width: 30px; height: 30px; flex: none; background: var(--accent);
+  -webkit-mask: url(/_server/logo.svg) center / contain no-repeat; mask: url(/_server/logo.svg) center / contain no-repeat;
 }
+[data-nologo] .logo { display: none; } /* (no logo of the product's: its name alone) */
 .card { width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 24px; box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 18px rgba(0,0,0,.05); }
 .card.wide { max-width: 960px; }
 .card > :last-child { margin-bottom: 0; } /* (the box's own padding below it, as above) */
@@ -114,7 +108,7 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px;
 /* (until it's known whether the extension is connected here, nothing shows: then the form, or how to connect,
    with the logo and the footer where they'll stay) */
 body[data-checking] .wrap { visibility: hidden; }
-/* how to connect: as wide as the dashboard's own notice */
+/* a page saying why it can't be used from here: a little wider than a form */
 .card.notice { max-width: 520px; padding: 28px; }
 
 /* a password field's show / hide button, inside its right end: it shows how the text is now (hidden: the eye
@@ -231,6 +225,9 @@ td .who { white-space: nowrap; }
 
 /* the security settings: side by side, the fields lined up at the bottom whatever their labels' length */
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; align-items: end; }
+/* (two a row, however wide: the security settings; one on a narrow screen) */
+.fields.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 520px) { .fields.two { grid-template-columns: 1fr; } }
 .fields label { margin-bottom: 4px; }
 dl + p.small { margin: 0 0 6px; }
 
@@ -286,23 +283,6 @@ html:active-view-transition-type(page)::view-transition-new(root) { animation: n
 .forgot { margin: 14px 0 0; text-align: center; }
 #back + .forgot { margin-top: 6px; }
 
-/* the dashboard's loading spinner, shown on the way to it (see go in pages.js): the same as the dashboard's own,
-   in the same place */
-.boot { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: var(--bg); }
-.boot-ring { position: relative; width: 132px; height: 132px; display: grid; place-items: center; }
-.boot-ring svg { position: absolute; inset: 0; animation: boot-turn 2s linear infinite; }
-.boot-ring circle { fill: none; stroke-width: 4; }
-.boot-ring .arc { stroke-width: 6; }
-.boot-ring .track { stroke: color-mix(in srgb, var(--accent) 16%, transparent); }
-.boot-ring .arc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 1 289; transform-origin: center; animation: boot-arc 1.5s ease-in-out infinite; }
-.boot-ring .logo { width: 72px; height: 72px; animation: boot-bob 1.5s ease-in-out infinite; }
-@keyframes boot-turn { to { transform: rotate(1turn); } }
-@keyframes boot-arc {
-  0% { stroke-dasharray: 1 289; stroke-dashoffset: 0; }
-  50% { stroke-dasharray: 150 289; stroke-dashoffset: -35; }
-  100% { stroke-dasharray: 150 289; stroke-dashoffset: -288; }
-}
-@keyframes boot-bob { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-2px) scale(1.04); } }
 
 /* where the database is, and the button to move it (see admin.js), on one line as long as there's room */
 .db-where { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -628,11 +608,6 @@ select:hover { border-color: color-mix(in srgb, var(--border), var(--text) 18%);
 @keyframes err-in { from { opacity: 0; transform: translateY(8px) scale(.92); } }
 .err-card h1 { margin-top: 6px; }
 .err-card .row { flex-wrap: wrap; }
-
-/* not connected, tabcat installed: this server's address; connect to it, and below, find another */
-.notice .asked { font-weight: 600; overflow-wrap: anywhere; margin: 0 0 10px; }
-.notice .stack { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
-.notice .stack .btn { justify-content: center; text-align: center; text-decoration: none; }
 
 /* selected text: in the theme's accent, not the browser's blue (the text keeps its own colour) */
 ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }

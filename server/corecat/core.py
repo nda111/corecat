@@ -106,6 +106,11 @@ def make(app, config, db, plugins) -> SimpleNamespace:
             raise HTTPException(401, 'not signed in')
         return u
 
+    def extension_apps() -> dict:
+        """The apps' extensions that may connect themselves: their id -> their app (the config's, and the admin page's)."""
+        pairs = [*config.extensions, *(db.setting('extensions') or '').split()]
+        return {i: a for i, _, a in (p.partition('=') for p in pairs) if re.fullmatch(r'[a-p]{32}', i) and a}
+
     def hub_origins() -> set:
         """The hubs' origins: the config's, and those the admin page added (the setting hub_origins)."""
         more = (db.setting('hub_origins') or '').split()
@@ -166,41 +171,8 @@ def make(app, config, db, plugins) -> SimpleNamespace:
     def public(u) -> dict:
         return {'id': u['id'], 'space': u['space'], 'username': u['username'], 'name': u['name'] or '', 'admin': bool(u['admin']), 'disabled': bool(u['disabled']),
                 'avatar': f"/api/core/users/{u['id']}/avatar?v={int(u['avatar_at'] or 0)}" if u['avatar'] else None,
-                'twofa': bool(u['totp_secret']), 'accent': accent_of(u['id']),
+                'twofa': bool(u['totp_secret']), 'color': u['color'] or 'purple',
                 'created_at': u['created_at'], 'last_seen': u['last_seen']}
-
-    # An account's accent colour (its look, in its synced data: the latest change of it, or the copy's), for its
-    # letter in a circle where it has no photo. Worked out once for each state of its data (its latest change and its
-    # copy, by number): asked again with nothing new, as for every row of a list, the same answer at once.
-    DEFAULT_ACCENT = 'purple'
-    accents: dict[int, tuple] = {}  # (user id -> (latest change, copy, accent))
-
-    def accent_of(uid) -> str:
-        # (its look in any app's data: the latest change of it there, else a copy's)
-        head = db.one('select max(rowid) n from sync_ops where user_id = ?', uid)['n']
-        snap = db.one('select max(at) at from sync_snapshots where user_id = ?', uid)
-        state = (head, snap['at'] if snap else None)
-        if uid in accents and accents[uid][:2] == state:
-            return accents[uid][2]
-        accent = None
-        for r in db.q('select body from sync_ops where user_id = ? and body like ? order by rowid desc limit 20', uid, '%"o":"look"%'):
-            try:
-                for op in reversed(json.loads(r['body']).get('ops') or []):
-                    if isinstance(op, dict) and op.get('o') == 'look' and isinstance((op.get('f') or {}).get('accent'), str):
-                        accent = op['f']['accent']
-                        break
-            except (ValueError, AttributeError):
-                pass
-            if accent:
-                break
-        if accent is None and snap['at']:
-            try:
-                a = (json.loads(db.one('select body from sync_snapshots where user_id = ? order by at desc limit 1', uid)['body']).get('look') or {}).get('accent')
-            except (ValueError, AttributeError, TypeError):
-                a = None
-            accent = a if isinstance(a, str) else None
-        accents[uid] = (*state, (accent or DEFAULT_ACCENT)[:20])
-        return accents[uid][2]
 
     # Several accounts at once in one browser: the one in use (auth.COOKIE) and the others (auth.MORE), each a
     # session of its own. Signing in again adds an account (the one in use joins the others); switching swaps
@@ -408,7 +380,14 @@ def make(app, config, db, plugins) -> SimpleNamespace:
     STREAMS = 150       # (in all: room left for everything else (the server takes 200 at once))
     streams_from: dict[str, int] = {}
 
+    told = []  # (others told too: the bus, see routes/bus.py)
+
     def notify(uids, kind, data=None):
+        for f in told:
+            try:
+                f(uids, kind, data)
+            except Exception as e:
+                print(f'{config.name}: could not pass on {kind}: {e}')
         # (most changes are made in handlers on worker threads: a queue of the event loop's, put to from there, wouldn't
         # wake the stream waiting on it, which then heard only when something else woke the loop, up to 20 seconds on.
         # From another thread, handed to the loop to put.)
@@ -455,11 +434,11 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         """Someone as another account sees them: who, not what (no admin, last seen...)."""
         if not u:
             return None
-        return {'id': u['id'], 'username': u['username'], 'name': u['name'] or '', 'twofa': bool(u['totp_secret']), 'accent': accent_of(u['id']),
+        return {'id': u['id'], 'username': u['username'], 'name': u['name'] or '', 'twofa': bool(u['totp_secret']), 'color': u['color'] or 'purple',
                 'avatar': f"/api/core/users/{u['id']}/avatar?v={int(u['avatar_at'] or 0)}" if u['avatar'] else None}
 
     # (an account as a person shows: what person() reads, not its photo itself)
-    PERSON_COLS = 'id, username, name, totp_secret, avatar_at, avatar is not null as avatar'
+    PERSON_COLS = 'id, username, name, totp_secret, avatar_at, color, avatar is not null as avatar'
 
     def people(ids) -> dict:
         """Several accounts at once, by id (one query, not one each: as for a mailbox's senders)."""

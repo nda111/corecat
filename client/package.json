@@ -1,0 +1,23 @@
+{
+  "name": "@corecat/client",
+  "version": "1.0.0-dev",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./hub": "./src/hub/index.ts",
+    "./apps": "./src/apps.ts",
+    "./sync": "./src/sync.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test:build": "vite build test",
+    "test": "vite build test && cd .. && uv run python client/test/e2e.py && uv run python client/test/e2e_sync.py"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1"
+  }
+}

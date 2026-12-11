@@ -1,0 +1,214 @@
+// Keeping an app's data the same in each of an account's browsers, through the server (its /api/<app>/sync/...), as tabcat and bibcat
+// do it (tabcat's protocol: see corecat's server/corecat/routes/sync.py). The app says what its data is and how a change is applied;
+// this sends and fetches.
+//
+// Changes made here are sent, each with an id of its own (sent twice, kept once), and the server numbers them in the order they come;
+// every browser applies them all in that order, so all end up the same. What isn't sent yet waits here, kept, and goes once the server
+// can be reached. Now and then a whole copy is sent, so a browser new to the account starts from it rather than from every change there
+// ever was. A shared workspace is kept the same way, at its own path (stream: `sync/shares/<id>`).
+//
+//   const sync = createSync({ app: 'bibcat', local, keep })
+//   await sync.start()             once connected (hub.ready()); it follows the connection from then on
+//   sync.change(c)                 a change made here
+//   sync.on((status) => ...)       'off' | 'synced' | 'sending' | 'offline'
+import { hub } from './app'
+
+export type Op<C> = { id: string; body: C }
+/** What's kept here between visits: whose data it is, how far it's caught up, what's not sent yet */
+export type Kept<C> = { account: string; seq: number; copied: number; pending: Op<C>[] }
+export type SyncStatus = 'off' | 'synced' | 'sending' | 'offline'
+
+/** The app's data, as the engine needs it */
+export type Local<D, C> = {
+  /** a whole copy of it, as it is now */
+  copy(): D
+  /** in its place: the server's copy (null: none yet: empty) */
+  replace(copy: D | null): void
+  /** changes, in this order (from the server: others' first, then what's here and not sent yet, over them) */
+  apply(changes: C[]): void
+  /** nothing here yet (a browser that has never been used) */
+  empty(): boolean
+}
+
+/** Where `Kept` is kept (the app's IndexedDB, say) */
+export type Keep<C> = { load(): Promise<Kept<C> | undefined>; save(k: Kept<C>): Promise<void> }
+
+export type SyncOptions<D, C> = {
+  app: string
+  local: Local<D, C>
+  keep: Keep<C>
+  /** which data: the account's (`sync`), or a shared workspace's (`sync/shares/<id>`) */
+  stream?: string
+  /** this browser's id, sent with its changes (default: one of its own, kept in localStorage) */
+  device?: string
+  /** changes after the last whole copy before another is sent */
+  copyEvery?: number
+  /** how the server is asked (default: through the hub) */
+  api?: (method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<{ status: number; body: unknown }>
+  /** how often to look anyway, besides being told (ms) */
+  every?: number
+}
+
+type Served<C> = { seq: number; id: string; body: C }
+type State<D, C> = { snapshot: { seq: number; body: D } | null; ops: Served<C>[]; head: number }
+
+export class SyncError extends Error { constructor(public status: number, message: string) { super(message) } }
+
+const deviceId = () => {
+  try { return localStorage.getItem('corecat:device') ?? (localStorage.setItem('corecat:device', crypto.randomUUID()), localStorage.getItem('corecat:device')!) } catch { return crypto.randomUUID() }
+}
+
+export function createSync<D, C>(o: SyncOptions<D, C>) {
+  const base = `/api/${o.app}/${o.stream ?? 'sync'}`
+  const COPY_EVERY = o.copyEvery ?? 500
+  const device = o.device ?? deviceId()
+  const call = o.api ?? ((m, p, b, h) => hub.api(m, p, b, h))
+  let kept: Kept<C> = { account: '', seq: 0, copied: 0, pending: [] }
+  let status: SyncStatus = 'off'
+  let running = false, timer = 0, ticker = 0, pushing = false, pulling: Promise<void> | null = null
+  let who = 0 // (the account it's syncing: another, as the hub switches, and it starts over)
+  const listeners = new Set<(s: SyncStatus) => void>()
+  const offs: (() => void)[] = []
+  const set = (s: SyncStatus) => { if (s !== status) { status = s; listeners.forEach((f) => f(s)) } }
+  const save = () => o.keep.save(kept).catch(console.error)
+
+  async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const r = await call(method, base + path, body, kept.account ? { 'X-Corecat-Account': kept.account } : undefined)
+    if (r.status === 409 && (r.body as { detail?: string })?.detail === 'another account is signed in') { void restart(); throw new SyncError(409, 'another account') }
+    if (r.status >= 400) throw new SyncError(r.status, `${method} ${base}${path}: ${r.status}`)
+    return r.body as T
+  }
+
+  /** A whole copy and the changes after it, in place of what's here (with what's not sent yet over it) */
+  function take(there: State<D, C>) {
+    o.local.replace(there.snapshot?.body ?? null)
+    kept.seq = kept.copied = there.snapshot?.seq ?? 0
+    settle(there.ops, true)
+  }
+
+  /** Changes from the server, in their order; what this browser hasn't sent yet stays over them */
+  function settle(ops: Served<C>[], always = false) {
+    if (!ops.length && !always) return
+    const mine = new Set(kept.pending.map((p) => p.id))
+    const theirs = ops.filter((p) => !mine.has(p.id))
+    o.local.apply([...theirs.map((p) => p.body), ...kept.pending.map((p) => p.body)])
+    if (ops.length) kept.seq = Math.max(kept.seq, ops.at(-1)!.seq)
+    void save()
+  }
+
+  function pull(): Promise<void> {
+    pulling ??= (async () => {
+      try {
+        for (;;) {
+          const got = await api<{ ops?: Served<C>[]; reload?: boolean; more?: boolean }>('GET', `/ops?after=${kept.seq}`)
+          if (got.reload) { take(await api<State<D, C>>('GET', '/state')); break }
+          settle(got.ops ?? [])
+          if (!got.more) break
+        }
+        if (running) set(kept.pending.length ? 'sending' : 'synced')
+        await copyNow()
+      } catch (e) {
+        if (running) set('offline')
+        throw e
+      } finally {
+        pulling = null
+      }
+    })()
+    return pulling
+  }
+
+  const later = (ms = 400) => { clearTimeout(timer); timer = window.setTimeout(() => void push(), ms) }
+  async function push() {
+    if (pushing || !kept.pending.length || !running) return
+    pushing = true
+    set('sending')
+    try {
+      const going = kept.pending.slice(0, 500)
+      const { acked } = await api<{ acked: { id: string }[] }>('POST', '/ops', { device, ops: going })
+      const sent = new Set(acked.map((a) => a.id))
+      kept.pending = kept.pending.filter((p) => !sent.has(p.id))
+      void save()
+      await pull()
+    } catch (e) {
+      if (!(e instanceof SyncError) || e.status !== 409) console.warn(e)
+      if (running) { set('offline'); later(15_000) }
+    } finally {
+      pushing = false
+    }
+    if (kept.pending.length) later()
+  }
+
+  /** A whole copy, once enough has changed since the last (and nothing of this browser's is waiting) */
+  async function copyNow() {
+    if (kept.pending.length || kept.seq - kept.copied < COPY_EVERY) return
+    await api('PUT', '/snapshot', { seq: kept.seq, body: o.local.copy() })
+    kept.copied = kept.seq
+    void save()
+  }
+
+  /** Whose data this is, and if it's not what's kept here, the server's in its place (or, new to the server, this browser's to it) */
+  async function begin() {
+    const me = (await call('GET', '/api/core/me')).body as { id: number; space?: string }
+    who = me.id
+    const account = String(me.space ?? me.id)
+    kept = (await o.keep.load().catch(() => undefined)) ?? kept
+    if (kept.account === account) return
+    const fresh = !kept.account // (made here before this browser was ever connected)
+    kept = { account, seq: 0, copied: 0, pending: [] }
+    const there = await api<State<D, C>>('GET', '/state')
+    if (!there.snapshot && !there.ops.length && fresh && !o.local.empty()) {
+      try { await api('PUT', '/snapshot', { seq: 0, first: true, body: o.local.copy() }) }
+      catch (e) { if (e instanceof SyncError && e.status === 409) take(await api<State<D, C>>('GET', '/state')); else throw e } // (another browser started it first)
+    } else take(there)
+    void save()
+  }
+
+  async function start() {
+    if (running) return
+    if (!hub.state.server && !o.api) return set('off')
+    running = true
+    set('sending')
+    try { await begin() } catch (e) { console.warn(e); set('offline'); later(15_000); return }
+    // (told the moment the data moves on: the server, through the hub; and after a drop that couldn't be made up)
+    offs.push(hub.on('server', (kind, data) => {
+      const d = data as { app?: string; head?: number } | null
+      if (kind === 'head' && !o.stream && d?.app === o.app && (d.head ?? 0) > kept.seq) void pull().catch(() => {})
+      if (kind === 'shares' && o.stream) void pull().catch(() => {})
+    }))
+    offs.push(hub.on('reset', () => void pull().catch(() => {})))
+    offs.push(hub.on('change', (s) => {
+      if (!s.server) return stop()
+      if (s.user && s.user.id !== who) return void restart()
+      if (s.bus === 'open') { void pull().catch(() => {}); void push() } // (the server back: what waited here goes now, not at the next try)
+    }))
+    const online = () => { void pull().catch(() => {}); void push() }
+    addEventListener('online', online)
+    offs.push(() => removeEventListener('online', online))
+    ticker = window.setInterval(() => void pull().catch(() => {}), o.every ?? 60_000)
+    await pull().catch(() => {})
+    void push()
+  }
+
+  function stop() {
+    running = false
+    clearTimeout(timer); clearInterval(ticker)
+    offs.splice(0).forEach((f) => f())
+    set('off')
+  }
+
+  async function restart() { stop(); await start() }
+
+  return {
+    start, stop,
+    /** Changes made here (in this order), to be sent */
+    change(...changes: C[]) {
+      kept.pending.push(...changes.map((body) => ({ id: crypto.randomUUID(), body })))
+      void save()
+      if (running) later()
+    },
+    pull, push,
+    get status() { return status },
+    get kept(): Readonly<Kept<C>> { return kept },
+    on(fn: (s: SyncStatus) => void) { listeners.add(fn); return () => void listeners.delete(fn) },
+  }
+}

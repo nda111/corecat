@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="utf-8"><title>sync</title></head>
+<body><p id="me"></p>
+<script type="module">
+// A toy app's data (a list of words, kept in localStorage) kept in step by @corecat/client's sync engine. Driven by e2e_sync.py through window.s.
+import { hub } from '../../src/index.ts'
+import { createSync } from '../../src/sync.ts'
+const app = location.hostname.split('.')[0]
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }
+let words = load('toy:words', [])
+const saveWords = () => localStorage.setItem('toy:words', JSON.stringify(words))
+const local = {
+  copy: () => ({ words: [...words] }),
+  replace: (c) => { words = c ? [...c.words] : []; saveWords() },
+  apply: (changes) => { for (const c of changes) if (c.add && !words.includes(c.add)) words.push(c.add); saveWords() },
+  empty: () => words.length === 0,
+}
+const keep = { load: async () => load('toy:kept', undefined), save: async (k) => localStorage.setItem('toy:kept', JSON.stringify(k)) }
+const statuses = []
+let sync = null
+window.s = {
+  ready: () => hub.ready({ hub: `http://hub.csw.localhost:${location.port}`, wait: 2500 }),
+  start: async (copyEvery = 500) => { sync = createSync({ app, local, keep, copyEvery, every: 600000 }); sync.on((x) => statuses.push(x)); await sync.start(); return sync.status },
+  add: (w) => { words.push(w); saveWords(); sync?.change({ add: w }) },
+  words: () => words,
+  status: () => sync?.status ?? 'none',
+  statuses,
+  kept: () => sync?.kept,
+  state: () => hub.api('GET', `/api/${app}/sync/state`).then((r) => r.body),
+}
+window.dispatchEvent(new Event('s'))
+</script></body></html>

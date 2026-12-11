@@ -1,0 +1,61 @@
+# @corecat/client
+
+An app's page with the hub (hubcat.ghyeok.com) and the other CSW Studio apps; and the hub's own side. TypeScript, no React.
+
+## In an app
+
+```ts
+import { hub, family } from '@corecat/client'
+
+const state = await hub.ready()        // the hub's iframe put in (hidden); not loaded in time: { hub: false }, "web only"
+hub.on('change', (s) => ...)           // connected, disconnected, another account, the bus, a problem (s.problem)
+hub.on('reset', () => ...)             // what was missed while away can't be made up: look at the data afresh
+hub.connect()                          // to the hub's /connect, back here once connected
+
+const r = await hub.api('GET', '/api/bibcat/files')   // { status, body }: this app's own /api/<app>/... only (and GET /api/core/me)
+await hub.upload(`/api/bibcat/files/${sha256}`, pdfBlob, { type: 'application/pdf', onProgress: (loaded, total) => ... })   // a file, as it is
+const { status, body } = await hub.download(`/api/bibcat/files/${sha256}`, { onProgress })   // body: a Blob (or the server's answer if not ok)
+
+const bibcat = await family.find('bibcat')             // server (its plugin, or a page through the bus) → a tab of it here → its extension → null
+const got = await bibcat?.ask('add', { works })
+family.answer('open', async (body, from) => ({ ... }))  // what this app answers, asked any of those ways
+```
+
+- `HubError` / `FamilyError` carry a `reason`: `local-network` (the user is to allow this app to reach the server's private address: show them how), `unreachable`, `not-connected`, `refused`, `timeout`.
+- Take it as `"@corecat/client": "file:../../corecat/client"` while working on 2.0.
+
+## Sync (an app's data, the same in each of the account's browsers)
+
+```ts
+import { createSync } from '@corecat/client/sync'
+
+const sync = createSync<Library, Change>({
+  app: 'bibcat',
+  local: { copy, replace, apply, empty },   // the app's data: a whole copy, in its place, changes applied in order, nothing here yet
+  keep: { load, save },                     // where the engine keeps what's not sent yet (the app's IndexedDB, say)
+  // stream: `sync/shares/${id}`            // a shared workspace, the same way
+})
+await sync.start()                          // once connected; follows the connection from then on (another account: starts over)
+sync.change(change)                         // a change made here: sent (waits, kept, while the server can't be reached)
+sync.on((status) => ...)                    // 'off' | 'synced' | 'sending' | 'offline'
+```
+
+It's told at once when the data moves on elsewhere (the server's `head`, on the bus), sends what waited as soon as the server's back,
+sends a whole copy now and then (`copyEvery`), and a browser that had data of its own before it was ever connected starts the
+account with it (if the account has none yet).
+
+## The hub (hubcat's site)
+
+```ts
+import { runHub, startConnect, finishConnect, disconnect, look, serverOrigin } from '@corecat/client/hub'
+runHub()                                               // /hub/: the iframe's whole script
+location.href = await startConnect(serverOrigin(typed), `${location.origin}/connected/`, back)   // /connect/
+const { back } = await finishConnect(location.search)  // /connected/
+await disconnect()                                     // /account/
+```
+
+The token stays in the hub's storage; the app's page never sees it.
+
+## Testing
+
+From corecat's folder: `npm run test:client` (builds `client/test`, then `client/test/e2e.py` in Chromium against a corecat server).

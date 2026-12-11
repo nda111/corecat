@@ -21,7 +21,8 @@ create table if not exists users (
   recovery text,
   name text,                       -- (a name to go by, beside the username one signs in with; may be empty)
   avatar text,                     -- (a profile photo: a small image as a data: URL, and when it was set)
-  avatar_at real
+  avatar_at real,
+  color text                       -- (its letter's circle where it has no photo: one of PALETTE, picked at random as it's made)
 );
 create table if not exists sessions (
   token text primary key,          -- (stored hashed: see auth.py)
@@ -149,6 +150,11 @@ DEFAULTS = {'signup': 'closed', 'session_days': '30', 'login_tries': '5', 'login
             'backup_hours': '24', 'backup_keep': '14'}  # (backups: one every backup_hours (0: none), the last backup_keep kept)  # signup: closed | invite | open
 
 
+# The colours an account's letter in a circle may have (where it has no photo): the palette the apps had for their
+# accent (see tint in pages/pages.js)
+PALETTE = ('red', 'orange', 'yellow', 'lime', 'green', 'teal', 'sky', 'blue', 'purple', 'pink')
+
+
 class TooNew(RuntimeError):
     """The database file (or an app's tables in it) is from a newer server than this one."""
 
@@ -172,6 +178,10 @@ def _v1(conn):
     # apart from SCHEMA, whose statements are split at each ';')
     conn.execute('create trigger if not exists users_space_new after insert on users when new.space is null '
                  'begin update users set space = lower(hex(randomblob(12))) where id = new.id; end')
+    # (and its colour, at random from the palette: the apps' colours are their own, an account has none to choose)
+    pick = ' '.join(f"when {i} then '{c}'" for i, c in enumerate(PALETTE))
+    conn.execute('create trigger if not exists users_color_new after insert on users when new.color is null '
+                 f'begin update users set color = case abs(random()) % {len(PALETTE)} {pick} end where id = new.id; end')
 
 
 # Each version's step from the one before (index n takes version n to n + 1). Versions:

@@ -32,16 +32,27 @@ def install(c):
 
     # ---------- pages ----------
 
-    # (the server's own pages: their scripts and styles from here only (Google's fonts aside), nothing written into a
+    # (the server's own pages: their scripts, styles and fonts from here only, nothing written into a
     # page run, nothing of theirs shown in another site's frame. The apps' pages are never served here: they are
     # always opened at <app>.ghyeok.com)
-    PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-                "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: chrome-extension:; connect-src 'self'; "
+    PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                "font-src 'self' data:; img-src 'self' data: blob: chrome-extension:; connect-src 'self'; "
                 "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
 
+    def brand(kind: str) -> Path | None:
+        """The product's logo or tab icon (config.logo, config.icon: the product's, never corecat's), if it has one there."""
+        f = Path(getattr(config, kind) or '').expanduser() if getattr(config, kind) else None
+        return f if f and f.is_file() else None
+
     def html(name: str) -> str:
-        """A page's HTML, the product's name in it ({{name}}: its title and heading)."""
-        return (PAGES / name).read_text(encoding='utf-8').replace('{{name}}', config.name)
+        """A page's HTML, the product's name in it ({{name}}: its title and heading); with no logo of the product's, the name alone
+        (data-nologo), and with no icon, the browser's own."""
+        text = (PAGES / name).read_text(encoding='utf-8').replace('{{name}}', config.name)
+        if not brand('logo'):
+            text = text.replace('<html ', '<html data-nologo ', 1)
+        if not brand('icon'):
+            text = text.replace('  <link rel="icon" href="/_server/icon32.png">\n', '')
+        return text
 
     def page(name: str) -> HTMLResponse:
         return HTMLResponse(html(name), headers={**NO_STORE, 'Content-Security-Policy': PAGE_CSP})
@@ -91,6 +102,31 @@ def install(c):
         if not u['admin']:
             return RedirectResponse('/')
         return page('admin.html') if allowed(request, config.admin_from) else page('admin-elsewhere.html')
+
+    # (the product's logo and icon, from where its config says: see brand)
+    @app.get('/_server/logo.svg')
+    def logo():
+        f = brand('logo')
+        if not f:
+            raise HTTPException(404)
+        return FileResponse(f, media_type='image/svg+xml', headers={'Cache-Control': 'no-cache'})
+
+    @app.get('/_server/icon32.png')
+    def icon():
+        f = brand('icon')
+        if not f:
+            raise HTTPException(404)
+        return FileResponse(f, media_type='image/png', headers={'Cache-Control': 'no-cache'})
+
+    # (the apps' fonts: pages/fonts/, as @corecat/ui has them; the same files for a long while)
+    FONTS = (PAGES / 'fonts').resolve()
+
+    @app.get('/_server/fonts/{rest:path}')
+    def server_font(rest: str):
+        f = (FONTS / rest).resolve()
+        if FONTS not in f.parents or not f.is_file() or f.suffix not in ('.woff2', '.css', '.txt'):
+            raise HTTPException(404)
+        return FileResponse(f, headers={'Cache-Control': 'public, max-age=2592000'})
 
     @app.get('/_server/{name}')
     def server_asset(name: str):

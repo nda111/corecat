@@ -4,9 +4,8 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{name}}</title>
   <link rel="icon" href="/_server/icon32.png">
-  <!-- (the web fonts load without holding the page up: it shows at once, in the system font until they come) -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600&display=swap">
-  <link rel="stylesheet" href="/_server/pretendard.css">
+  <!-- (the apps' fonts, Archivo and Pretendard, kept on the server: nothing fetched from another site) -->
+  <link rel="stylesheet" href="/_server/fonts/fonts.css">
   <link rel="stylesheet" href="/_server/pages.css">
   <script src="/_server/look.js"></script>
   <script type="module" src="/_server/account.js"></script>
@@ -31,7 +30,6 @@
         </div>
       </div>
       <div class="row">
-        <a class="btn primary" href="/" data-t="openTabcat">Dashboard</a>
         <a class="btn" href="/admin" id="admin-link" hidden data-t="adminPage">Server admin</a>
         <span class="grow"></span>
         <button type="button" class="btn" id="logout" data-t="signOut">Sign out</button>

@@ -93,7 +93,7 @@ check(c.put(f'/api/bibcat/files/{h}', content=pdf, headers={'Content-Type': 'app
 check(c.get(f'/api/bibcat/files/{h}').content == pdf and c.get('/api/bibcat/files').json()['files'] == [{'hash': h, 'bytes': len(pdf)}], 'and handed back, and listed')
 check(sb.get(f'/api/bibcat/files/{h}').status_code == 404 and sb.get('/api/bibcat/files').json()['files'] == [], "another account's: not there for it")
 check(c.put(f'/api/bibcat/files/{"0" * 64}', content=pdf).status_code == 400 and c.put('/api/bibcat/files/notahash', content=pdf).status_code == 400, 'not what it is named for, or not a hash: refused')
-check(c.get(f'/api/bibcat/files/{"0" * 64}').status_code == 404 and c.get('/api/bibcat/files/..%2F..%2Fhubcat.db').status_code in (400, 404), 'one not there, or a path out of the folder: not found')
+check(c.get(f'/api/bibcat/files/{"0" * 64}').status_code == 404 and c.get('/api/bibcat/files/..%2F..%2Fcorecat.db').status_code in (400, 404), 'one not there, or a path out of the folder: not found')
 check(c.put(f'/api/bibcat/files/{h}', content=b'x', headers={'Content-Length': str(600 * 1024 * 1024)}).status_code == 413, 'past its own limit (512 MB), as said: turned away before it is read')
 check(c.delete(f'/api/bibcat/files/{h}').status_code == 200 and c.get(f'/api/bibcat/files/{h}').status_code == 404, 'deleted')
 
@@ -111,8 +111,8 @@ for s in bibcat_like.app.steps: grown.schema(s)
 grown.schema('alter table added add column source text')
 app.state.db.conn.close()
 app2, c2, _ = server([tabcat_like.app, grown], data)
-check('source' in [r['name'] for r in app2.state.db.q('pragma table_info(added)')] and pathlib.Path(data, 'hubcat.db.bibcat.v2.bak').exists(),
-      'an app with a step more: it runs, a copy of the file kept first (hubcat.db.bibcat.v2.bak)')
+check('source' in [r['name'] for r in app2.state.db.q('pragma table_info(added)')] and pathlib.Path(data, 'corecat.db.bibcat.v2.bak').exists(),
+      'an app with a step more: it runs, a copy of the file kept first (corecat.db.bibcat.v2.bak)')
 app2.state.db.conn.close()
 app3, c3, _ = server([tabcat_like.app, bibcat_like.app], data)  # (and back to the older one)
 info = {a['name']: a for a in c3.get('/api/core/admin/info').json()['apps']}

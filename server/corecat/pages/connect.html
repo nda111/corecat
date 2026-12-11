@@ -1,12 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <meta name="asker" content="{{asker}}">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{name}}</title>
   <link rel="icon" href="/_server/icon32.png">
-  <!-- (the web fonts load without holding the page up: it shows at once, in the system font until they come) -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600&display=swap">
-  <link rel="stylesheet" href="/_server/pretendard.css">
+  <!-- (the apps' fonts, Archivo and Pretendard, kept on the server: nothing fetched from another site) -->
+  <link rel="stylesheet" href="/_server/fonts/fonts.css">
   <link rel="stylesheet" href="/_server/pages.css">
   <script src="/_server/look.js"></script>
   <script type="module" src="/_server/connect.js"></script>
@@ -17,7 +17,6 @@
     <!-- a hub (hubcat.ghyeok.com) asking to use this server with the account signed in: yes or no (see routes/connect.py) -->
     <form class="card intro" id="form" novalidate>
       <h1 id="title"></h1>
-      <p class="asked" id="hub"></p>
       <p id="text"></p>
       <p class="muted small" id="apps"></p>
       <p class="msg keep" id="msg"></p>

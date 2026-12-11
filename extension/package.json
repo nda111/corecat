@@ -1,0 +1,24 @@
+{
+  "name": "@corecat/extension",
+  "version": "1.0.0-dev",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./family": "./src/family.ts",
+    "./server": "./src/server.ts",
+    "./wxt": "./src/wxt.ts",
+    "./bus": "./src/bus.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vite build test && cd .. && uv run python extension/test/e2e.py"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.4",
+    "vite": "^8.4.1"
+  }
+}

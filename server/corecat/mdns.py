@@ -36,7 +36,7 @@ def _private(a: str) -> bool:
     return ip.is_private and not ip.is_loopback and not ip.is_link_local and ip not in ipaddress.ip_network('100.64.0.0/10')
 
 
-def announce(host: str, port: int, name: str = 'hubcat'):
+def announce(host: str, port: int, name: str = 'corecat'):
     """Says it; returns what stops it again (None: nothing said)."""
     if os.environ.get('CORECAT_NO_MDNS'):
         return None

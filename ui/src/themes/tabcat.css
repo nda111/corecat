@@ -1,0 +1,7 @@
+/* tabcat's colour: its violet. Import after styles.css: @import "@corecat/ui/styles.css"; @import "@corecat/ui/themes/tabcat.css"; */
+:root {
+  --primary: light-dark(#7c3aed, #a78bfa);
+  --action: light-dark(#8b5cf6, #b69cfb);
+  --action-hover: light-dark(#7c3aed, #c4b5fd);
+  --selected: light-dark(#ede9fe, #2e2546);
+}

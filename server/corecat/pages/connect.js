@@ -4,12 +4,11 @@ import { $, api, go, say, t, reveal } from './pages.js';
 
 const params = new URLSearchParams(location.search);
 const back = params.get('return');
-const hub = new URL(back).host;
+const hub = document.querySelector('meta[name=asker]')?.content || new URL(back).host; // (a hub's address, or an app's extension: as the server names it)
 const apps = (params.get('apps') || '').split(',').filter(Boolean);
 
 const me = await api('me');
 $('#title').textContent = t('connectTitle', { hub });
-$('#hub').textContent = hub;
 $('#text').textContent = t('connectText', { hub, user: me.name ? `${me.name} (${me.username})` : me.username, server: location.host });
 $('#apps').textContent = apps.length ? t('connectApps', { apps: apps.join(', ') }) : t('connectAllApps');
 $('#other').textContent = t('connectOther');

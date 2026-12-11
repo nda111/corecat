@@ -13,8 +13,8 @@ from pathlib import Path
 
 from . import __version__
 
-REPO = 'nda111/hubcat'            # (the product's repository, its releases tagged vX.Y.Z)
-PACKAGE = 'hubcat-server'         # (what pip installs from it, and from which folder of it)
+REPO = ''                         # (the product's repository, its releases tagged vX.Y.Z; none said: none looked up. hubcat's:
+PACKAGE = ''                      # configure(repo='nda111/hubcat', package='hubcat-server', version=...)): what pip installs, and from which folder
 SUBDIRECTORY = 'server'
 VERSION = __version__             # (the product's version: corecat's until it says)
 HEADERS = {'User-Agent': 'corecat', 'Accept': 'application/vnd.github+json'}
@@ -46,6 +46,8 @@ def newest_tag(releases, prefix: str) -> str | None:
 
 def latest_release(max_age=6 * 3600) -> str | None:
     """The newest release's tag (v1.2.0), looked up at most every few hours."""
+    if not REPO:
+        return _cache['release']  # (no product said where its releases are: none looked up)
     if time.time() - _cache['checked'] > max_age:
         try:
             _cache['release'] = newest_tag(_get(f'https://api.github.com/repos/{REPO}/releases?per_page=50'), TAG)
@@ -93,6 +95,8 @@ def install_kind() -> str:
 
 def upgrade(tag: str):
     """Install that release with this server's own Python (pip, from GitHub)."""
+    if not REPO or not PACKAGE:
+        raise RuntimeError('no release to update to: the product says where its releases are (updates.configure)')
     import subprocess
     spec = f'{PACKAGE} @ git+https://github.com/{REPO}@{tag}' + (f'#subdirectory={SUBDIRECTORY}' if SUBDIRECTORY else '')
     r = subprocess.run([sys.executable, '-m', 'pip', 'install', '--upgrade', spec], capture_output=True, text=True, timeout=900)

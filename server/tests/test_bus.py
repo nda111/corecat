@@ -157,8 +157,111 @@ for ws, tok in ((a1, boss_tok), (a3, boss_tok2), (b1, bib_tok)):
     if A.token_hash(tok)[:16] == tid:
         victims.append(ws)
 v = victims[0]
-v.send_json({'op': 'ping'})
-check(closed_with(lambda: v.receive_json()) == 4401, 'its token ended (from the account page): closed at its next frame (4401)')
+def drain(ws):  # (what's told on the bus meanwhile (tabs, say), then the close)
+    while True:
+        ws.receive_json()
+check(closed_with(lambda: drain(v)) == 4401, 'its token ended (from the account page): closed at once, nothing sent by it (4401)')
+# (a new password: every token of the account ended, its connections closed with them)
+ann_ws, _ = connect(ann_tok)
+ann_b = TestClient(app, follow_redirects=False, client=('192.0.2.40', 1)); ann_b.post('/api/core/login', json={'username': 'ann', 'password': 'annpass99'})
+ann_b.post('/api/core/me/password', json={'current': 'annpass99', 'new': 'annpass100'})
+check(closed_with(lambda: drain(ann_ws)) == 4401, 'a new password: closed at once')
+# (the account turned off by the admin: closed too)
+ben_tok, _ = token_for('boss', 'correct horse')
+c.post('/api/core/admin/users', json={'username': 'cal', 'password': 'calpass99'})
+cal_tok, _ = token_for('cal', 'calpass99')
+cal_ws, _ = connect(cal_tok)
+cal_id = next(u['id'] for u in c.get('/api/core/admin/users').json()['users'] if u['username'] == 'cal')
+c.patch(f'/api/core/admin/users/{cal_id}', json={'disabled': True})
+check(closed_with(lambda: drain(cal_ws)) == 4401, 'the account turned off: closed at once')
+tabcat_like.app.caps = ('open',)
+
+# ---------- what the server tells its pages live, told on the bus too (an app's data moved on: head) ----------
+dan_tok, dan_b = token_for('boss', 'correct horse')
+dan_bib, _ = token_for('boss', 'correct horse', apps='bibcat')
+w1, h1 = connect(dan_tok)
+w2, _ = connect(dan_bib)
+def next_core(ws, kind, wait=5):
+    import threading
+    out = []
+    def read():
+        while True:
+            f = ws.receive_json()
+            if f.get('op') == 'msg' and f['msg']['from'] == 'core' and f['msg']['type'] == kind:
+                out.append(f); return
+    th = threading.Thread(target=read, daemon=True); th.start(); th.join(wait)
+    return out[0] if out else None
+dan_b.post('/api/tabcat/sync/ops', json={'device': 'd', 'ops': [{'id': 'h-1', 'body': {'a': 1}}]})
+got = next_core(w1, 'head')
+check(got and got['msg']['to'] == 'tabcat' and got['msg']['body']['app'] == 'tabcat' and got['msg']['body']['head'] >= 1 and got['seq'] > 0,
+      f"a change to tabcat's data: told on the bus, from core, to tabcat, numbered ({got and got['msg']})")
+dan_b.post('/api/bibcat/sync/ops', json={'device': 'd', 'ops': [{'id': 'h-2', 'body': {'b': 1}}]})
+got2 = next_core(w2, 'head')
+check(got2 and got2['msg']['body']['app'] == 'bibcat', "the bibcat-only hub: bibcat's, not tabcat's before it")
+ws_ = dan_b.post('/api/bibcat/sync/shares', json={'root': 'w9', 'body': {'workspaces': [{'id': 'w9'}]}})
+got3 = next_core(w2, 'shares')
+check(ws_.status_code == 200 and got3 and got3['msg']['to'] == '*', f"shares changed: told to every app's hub ({got3 and got3['msg']})")
+dan_b.put('/api/core/me/name', json={'name': 'Dan'})
+check(next_core(w1, 'me', 1.5) is None, "what's only for the server's pages (me, admin): not on the bus")
+
+# ---------- to an app's extension, or to one browser (at, device) ----------
+TABCAT_EXT = 'ojkddimicblompbmfelkfocpgmeflaib'  # (tabcat's extension, known by default)
+def ext_token():
+    b = TestClient(app, follow_redirects=False, client=('192.0.2.60', secrets.randbelow(60000)))
+    b.post('/api/core/login', json={'username': 'boss', 'password': 'correct horse'})
+    v = secrets.token_urlsafe(48)
+    ch = base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b'=').decode()
+    url = b.post('/api/core/connect', json={'return': f'https://{TABCAT_EXT}.chromiumapp.org/connected', 'state': '', 'challenge': ch}).json()['url']
+    code = parse_qs(urlsplit(url).query)['code'][0]
+    return TestClient(app).post('/api/core/token', json={'code': code, 'verifier': v}, headers={'Origin': f'chrome-extension://{TABCAT_EXT}'}).json()['token']
+def ext_connect(tok, device):
+    ws = c.websocket_connect('/api/core/bus', headers={'origin': f'chrome-extension://{TABCAT_EXT}'}).__enter__()
+    ws.send_json({'op': 'auth', 'token': tok, 'device': device})
+    return ws, ws.receive_json()
+import queue, threading, time
+readers = {}
+def frames(ws):
+    """One reader per connection, its frames into a queue (a reader left waiting would swallow the next one)."""
+    if id(ws) not in readers:
+        q = queue.Queue()
+        def read():
+            try:
+                while True: q.put(ws.receive_json())
+            except Exception:
+                q.put(None)
+        threading.Thread(target=read, daemon=True).start()
+        readers[id(ws)] = q
+    return readers[id(ws)]
+def next_frame(ws, op, wait=2.0, test=lambda f: True):
+    q, end = frames(ws), time.time() + wait
+    while time.time() < end:
+        try:
+            f = q.get(timeout=max(.05, end - time.time()))
+        except queue.Empty:
+            return None
+        if f is None:
+            return None
+        if f.get('op') == op and test(f):
+            return f
+    return None
+def next_msg(ws, wait=2.0):
+    f = next_frame(ws, 'msg', wait, lambda f: f['msg']['from'] != 'core')
+    return f and f['msg']
+tabcat_like.app.caps = ('open', 'focus')
+etok = ext_token()
+e1, he1 = ext_connect(etok, 'pc1')
+e2, he2 = ext_connect(etok, 'pc2')
+pg, hpg = connect(token_for('boss', 'correct horse')[0], device='pc1')
+asker, _ = connect(token_for('boss', 'correct horse', apps='bibcat')[0])  # (bibcat's page)
+check(he1['kind'] == 'extension' and he1['device'] == 'pc1' and hpg['kind'] == 'page', f"the server knows which is the extension (by its token), and each says its browser ({he1['kind']}, {hpg['kind']})")
+# (which of them a message reaches (at, device): in extension/test/e2e.py, against a real server, one event loop; the test client
+# here runs each WebSocket on a loop of its own)
+asker.send_json({'op': 'send', 'msg': {'from': 'bibcat', 'to': 'tabcat', 'type': 'focus', 'id': 't4', 'at': 'robot'}})
+r = next_frame(asker, 'error')
+check(r and 'at:' in r['error'], f'at: only page or extension ({r})')
+e1.send_json({'op': 'send', 'msg': {'from': 'tabcat', 'to': 'bibcat', 'type': 'add', 'id': 't5', 'body': {'works': [{'title': 'From the extension'}]}}})
+r = next_frame(e1, 'answer')
+check(r == {'op': 'answer', 'id': 't5', 'body': {'added': 1}}, f'the extension asks another app (its plugin answers) ({r})')
 tabcat_like.app.caps = ('open',)
 
 print('all passed' if not failed else f'{len(failed)} failed')

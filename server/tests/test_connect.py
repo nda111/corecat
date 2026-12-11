@@ -155,5 +155,32 @@ v, q = ask(**{'return': 'https://hub.example.org/connected'})
 check(code_for(a, q)[0].status_code == 200, 'and may be connected')
 check(C.load(tempfile.mkdtemp(), hub_origins='https://a.example, https://b.example/').hub_origins == ('https://a.example', 'https://b.example'), 'the configured hubs: config.toml, the environment, the command line')
 
+# ---------- an app's extension connecting itself (chrome.identity: back to https://<its id>.chromiumapp.org) ----------
+TABCAT_EXT = 'ojkddimicblompbmfelkfocpgmeflaib'  # (tabcat's, in the Chrome Web Store: known by default)
+ext_back = f'https://{TABCAT_EXT}.chromiumapp.org/connected'
+v, q = ask(**{'return': ext_back})
+r = a.get('/connect', params=q)
+check(r.status_code == 200 and b"tabcat&#x27;s extension" in r.content, "a known extension: asked as the app's extension, not by its id")
+r, back = code_for(a, q)
+check(r.status_code == 200 and r.json()['url'].startswith(ext_back + '?code='), 'back to the extension with a code')
+ext = TestClient(app, client=('192.0.2.50', 1), headers={'Origin': f'chrome-extension://{TABCAT_EXT}'})
+got_e = ext.post('/api/core/token', json={'code': back['code'][0], 'verifier': v}).json()
+check(got_e.get('apps') == ['tabcat'] and got_e.get('token'), f"its token: for its own app only, whatever it asked ({got_e.get('apps')})")
+te = TestClient(app, client=('192.0.2.51', 1), headers={'Authorization': f"Bearer {got_e['token']}"})
+check(te.get('/api/tabcat/tabs').status_code == 200 and te.get('/api/bibcat/files').status_code == 403, "its app's API, not another's")
+v, q = ask(**{'return': ext_back, 'apps': 'bibcat'})
+check(a.get('/connect', params=q).status_code == 400, "an extension asking for another app: refused")
+other_ext = 'a' * 32
+v, q = ask(**{'return': f'https://{other_ext}.chromiumapp.org/connected'})
+check(a.get('/connect', params=q).status_code == 400, 'an extension this server does not know: refused')
+r = c.put('/api/core/admin/settings', json={'extensions': [f'{other_ext}=bibcat']})
+check(r.status_code == 200 and r.json()['extensions'] == [f'{other_ext}=bibcat'] and f'{TABCAT_EXT}=tabcat' in r.json()['config_extensions'], 'the admin adds one (a build to be tried)')
+check(a.get('/connect', params=q).status_code == 200, 'then it may connect')
+check(c.put('/api/core/admin/settings', json={'extensions': ['nonsense']}).status_code == 400, 'only "<id>=<app>"')
+v, q = ask(**{'return': ext_back})
+_, back = code_for(a, q)
+check(TestClient(app, client=('192.0.2.52', 1), headers={'Origin': f'chrome-extension://{other_ext}'}).post('/api/core/token', json={'code': back['code'][0], 'verifier': v}).status_code == 400,
+      "a code taken by another extension: refused")
+
 print('all passed' if not failed else f'{len(failed)} failed')
 sys.exit(1 if failed else 0)

@@ -6,7 +6,7 @@
 
 It serves no app's pages: those are always opened at <app>.ghyeok.com."""
 from fastapi import FastAPI, HTTPException
-from starlette.middleware.gzip import GZipMiddleware
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
 from . import __version__, core
 from .db import DB
@@ -23,7 +23,9 @@ def create_app(config, apps=None) -> FastAPI:
     app.state.db, app.state.config, app.state.plugins = db, config, plugins
     # Answers gzipped when worth it (over 1 KB) and the browser says it takes them (every browser does): JSON shrinks
     # to a fifth or less, for a millisecond's work
-    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
+    # Not files already packed or not text (a PDF, an app's bytes, fonts, pictures): nothing gained, and their size, which a page's
+    # progress goes by, unknown on the way
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6, exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, 'application/pdf', 'application/octet-stream'))
     c = core.make(app, config, db, plugins)
     app.state.core = c
     plugins.mount(c)  # (first: their hooks are there as the server first tidies up, in backups.install)

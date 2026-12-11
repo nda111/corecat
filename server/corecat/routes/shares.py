@@ -21,7 +21,6 @@ from ..limits import *  # noqa: F401,F403
 
 
 def install(c):
-    DEFAULT_ACCENT = c.DEFAULT_ACCENT
     PERSON_COLS = c.PERSON_COLS
     app = c.app
     body = c.body
@@ -163,7 +162,7 @@ def install(c):
                 or db.one("select ws_name name, ws_symbol symbol from mail where share_id = ? and ws_name != '' order by abs(at - ?) limit 1", r['share_id'], r['at'])
             if o:
                 name, symbol = o['name'], o['symbol']
-        return {'id': r['id'], 'kind': r['kind'], 'from': person(frm) or {'id': None, 'username': r['from_name'], 'name': '', 'avatar': None, 'accent': DEFAULT_ACCENT, 'twofa': False},
+        return {'id': r['id'], 'kind': r['kind'], 'from': person(frm) or {'id': None, 'username': r['from_name'], 'name': '', 'avatar': None, 'color': 'purple', 'twofa': False},
                 'share': r['share_id'], 'workspace': {'name': name, 'symbol': symbol}, 'role': r['role'],
                 'answer': r['answer'], 'at': r['at'], 'answered_at': r['answered_at'], 'seen': r['seen']}
 

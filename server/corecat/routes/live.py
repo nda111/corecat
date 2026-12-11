@@ -49,6 +49,7 @@ def install(c):
                 uids = set(listeners)
             notify(uids, 'me')
             notify_admins()
+            c.bus_sweep()  # (a sign-in or a token ended, a password changed, an account turned off: off the bus at once)
             # (an account changed, its name, photo, 2FA...: whoever lists it, its shares' members and mail, told too)
             if path.startswith('/api/core/me') or path.startswith('/api/core/admin/users'):
                 for uid in uids:

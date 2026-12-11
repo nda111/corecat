@@ -26,8 +26,6 @@ def install(c):
     db = c.db
     notify = c.notify
     ops_of = c.ops_of
-    notify_admins = c.notify_admins
-    related = c.related
     sync_head = c.sync_head
     sync_user = c.sync_user
 
@@ -88,11 +86,6 @@ def install(c):
                            u['id'], name, seq, oid, device, time.time(), json.dumps(o['body'], separators=(',', ':')))
                     acked.append({'id': oid, 'seq': seq})
             notify([u['id']], 'head', {'app': name, 'head': sync_head(u['id'], name)})
-            # (the look changed: its colour, where the account is shown)
-            if any('"o":"look"' in json.dumps(o.get('body'), separators=(',', ':')) for o in ops):
-                notify([u['id']], 'me')
-                notify_admins()
-                notify(related(u['id']), 'shares')
             return {'acked': acked, 'head': sync_head(u['id'], name)}
 
         @app.put(f'/api/{name}/sync/snapshot')

@@ -115,7 +115,7 @@ async function main() {
   if (here && here.accounts.length >= here.max) {
     for (const el of fields()) el.disabled = true;
     $('#choose-text').textContent = t('chooseText', { n: here.max });
-    const photo = (a) => tint(h('span', { class: 'avatar' }, a.avatar ? h('img', { src: a.avatar, alt: '' }) : [...a.username][0].toUpperCase()), a.accent);
+    const photo = (a) => tint(h('span', { class: 'avatar' }, a.avatar ? h('img', { src: a.avatar, alt: '' }) : [...a.username][0].toUpperCase()), a.color);
     $('#choose-list').replaceChildren(...here.accounts.map((a) => h('button', { type: 'button', class: 'choose-row', onclick: async (e) => {
       const row = e.currentTarget;
       for (const b of $('#choose-list').children) b.disabled = true;

@@ -1,0 +1,7 @@
+/* bibcat's colour: a green of its own. Import after styles.css: @import "@corecat/ui/styles.css"; @import "@corecat/ui/themes/bibcat.css"; */
+:root {
+  --primary: light-dark(#17703a, #6cc98f);
+  --action: light-dark(#26834b, #7dd09d);
+  --action-hover: light-dark(#17703a, #9bdcb3);
+  --selected: light-dark(#dcefe2, #1d3526);
+}

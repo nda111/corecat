@@ -10,9 +10,12 @@ gets a token for it (OAuth's authorization code with PKCE, its shape kept small)
   4. DELETE /api/core/token with it: disconnected. The account page lists it with the sign-ins, to end it from there;
      the admin page too (/api/core/admin/tokens).
 
-Only hubs this server knows may be returned to (core.hub_origins: the config's, and those the admin added)."""
+Only hubs this server knows may be returned to (core.hub_origins: the config's, and those the admin added). An app's Chrome
+extension connects itself the same way (chrome.identity.launchWebAuthFlow: it comes back to https://<its id>.chromiumapp.org/...):
+only one this server knows (core.extension_apps), and its token is for its own app only."""
 import base64
 import hashlib
+import html
 import json
 import re
 import secrets
@@ -25,6 +28,7 @@ from fastapi.responses import RedirectResponse
 from .. import __version__, auth
 
 CODE_SECONDS = 120
+EXTENSION = re.compile(r'^https://([a-p]{32})\.chromiumapp\.org$')
 CHALLENGE = re.compile(r'^[A-Za-z0-9_-]{43}$')   # (base64url of a SHA-256, unpadded)
 VERIFIER = re.compile(r'^[A-Za-z0-9._~-]{43,128}$')  # (RFC 7636)
 
@@ -54,7 +58,10 @@ def install(c):
         as it should be."""
         ret = str(params.get('return') or '')
         origin = origin_of(ret)
-        if not origin or origin not in c.hub_origins():
+        ext = EXTENSION.match(origin or '')
+        if ext and ext.group(1) in c.extension_apps():
+            pass  # (an app's extension, connecting itself: see below)
+        elif not origin or origin not in c.hub_origins():
             raise HTTPException(400, 'not a hub this server knows')
         challenge = str(params.get('challenge') or '')
         if not CHALLENGE.match(challenge):
@@ -63,17 +70,25 @@ def install(c):
         if len(state) > 200:
             raise HTTPException(400, 'bad state')
         apps = [a for a in str(params.get('apps') or '').split(',') if a]
+        if ext:  # (an extension's token: its own app's, whatever it asks)
+            own = c.extension_apps()[ext.group(1)]
+            if own not in c.plugins.apps or any(a != own for a in apps):
+                raise HTTPException(400, 'no such app here')
+            return {'return': ret, 'origin': origin, 'challenge': challenge, 'state': state, 'apps': [own], 'extension': ext.group(1), 'asker': f"{own}'s extension"}
         if any(a not in c.plugins.apps for a in apps):
             raise HTTPException(400, 'no such app here')
-        return {'return': ret, 'origin': origin, 'challenge': challenge, 'state': state, 'apps': sorted(set(apps)) or None}
+        return {'return': ret, 'origin': origin, 'challenge': challenge, 'state': state, 'apps': sorted(set(apps)) or None, 'asker': urlsplit(origin).netloc}
 
     @app.get('/connect')
     def connect_page(request: Request):
-        asked(request.query_params)
+        a = asked(request.query_params)
         if not user_of(request):  # (signed in here first; then back to this)
             here = request.url.path + '?' + request.url.query
             return RedirectResponse('/login?next=' + quote(here, safe=''))
-        return c.page('connect.html')
+        page = c.page('connect.html')  # (who's asking, as the page names it: a hub by its address, an app's extension by its app)
+        page.body = page.body.replace(b'{{asker}}', html.escape(a['asker']).encode())
+        page.headers['content-length'] = str(len(page.body))
+        return page
 
     @app.post('/api/core/connect')
     async def connect(request: Request):
@@ -101,7 +116,7 @@ def install(c):
         if not got or got['until'] < time.time():
             raise HTTPException(400, 'bad code')
         sent_from = request.headers.get('origin', '').rstrip('/')
-        if sent_from and sent_from != got['origin']:
+        if sent_from and sent_from != got['origin'] and sent_from != f"chrome-extension://{got.get('extension')}":
             raise HTTPException(400, 'bad code')
         digest = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
         if not VERIFIER.match(verifier) or digest != got['challenge']:

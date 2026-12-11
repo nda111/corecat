@@ -1,0 +1,25 @@
+{
+  "name": "corecat",
+  "version": "1.0.0-dev",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "ui",
+    "client",
+    "extension"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "demo": "npm run demo -w @corecat/ui",
+    "test:client": "npm run test -w @corecat/client",
+    "test:extension": "npm run test -w @corecat/extension"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2"
+  }
+}

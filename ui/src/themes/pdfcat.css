@@ -1,0 +1,7 @@
+/* pdfcat's colour: a red of its own (as a PDF reader's). Import after styles.css: @import "@corecat/ui/styles.css"; @import "@corecat/ui/themes/pdfcat.css"; */
+:root {
+  --primary: light-dark(#d31510, #ff6f61);
+  --action: light-dark(#de564e, #f28f84);
+  --action-hover: light-dark(#c9423a, #ffaba2);
+  --selected: light-dark(#fde2df, #46211e);
+}

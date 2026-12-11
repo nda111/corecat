@@ -1,0 +1,16 @@
+# The development environment for the TypeScript packages only (nothing here is shipped): `uv sync` puts Node.js, npm and
+# Playwright (the UI demo's screenshots) in .venv. The server is its own uv project: server/.
+[project]
+name = "corecat-dev"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "nodejs-wheel>=24,<25",
+    "playwright",
+]
+
+[tool.uv]
+package = false

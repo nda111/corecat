@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><title>app</title></head>
+<body><p id="me"></p>
+<script type="module">
+// An app's page, as any app's would be: the hub put in, the family asked and answering. Driven by e2e.py through window.t.
+import { family, hub } from '../../src/index.ts'
+const app = location.hostname.split('.')[0]
+document.getElementById('me').textContent = app
+const seen = { changes: [], resets: 0, asked: [] }
+hub.on('change', (s) => seen.changes.push({ server: s.server, bus: s.bus, problem: s.problem }))
+hub.on('reset', () => { seen.resets++ })
+family.answer('open', (body, from) => { seen.asked.push({ type: 'open', body, from }); return { opened: body, by: app } })
+family.answer('add', (body, from) => { seen.asked.push({ type: 'add', body, from }); return { added: (body?.works ?? []).length, by: app } })
+window.t = {
+  hub, family, seen,
+  ready: () => hub.ready({ hub: `http://hub.csw.localhost:${location.port}`, wait: 2500 }),
+  find: async (who, opts) => { const p = await family.find(who, opts); return p && { via: p.via, caps: p.caps } },
+  ask: async (who, type, body, wait) => { const p = await family.find(who); if (!p) return { none: true }; try { return { via: p.via, got: await p.ask(type, body, wait) } } catch (e) { return { via: p.via, error: e.reason } } },
+  api: async (m, path, body) => { try { return await hub.api(m, path, body) } catch (e) { return { error: e.reason, message: e.message } } },
+  // (a file: random bytes, named by its SHA-256 as bibcat's files are; up, and back down)
+  sha: async (blob) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))].map((b) => b.toString(16).padStart(2, '0')).join(''),
+  upload: async (app, size) => {
+    const bytes = new Uint8Array(size); for (let i = 0; i < size; i += 65536) crypto.getRandomValues(bytes.subarray(i, Math.min(size, i + 65536)))
+    const blob = new Blob([bytes], { type: 'application/pdf' }), hash = await window.t.sha(blob)
+    const seen = []
+    try { const r = await hub.upload(`/api/${app}/files/${hash}`, blob, { onProgress: (l, t) => seen.push([l, t]) }); return { ...r, hash, seen } } catch (e) { return { error: e.reason, hash } }
+  },
+  download: async (path) => { const seen = []; try { const r = await hub.download(path, { onProgress: (l, t) => seen.push([l, t]) }); return r.body instanceof Blob ? { status: r.status, size: r.body.size, type: r.body.type, sha: await window.t.sha(r.body), seen } : r } catch (e) { return { error: e.reason } } },
+}
+window.dispatchEvent(new Event('t'))
+</script></body></html>

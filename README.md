@@ -1,31 +1,96 @@
-# corecat
+<p align="center"><picture>
+<source media="(prefers-color-scheme: dark)" srcset="brand/corecat-dark.svg">
+<img src="brand/corecat.svg" width="96" alt="">
+</picture></p>
 
-The shared core of the [CSW Studio](https://hubcat.ghyeok.com) apps (tabcat, pdfcat, bibcat): a framework, so nothing in it runs on its own. [hubcat](https://github.com/nda111/hubcat) puts it together with the apps.
+<h1 align="center">corecat</h1>
 
-| Folder | What | State |
+<p align="center">
+The shared core of the CSW Studio apps.<br>
+Accounts, sync and the bus between apps on the server; the look, the hub and the family on the page.
+</p>
+
+<p align="center">
+<a href="https://hubcat.ghyeok.com/"><img src="https://img.shields.io/website?url=https%3A%2F%2Fhubcat.ghyeok.com%2F&label=hubcat.ghyeok.com&color=000000" alt="The hub"></a>
+<a href="LICENSE"><img src="https://img.shields.io/github/license/nda111/corecat?color=000000" alt="Licence: AGPL-3.0"></a>
+</p>
+
+<p align="center">
+<a href="https://hubcat.ghyeok.com/"><b>The hub</b></a> ·
+<a href="https://github.com/nda111/hubcat"><b>hubcat</b></a> ·
+<a href="https://github.com/nda111/corecat/issues">Report a problem</a>
+</p>
+
+---
+
+corecat is what [tabcat](https://github.com/nda111/tabcat), [pdfcat](https://github.com/nda111/pdfcat) and
+[bibcat](https://github.com/nda111/bibcat) share, so a new CSW Studio app doesn't make accounts, a server, the links between apps or
+its look again. It's a framework: nothing in it runs by itself. [hubcat](https://github.com/nda111/hubcat) puts it together with the
+apps into one server, and into the hub at hubcat.ghyeok.com.
+
+## What's in it
+
+| | Package | What it does |
 |---|---|---|
-| `server/` | `corecat-server` (Python, FastAPI): accounts, sign-in and two-step sign-in, sync, shared workspaces, mail, the admin page, backups, Tailscale; each app as a plugin (`/api/<app>/...`); connecting a hub (PKCE, tokens), CORS, and the bus between apps (WebSocket) | in progress |
-| `ui/` | `@corecat/ui`: shared components and styles | planned |
-| `client/` | `@corecat/client`: the hub iframe, `family.find` / `ask` | planned |
-| `extension/` | `@corecat/extension`: an extension's link to the server | planned |
+| 🖥️ | **`corecat-server`** (`server/`, Python) | One server for every app. Accounts, two-step sign-in, invitations, the admin page, backups, Tailscale. Each app's data kept the same in each of an account's browsers (sync), shared workspaces and their mail. Each app as a plugin, with its own API, tables and answers. A hub or an app's extension connects with a token of its own (PKCE). The bus: the apps asking each other, through the server, across devices |
+| 🎨 | **`@corecat/ui`** (`ui/`) | The apps' components and look (React, Tailwind, Radix), each app's colour, the fonts (Archivo, Pretendard), the icons from one drawing |
+| 🔗 | **`@corecat/client`** (`client/`) | An app's page with the hub: connected once, every app connected; the server asked through the hub (the token never in the app's page), files up and down with their progress; the other apps found and asked, whichever way there is (the server, another tab, an extension); sync |
+| 🧩 | **`@corecat/extension`** (`extension/`) | What the apps' Chrome extensions share: family protocol 1, its part of the WXT config, connecting the server itself (`chrome.identity`), files and the bus |
 
-## The server, while working on it
+How the pieces sit:
 
-Python is managed with [uv](https://docs.astral.sh/uv/).
-
-```sh
-cd server
-uv sync
-uv run python tests/test_api.py       # the accounts, admin, sync, shares and backups API
-uv run python tests/test_plugins.py   # apps as plugins
-uv run python tests/test_connect.py   # connecting a hub: PKCE, tokens, CORS
-uv run python tests/test_bus.py       # the bus
+```
+  pdfcat.ghyeok.com ─┐
+  bibcat.ghyeok.com ─┼─ (hidden iframe) hubcat.ghyeok.com/hub ── https ──▶ the user's own server
+  tabcat.ghyeok.com ─┘   @corecat/client                                   corecat-server + the apps' plugins
+                         the token kept here only                          accounts, data, the bus
 ```
 
-An app's server part is a plugin: see the docstring of `server/corecat/plugin.py`.
+Apps are always opened at `*.ghyeok.com`; the server only holds accounts and data. Without a server, each app works in the browser
+alone, as before.
+
+## Using it
+
+- **An app's server part** is a plugin: `App(name, version, caps)`, its routes under `/api/<app>/`, its tables, its answers to the
+  other apps. See the docstring of [`server/corecat/plugin.py`](server/corecat/plugin.py).
+- **An app's page**: [`ui/README.md`](ui/README.md) (the look: one Vite plugin, one CSS import) and
+  [`client/README.md`](client/README.md) (`hub`, `family`, `createSync`).
+- **An app's extension**: [`extension/README.md`](extension/README.md).
+- **A product** (hubcat's `hubcat-server`) gives its name and its defaults before corecat's own, which belong to no product (named
+  corecat, port 8000, Tailscale 443, no release looked up):
+
+  ```python
+  from corecat import cli, updates
+  updates.configure(repo='nda111/hubcat', package='hubcat-server', version=__version__)   # its releases, for the admin page
+  cli.main(name='hubcat', defaults={'port': 8123, 'tailscale_port': 10000, 'logo': LOGO, 'icon': ICON})
+  ```
+
+  The apps installed (their `corecat.apps` entry points) are found and put on it.
+
+While 2.0 is being made, an app takes corecat from the folder beside it (`file:../../corecat/ui`,
+`corecat-server = { path = "../../corecat/server", editable = true }`); at release, from this repository's releases.
+
+## Working on it
+
+Python is managed with [uv](https://docs.astral.sh/uv/); Node.js comes with it (`uv sync` in this folder puts it in `.venv`).
+
+```sh
+uv sync && export PATH=$PWD/.venv/bin:$PATH && npm install
+npm run typecheck
+npm run demo                 # the UI, each app's colours: http://localhost:8770/?app=pdfcat
+npm run test:client          # the hub, the family and sync in Chromium, against a server
+npm run test:extension       # a test extension in Chromium: protocol 1, connecting, files, the bus
+
+cd server && uv sync
+uv run python tests/test_api.py        # accounts, admin, sync, shares, backups, fonts
+uv run python tests/test_plugins.py    # apps as plugins
+uv run python tests/test_connect.py    # connecting a hub or an extension: PKCE, tokens, CORS
+uv run python tests/test_bus.py        # the bus
+```
 
 English and Korean only.
 
-## License
+## Licence
 
-MIT
+[AGPL-3.0-only](LICENSE), as the apps. The fonts are under the SIL Open Font License 1.1 (their licences beside them, in
+`ui/src/fonts/`).

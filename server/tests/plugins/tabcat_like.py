@@ -42,6 +42,27 @@ def session_ended(uid):
     app.core.notify([uid], 'tabs')  # (its browser out of the account's list of them, everywhere at once)
 
 
+# (a file up and down, for the extension's tests: kept in memory, by account and name)
+_files: dict = {}
+
+
+@app.route.put('/upload/{name}', max_body=64 * 1024 * 1024)
+async def upload(name: str, user, request):
+    import hashlib
+    data = b''.join([chunk async for chunk in request.stream()])
+    _files[(user['id'], name)] = data
+    return {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+
+
+@app.route.get('/upload/{name}')
+def download(name: str, user):
+    from fastapi.responses import Response
+    data = _files.get((user['id'], name))
+    if data is None:
+        raise HTTPException(404)
+    return Response(data, media_type='application/octet-stream')
+
+
 @app.answer('open')
 def open_tabs(user, body):
     """Another app asks: the tabs this account has open, on its browsers (just how many, here)."""

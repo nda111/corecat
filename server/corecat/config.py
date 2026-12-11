@@ -3,13 +3,15 @@ the data folder (all optional), then the command line and the environment (COREC
 ...) over it. Everything else is set on the admin page.
 
 `name` is the product's (hubcat, which puts corecat together with the apps): its data folder, its database file, how
-it says itself (mDNS, the authenticator app, the pages' titles)."""
+it says itself (mDNS, the authenticator app, the pages' titles). The product gives its own defaults (its name, its port, its
+Tailscale port, its logo...) to load(defaults=...) or cli.main(name=..., defaults=...): they come before corecat's own, which belong
+to no product, and after what's said in config.toml, the environment and the command line."""
 import os
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-NAME = 'hubcat'
+NAME = 'corecat'  # (a product's own name is its own: hubcat says 'hubcat')
 
 
 def default_data_dir(name: str = NAME) -> Path:
@@ -23,7 +25,7 @@ class Config:
     data_dir: Path
     name: str = NAME
     host: str = '127.0.0.1'
-    port: int = 8080
+    port: int = 8000
     # who may make the first account (the admin), and who may use the admin page: lists of addresses or
     # networks (CIDR). By default the first account only from this computer, the admin page from anywhere.
     setup_from: tuple = ('127.0.0.1/32', '::1/128')
@@ -34,15 +36,22 @@ class Config:
     # proxies in front of it whose X-Forwarded-For is believed (Caddy, nginx, Tailscale's serve on this
     # computer); from anyone else, the header counts for nothing
     trusted_proxies: tuple = ('127.0.0.1', '::1')
-    # Tailscale: the HTTPS port the admin page serves it at on the tailnet: 10000 (hubcat's, beside whatever else the
-    # computer serves at 443, the address with no port); 443 for that address itself
-    tailscale_port: int = 10000
+    # Tailscale: the HTTPS port the admin page serves it at on the tailnet: 443, the address with no port (a product beside other
+    # apps on the computer says another: hubcat's 10000)
+    tailscale_port: int = 443
     # the address it's reached at from outside, behind a proxy of one's own (Caddy, nginx); unset, its Tailscale
     # HTTPS address if served there
     public_url: str = ''
     # the hubs whose pages may use it (CORS, and where a connection may return to: see routes/connect.py); the admin
     # page adds more (the setting hub_origins)
     hub_origins: tuple = ('https://hubcat.ghyeok.com',)
+    # the apps' Chrome extensions that may connect themselves (their own token, for their app only: see routes/connect.py), as
+    # "<extension id>=<app>": the ones in the Chrome Web Store; the admin page adds more (one built to be tried, say)
+    extensions: tuple = ('ojkddimicblompbmfelkfocpgmeflaib=tabcat', 'hfokoomgbkgbhioifhmcdgnkblnaidhl=tabcat', 'bpbdkmakflggdmadmhpgodbfncgbfacb=pdfcat')
+    # the product's logo (an SVG of one colour: the pages fill its shape with their accent) and its tab icon (a PNG, 32 px): the
+    # product's own (hubcat's CSW Studio logo), not corecat's; unset, the pages show the name alone and the browser's own icon
+    logo: str = ''
+    icon: str = ''
 
     # the database file: in the data folder, unless moved (the admin page can, on the server's own computer:
     # it's kept in config.toml as `database`)
@@ -58,27 +67,37 @@ def _list(v):
 
 
 def load(data_dir=None, host=None, port=None, setup_from=None, admin_from=None, trusted_proxies=None, hello_from=None,
-         tailscale_port=None, public_url=None, name=None, hub_origins=None) -> Config:
-    name = name or os.environ.get('CORECAT_NAME') or NAME
+         tailscale_port=None, public_url=None, name=None, hub_origins=None, logo=None, icon=None, extensions=None, defaults=None) -> Config:
+    """The config: each setting from the arguments, else the environment (CORECAT_*), else config.toml, else the product's
+    `defaults` ({'port': 8123, 'tailscale_port': 10000, 'logo': ..., ...}), else corecat's own."""
+    d = {f: getattr(Config, f) for f in Config.__dataclass_fields__ if f not in ('data_dir',)}
+    unknown = set(defaults or {}) - set(d)
+    if unknown:
+        raise ValueError(f'no such settings: {", ".join(sorted(unknown))}')
+    d |= defaults or {}
+    name = name or os.environ.get('CORECAT_NAME') or d['name']
     data = Path(data_dir or os.environ.get('CORECAT_DATA') or default_data_dir(name)).expanduser().resolve()
     file = {}
     if (data / 'config.toml').exists():
         with open(data / 'config.toml', 'rb') as f:
             file = tomllib.load(f)
-    pick = lambda arg, env, key, default: arg if arg is not None else os.environ.get(env) or file.get(key, default)
+    pick = lambda arg, env, key, default: arg if arg is not None else os.environ.get(env) or file.get(key, d.get(key, default))
     return Config(
         data_dir=data,
         name=name,
         host=pick(host, 'CORECAT_HOST', 'host', '127.0.0.1'),
-        port=int(pick(port, 'CORECAT_PORT', 'port', 8080)),
+        port=int(pick(port, 'CORECAT_PORT', 'port', Config.port)),
         setup_from=_list(pick(setup_from, 'CORECAT_SETUP_FROM', 'setup_from', Config.setup_from)),
         admin_from=_list(pick(admin_from, 'CORECAT_ADMIN_FROM', 'admin_from', Config.admin_from)),
         hello_from=_list(pick(hello_from, 'CORECAT_HELLO_FROM', 'hello_from', Config.hello_from)),
         trusted_proxies=_list(pick(trusted_proxies, 'CORECAT_TRUSTED_PROXIES', 'trusted_proxies', Config.trusted_proxies)),
-        tailscale_port=int(pick(tailscale_port, 'CORECAT_TAILSCALE_PORT', 'tailscale_port', 10000)),
+        tailscale_port=int(pick(tailscale_port, 'CORECAT_TAILSCALE_PORT', 'tailscale_port', Config.tailscale_port)),
         public_url=str(pick(public_url, 'CORECAT_PUBLIC_URL', 'public_url', '')).rstrip('/'),
         hub_origins=tuple(o.rstrip('/') for o in _list(pick(hub_origins, 'CORECAT_HUB_ORIGINS', 'hub_origins', Config.hub_origins))),
-        database=str(os.environ.get('CORECAT_DATABASE') or file.get('database', '')),
+        extensions=_list(pick(extensions, 'CORECAT_EXTENSIONS', 'extensions', Config.extensions)),
+        logo=str(pick(logo, 'CORECAT_LOGO', 'logo', '')),
+        icon=str(pick(icon, 'CORECAT_ICON', 'icon', '')),
+        database=str(os.environ.get('CORECAT_DATABASE') or file.get('database', d['database'])),
     )
 
 
