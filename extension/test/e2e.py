@@ -81,8 +81,10 @@ try:
         signin = flow.value
         signin.wait_for_load_state()
         check(f'{SRV}/connect' in signin.url, f"the server's sign-in in a window of the browser's: signed in already, its asking only ({signin.url[:60]}...)")
+        # (signed in here already: which account first, the one signed in picked; then the asking)
+        signin.locator('#choose .pick-row[aria-pressed=true]').click()
         signin.wait_for_selector('#go', state='visible')
-        check("tabcat's extension" in signin.inner_text('#title'), f"asked as tabcat's extension ({signin.inner_text('#title')})")
+        check("tabcat's extension" in signin.inner_text('#text'), f"asked as tabcat's extension ({signin.inner_text('#text')!r})")
         signin.click('#go')
         out = until(lambda: json.loads(ep.inner_text('#out') or 'null'), 15)
         check(out == {'connected': SRV, 'user': 'boss', 'app': 'tabcat'}, f'connected: a token of its own ({out})')

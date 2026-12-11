@@ -2,6 +2,9 @@
 import { $, api, fold, go, h, morph, say, t, toast, reveal, tint } from './pages.js';
 
 const GLIDE = 'cubic-bezier(.22, 1, .36, 1)';
+// (less motion asked for, in the system's settings: changes come at once, nothing glides or fades)
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const calmly = (el, frames, opts) => (calm.matches ? null : el.animate(frames, opts));
 
 // (the page shows in its fonts, if they come soon: nothing shifts after; the box comes up)
 await main();
@@ -16,11 +19,14 @@ async function main() {
     try { const u = new URL(params.get('next') || '/', location.origin); return u.origin === location.origin ? u.pathname + u.search + u.hash : '/'; }
     catch { return '/'; }
   })();
+  // (signed in to connect a hub: that's the account to connect, so its connecting page asks straight away, no list first)
+  const after = next.startsWith('/connect?') ? `${next}&signed=1` : next;
   const info = await api('server');
   // signing up: when anyone may, or by invitation (its code from the link, or typed); closed: never, links too
   const invite = info.signup === 'invite' ? params.get('invite') || '' : '';
   const canSignUp = info.signup === 'open' || info.signup === 'invite';
-  let signingUp = !!invite;
+  // (from a hub's connecting page: Create an account, straight to making one)
+  let signingUp = !!invite || (canSignUp && !!params.get('signup'));
   // the username remembered from last time (this browser, this server): filled in, the password next
   const REMEMBER = 'corecat:rememberId';
   const store = { get: () => { try { return localStorage.getItem(REMEMBER); } catch { return null; } },
@@ -33,14 +39,14 @@ async function main() {
   const signedInHere = (await api('accounts/here').catch(() => null))?.accounts?.length > 0;
   const adding = !!params.get('add') && signedInHere;
   $('#back-btn').hidden = !adding;
-  $('#back-btn').addEventListener('click', () => go('/'));
+  $('#back-btn').addEventListener('click', () => go(params.get('next') ? next : '/')); // (back where it was come from: a hub's connecting page, say)
   $('#invite').value = invite;
 
   function mode() {
     $('#title').textContent = t(signingUp ? 'signUpTitle' : 'signInTitle');
     $('#go').textContent = t(signingUp ? 'signUp' : 'signIn');
     // (the other way, beside it: sign up from signing in, or back)
-    $('#other').hidden = !canSignUp || adding;
+    $('#other').hidden = !canSignUp || (adding && !params.get('signup'));
     $('#other').textContent = t(signingUp ? 'signIn' : 'signUp');
     $('#again-row').hidden = !signingUp;
     $('#name-row').hidden = !signingUp;
@@ -92,21 +98,109 @@ async function main() {
   // (sent here from the dashboard, its sign-in ended: run out (as after a laptop's sleep), or signed out elsewhere)
   if (params.has('expired')) say($('#msg'), t('expired'), 'error');
 
-  // From signing in to signing up, or back: the box grows or shrinks to fit, what comes fades in
+  // From signing in to signing up, or back: the box's top stays where it is (see pin) and only its bottom grows or
+  // shrinks, as the rows that come fold open and the ones that go fold shut (the box follows them: nothing of its
+  // own to animate). Switched again midway: each row turns back from where it is.
   $('#other').addEventListener('click', () => { switchTo(!signingUp); $('#username').focus(); });
+  const ROWS = ['#name-row', '#again-row', '#invite-row', '#login-opts', '#forgot', '#msg'].map((s) => $(s));
+  const BOX = ['height', 'minHeight', 'marginTop', 'marginBottom', 'paddingTop', 'paddingBottom', 'opacity'];
+  const LINE = BOX.filter((k) => k !== 'opacity');
+  const SIDE = ['width', 'marginLeft', 'paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth', 'opacity']; // (the Check button, beside the username)
+  const shut = (keys) => Object.fromEntries(keys.map((k) => [k, k === 'opacity' ? 0 : k === 'marginLeft' ? '-8px' : '0px'])); // (-8px: the row's gap goes with it)
+  const measure = (el, keys) => { const cs = getComputedStyle(el); return Object.fromEntries(keys.map((k) => [k, cs[k]])); };
+  let folding = [];
   function switchTo(up) {
-    const card = $('#form'), from = card.offsetHeight;
-    const rows = [...card.querySelectorAll('label, .msg, .forgot')];
-    const hiddenBefore = new Set(rows.filter((el) => el.hidden));
+    // (the message line is never hidden: its words fade on their own (say, and below), so it only grows or shrinks)
+    const parts = [...ROWS.map((el) => [el, el.id === 'msg' ? LINE : BOX]), [check, SIDE]];
+    const msg = $('#msg'), said = msg.textContent;
+    const before = new Map(parts.map(([el, keys]) => [el, el.hidden ? null : measure(el, keys)])); // (as they are now: midway too)
+    for (const f of folding) f.stop();
+    folding = [];
+    pin();
+    const words = [$('#title'), $('#go'), $('#other')];
+    const were = words.map(shownText);
     signingUp = up;
     mode();
-    const to = card.offsetHeight;
-    card.style.overflow = 'clip';
-    card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 340, easing: GLIDE }).finished
-      .then(() => { card.style.overflow = ''; }, () => {});
-    for (const el of rows) if (hiddenBefore.has(el) && !el.hidden) el.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 60, easing: GLIDE, fill: 'backwards' });
-    for (const el of [$('#title'), $('#go'), $('#other')]) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
+    words.forEach((el, i) => crossfade(el, were[i]));
+    if (calm.matches) return;
+    const card = $('#form'), tall = () => card.getBoundingClientRect().height;
+    const runs = [];
+    for (const [el, keys] of parts) {
+      const was = before.get(el), shown = !el.hidden;
+      if (!was && !shown) continue;
+      // (the message line keeps its room: min-height let go while it glides, so it can go below it)
+      const loose = keys !== SIDE ? { minHeight: '0px' } : {};
+      const from = { ...(was || shut(keys)), ...loose }, to = { ...(shown ? measure(el, keys) : shut(keys)), ...loose };
+      if (was && shown && keys.every((k) => from[k] === to[k])) continue;
+      el.hidden = false; // (going: shown until folded shut)
+      el.style.overflow = 'clip';
+      runs.push({ el, keys, from, to, shown, closed: [!was, !shown] });
+    }
+    // A row folded shut (none tall, no margins) still parts the margins around it, which collapse into one when it's
+    // not there: what it adds so, taken off its top margin, so the box neither jumps as it starts nor as it ends.
+    const play = () => runs.map((r) => r.el.animate([r.from, r.to], { duration: 300, easing: GLIDE }));
+    let anims = play();
+    for (const [end, at] of [[0, 0], [1, 299.9]]) {
+      for (const a of anims) { a.pause(); a.currentTime = at; }
+      for (const r of runs) {
+        if (r.keys === SIDE || !r.closed[end]) continue;
+        const h = tall();
+        r.el.hidden = true;
+        const extra = h - tall();
+        r.el.hidden = false;
+        if (Math.abs(extra) > .05) (end ? r.to : r.from).marginTop = `${-extra}px`;
+      }
+    }
+    for (const a of anims) a.cancel();
+    anims = play();
+    // (the hints going: they fade out as the line shrinks, then they're gone)
+    if (said && !msg.textContent) {
+      msg.textContent = said;
+      const fade = msg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out', fill: 'forwards' });
+      const gone = () => { if (msg.textContent === said) msg.textContent = ''; fade.cancel(); };
+      fade.finished.then(gone, () => {});
+      folding.push({ stop: () => { fade.cancel(); if (msg.textContent === said && !signingUp) msg.textContent = ''; } });
+    }
+    runs.forEach((r, i) => {
+      const done = () => { r.el.style.overflow = ''; r.el.hidden = !r.shown; };
+      folding.push({ stop: () => { anims[i].cancel(); done(); } });
+      anims[i].finished.then(done, () => {});
+    });
   }
+
+  // A title or a button's words, changed: the old ones fade out as the new ones fade in, in the same place (both
+  // stacked in one grid cell, as wide as the wider) until the old are gone.
+  function shownText(el) { return el.querySelector(':scope > .xfade > span')?.textContent ?? el.textContent; }
+  function crossfade(el, old) {
+    const now = el.textContent;
+    if (calm.matches || !old || old === now) return;
+    const stack = h('span', { class: 'xfade' }, h('span', {}, now), h('span', { 'aria-hidden': 'true' }, old));
+    el.replaceChildren(stack);
+    const ease = { duration: 260, easing: 'ease-out' };
+    stack.firstChild.animate([{ opacity: 0 }, { opacity: 1 }], ease);
+    stack.lastChild.animate([{ opacity: 1 }, { opacity: 0 }], { ...ease, fill: 'forwards' })
+      .finished.then(() => { if (stack.parentNode === el) el.textContent = now; }, () => {});
+  }
+
+  // The page lays the box out in the middle, top to bottom; once it changes size here (signing up, two-step sign-in),
+  // it's laid out from the top instead, where it is now, so the box's top edge stays put and only its bottom moves.
+  // (The window resized: in the middle again.)
+  let pinned = false;
+  function pin() {
+    if (pinned) return;
+    const wrap = $('.wrap'), brand = $('.brand'), was = brand.getBoundingClientRect().top;
+    wrap.style.justifyContent = 'flex-start';
+    wrap.style.paddingTop = `${brand.offsetTop - wrap.offsetTop}px`;
+    // (offsetTop is in whole pixels: the rest made up, to the fraction; still rising in, it moves as much both times)
+    wrap.style.paddingTop = `${brand.offsetTop - wrap.offsetTop + was - brand.getBoundingClientRect().top}px`;
+    pinned = true;
+  }
+  addEventListener('resize', () => {
+    if (!pinned) return;
+    const wrap = $('.wrap');
+    wrap.style.justifyContent = wrap.style.paddingTop = '';
+    pinned = false;
+  });
 
   // As many accounts signed in here as there may be: which one to sign out of first (else the oldest would go
   // without a word). Until one's picked, the form waits.
@@ -135,6 +229,7 @@ async function main() {
   // or a recovery code); Start again goes back to the password
   let ticket = null, recovery = false;
   function codeStep(on) {
+    pin();
     const card = $('#form'), from = card.offsetHeight;
     for (const el of [$('#username').closest('label'), $('#password').closest('label'), $('#forgot'), $('#login-opts')]) el.hidden = on;
     $('#other').hidden = on || !canSignUp || adding;
@@ -144,9 +239,11 @@ async function main() {
     say($('#msg'), '');
     if (!on) { ticket = null; setRecovery(false); }
     const to = card.offsetHeight;
-    card.style.overflow = 'clip';
-    card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 340, easing: GLIDE }).finished.then(() => { card.style.overflow = ''; }, () => {});
-    for (const el of [$('#title'), on ? $('#code-step') : $('#username').closest('label')]) el.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: GLIDE });
+    if (!calm.matches) {
+      card.style.overflow = 'clip';
+      card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 340, easing: GLIDE }).finished.then(() => { card.style.overflow = ''; }, () => {});
+    }
+    for (const el of [$('#title'), on ? $('#code-step') : $('#username').closest('label')]) calmly(el, [{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: GLIDE });
     (on ? $('#code') : $('#password')).focus();
   }
   function setRecovery(on) {
@@ -157,7 +254,7 @@ async function main() {
     $('#code-text').textContent = t(on ? 'recoveryText' : 'codeText');
     $('#code-label').textContent = t(on ? 'recoveryLabel' : 'codeLabel');
     $('#use-recovery').textContent = t(on ? 'useApp' : 'useRecovery');
-    $('#code-text').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
+    calmly($('#code-text'), [{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
   }
   $('#use-recovery').addEventListener('click', () => { setRecovery(!recovery); $('#code').focus(); });
   $('#code-back').addEventListener('click', () => { $('#password').value = ''; codeStep(false); });
@@ -181,12 +278,12 @@ async function main() {
       }
       if (ticket) { // (the second step)
         await api('login/code', { method: 'POST', body: { ticket, code: $('#code').value } });
-        return go(next, true);
+        return go(after, true);
       }
       store.set($('#remember-id').checked ? username : null);
       const r = await api('login', { method: 'POST', body: { username, password, keep: info.keep && $('#keep').checked } });
       if (r?.need === 'code') { still(false); ticket = r.ticket; return codeStep(true); }
-      go(next, true);
+      go(after, true);
     } catch (err) {
       still(false);
       say($('#msg'), err.message, 'error');

@@ -4,9 +4,26 @@ import { STRINGS } from './strings.js';
 
 const store = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 
-// the language: one set here before ('auto': the browser's), else the browser's
+// the language: the one a hub passed for this sign-in (?lang=en|ko, on this page's address or on the page it goes
+// back to after, `next`: /connect sends to /login with its whole address there), kept for the rest of this tab's
+// visit (sessionStorage: the connect page after signing in, adding another account and back); else one set here
+// before ('auto': the browser's), else the browser's. (Accounts have no language of their own (yet): the passed one
+// simply stays for the visit.) A value not one of the pages' languages is ignored.
 const LANGS = Object.keys(STRINGS);
+const FLOW = 'corecat:flowLang';
+function passedLang() {
+  const params = new URLSearchParams(location.search);
+  let l = params.get('lang');
+  if (!l && params.get('next')) { try { l = new URL(params.get('next'), location.origin).searchParams.get('lang'); } catch { /* not an address */ } }
+  return LANGS.includes(l) ? l : null;
+}
 function pickLang() {
+  const passed = passedLang();
+  try {
+    if (passed) sessionStorage.setItem(FLOW, passed);
+    const kept = passed || sessionStorage.getItem(FLOW);
+    if (LANGS.includes(kept)) return kept;
+  } catch { if (passed) return passed; } // (storage unavailable: this page at least)
   const set = store('corecat:lang');
   if (set && set !== 'auto' && LANGS.includes(set)) return set;
   for (const l of navigator.languages || [navigator.language]) {

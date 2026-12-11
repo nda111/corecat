@@ -8,11 +8,11 @@ import { fade } from '../motion'
 
 /** Something to know about one of them: a sign at its end, with more beside the menu while the pointer is on it, or once it's clicked */
 type Aside = { icon: ComponentType<{ className?: string }>; label: string; content: ReactNode }
-type Props<T extends string> = { label: string; value: T; options: { value: T; label: string; aside?: Aside }[]; onChange: (value: T) => void; side?: 'top' | 'bottom'; /** as wide as its longest, not as the button */ fit?: boolean; /** the button that opens it */ children: ReactNode }
+type Props<T extends string> = { label: string; value: T; options: { value: T; label: string; aside?: Aside }[]; onChange: (value: T) => void; side?: 'top' | 'bottom'; /** as wide as its longest, not as the button */ fit?: boolean; /** closed, focus goes back to the button (unless false: a button that takes no focus) */ returnFocus?: boolean; /** the button that opens it */ children: ReactNode }
 
 const WIDTH = 320, GAP = 8
 /** One of several, in a menu a button opens */
-export function ChoiceMenu<T extends string>({ label, value, options, onChange, side = 'top', fit, children }: Props<T>) {
+export function ChoiceMenu<T extends string>({ label, value, options, onChange, side = 'top', fit, returnFocus = true, children }: Props<T>) {
   const [told, setTold] = useState<{ aside: Aside; at: DOMRect; stays: boolean } | null>(null), list = useRef<HTMLDivElement>(null), gone = useRef(0)
   useEffect(() => () => clearTimeout(gone.current), [])
   const tell = (aside: Aside, stays: boolean) => {
@@ -30,6 +30,7 @@ export function ChoiceMenu<T extends string>({ label, value, options, onChange, 
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           onPointerDownOutside={() => swallowNextClick()}
+          onCloseAutoFocus={(e) => { if (!returnFocus) e.preventDefault() }}
           ref={list} side={side} align="start" sideOffset={6} collisionPadding={8} aria-label={label} onInteractOutside={(e) => { if ((e.detail.originalEvent.target as Element).closest('[data-told]')) e.preventDefault() }}
           className={`bg-popover text-popover-foreground data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 z-50 ${fit ? 'w-max min-w-36' : 'min-w-[max(9rem,var(--radix-dropdown-menu-trigger-width))]'} origin-(--radix-dropdown-menu-content-transform-origin) rounded-md border p-1 shadow-md`}
         >

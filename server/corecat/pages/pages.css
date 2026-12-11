@@ -40,6 +40,10 @@ a { color: var(--accent); }
 .card.wide { max-width: 960px; }
 .card > :last-child { margin-bottom: 0; } /* (the box's own padding below it, as above) */
 h1 { font-size: 20px; margin: 0 0 6px; }
+/* (words crossfading (login.js): the old and the new in one cell, over each other) */
+.xfade { display: inline-grid; }
+.xfade > span { grid-area: 1 / 1; }
+.btn .xfade { justify-items: center; }
 h1 + label { margin-top: 16px; }
 h2 { font-size: 15px; margin: 0 0 10px; }
 p { margin: 0 0 14px; }
@@ -200,6 +204,41 @@ dialog.modal .row { justify-content: flex-end; }
 /* the sign-in page's buttons: one wide, or two side by side (sign in, sign up) */
 .row.pair { margin-top: 4px; flex-wrap: nowrap; }
 .row.pair .btn { flex: 1; }
+.row.pair + p { margin-top: 14px; }
+/* (connecting a hub: the accounts signed in here, as tabcat's list of them; the one to connect as marked; another signed in or made) */
+.pick { display: flex; flex-direction: column; gap: 2px; margin: 0 0 14px; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.pick-row, .pick-add {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: none;
+  font: inherit; color: inherit; text-align: left; cursor: pointer; transition: background-color .16s ease;
+}
+.pick-row:hover:not(:disabled), .pick-add:hover:not(:disabled) { background: var(--hover); transition-duration: .05s; }
+.pick-row[aria-pressed="true"] { cursor: default; background: color-mix(in srgb, var(--fg, currentColor) 6%, transparent); }
+.pick-row:disabled, .pick-add:disabled { cursor: default; }
+.pick-add:disabled { opacity: .5; }
+.pick .avatar { width: 30px; height: 30px; font-size: 13px; }
+.pick-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.pick-id { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick-mark { flex: none; width: 18px; height: 18px; color: var(--accent); }
+.pick-add { color: var(--muted); }
+.pick-add .avatar { background: transparent; border: 1.5px dashed var(--border); color: var(--muted); font-size: 17px; font-weight: 400; }
+.pick-full { margin: 4px 8px 2px; font-size: 12.5px; color: var(--muted); }
+.pick-add-note { display: block; font-size: 12px; color: var(--muted); }
+h1 + .where { margin: -2px 0 12px; overflow-wrap: anywhere; } /* (the server's address, under its name) */
+.pick-foot { display: flex; justify-content: flex-end; margin: -8px 0 12px; }
+.pick-out { padding: 2px 4px; border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--muted); cursor: pointer;
+  text-decoration: underline transparent; text-underline-offset: 3px; transition: color .2s ease-out, text-decoration-color .2s ease-out; }
+.pick-out:hover:not(:disabled), .pick-out:focus-visible { color: var(--danger); text-decoration-color: currentColor; }
+/* (asking: the line of who it's connecting as, and another account) */
+#text { white-space: pre-line; }
+.as { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.as .avatar { width: 28px; height: 28px; font-size: 12px; }
+.as-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.as-other { flex: none; padding: 2px 4px; border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--muted); cursor: pointer;
+  text-decoration: underline transparent; text-underline-offset: 3px; transition: color .2s ease-out, text-decoration-color .2s ease-out; }
+.as-other:hover, .as-other:focus-visible { color: var(--fg, inherit); text-decoration-color: currentColor; }
+#ask, #choose { animation: step-in .32s cubic-bezier(.22, 1, .36, 1); }
+@keyframes step-in { from { opacity: 0; transform: translateY(6px); } } /* (a note under the two buttons: apart from them, as signing in's .forgot is) */
 /* a field with a button beside it (the username's check), the two the same height, on one line */
 .field-row { display: flex; gap: 8px; align-items: stretch; margin-top: 5px; }
 .field-row input { margin: 0; flex: 1; min-width: 0; }
