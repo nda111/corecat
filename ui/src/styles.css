@@ -160,3 +160,21 @@
 /* A sidebar folded to its icons (components/rail.tsx): its words fade, its icons stay put */
 .corecat-rail [data-rail-label] { transition: opacity var(--motion-fast) ease-out; }
 .corecat-rail[data-rail] [data-rail-label] { opacity: 0; pointer-events: none; }
+
+/* Something on its way (components/loading.tsx; the same in index.html, before the app's script has come): a circle turning in the middle,
+   the app's logo still within it (its shape, in the app's colour: --app-logo, set by the app as url(...) on :root), seen only after a
+   moment, fading in. It keeps turning even where motion is still: it says it's not stuck. */
+.corecat-loading { display: flex; flex: 1; align-items: center; justify-content: center; min-height: 200px; height: 100%; padding: 32px;
+  animation: corecat-loading-in .3s ease-out .2s both; }
+.corecat-loading-cover { position: absolute; inset: 0; z-index: 30; height: auto; min-height: 0; background: color-mix(in oklab, var(--background) 70%, transparent); }
+.corecat-loading-mark { position: relative; display: grid; place-items: center; width: 80px; height: 80px; color: var(--primary); }
+.corecat-circle { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round;
+  animation: corecat-turn .8s linear infinite; }
+.corecat-circle circle { opacity: .18; }
+:root[data-theme="dark"] .corecat-circle circle { opacity: .3; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .corecat-circle circle { opacity: .3; } }
+.corecat-loading-logo { width: 42px; height: 42px; background: currentColor; mask: var(--app-logo, linear-gradient(transparent, transparent)) center / contain no-repeat; }
+/* (taking over from index.html's, which is already seen) */
+.corecat-loading-now { animation: none; }
+@keyframes corecat-loading-in { from { opacity: 0; } }
+@keyframes corecat-turn { to { rotate: 360deg; } }
