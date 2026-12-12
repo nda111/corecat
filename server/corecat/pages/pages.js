@@ -367,15 +367,15 @@ export function modal({ title, text = '', ok, danger = false, input = null, pass
   });
 }
 
-// A number that changes by a step rolls, as corecat's RollingNumber: a bigger one comes in from above, pushing the
-// last one down; a smaller one from below. Still when the system asks for less motion. (Typed numbers don't roll.)
+// A number that changes by a step rolls, as corecat's RollingNumber (an odometer's way): a bigger one comes up from
+// below, pushing the last one up and out; a smaller one down from above. Still when the system asks for less motion. (Typed numbers don't roll.)
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ROLL = { duration: 260, easing: 'cubic-bezier(.22, 1, .36, 1)' };
 const isNum = (v) => v !== '' && v != null && Number.isFinite(+v);
 function rollIn(box, from, to, way, cls = '') {
   const old = h('span', { class: cls.split(' ')[0] || '' }, String(from)), now = h('span', { class: cls.split(' ')[1] || '' }, String(to));
   box.replaceChildren(old, now);
-  const off = way >= 0 ? '100%' : '-100%', on = way >= 0 ? '-100%' : '100%';
+  const off = way >= 0 ? '-100%' : '100%', on = way >= 0 ? '100%' : '-100%';
   old.animate([{ transform: 'none', opacity: 1 }, { transform: `translateY(${off})`, opacity: 0 }], { ...ROLL, fill: 'forwards' });
   return now.animate([{ transform: `translateY(${on})`, opacity: 0 }, { transform: 'none', opacity: 1 }], ROLL).finished.catch(() => {});
 }
