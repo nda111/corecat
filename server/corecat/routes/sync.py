@@ -112,6 +112,52 @@ def install(c):
                 notify([u['id']], 'head', {'app': name, 'head': sync_head(u['id'], name)})
             return {'ok': True, 'seq': seq}
 
+        # ---------- saved: the account's data as it was, before something that could lose it ----------
+        # Asked for by the app before a change it can't take back otherwise (a browser's data put in place of the account's, on every
+        # device): the copy and the changes after it, as they are now, kept here (so many, so long: see limits.py). Listed, looked at
+        # (as /state has it: the app takes it in, or picks from it), deleted. The server doesn't read it, as with the rest.
+
+        def state_now(uid):
+            snap = db.one('select seq, body, at from sync_snapshots where user_id = ? and app = ?', uid, name)
+            after = snap['seq'] if snap else 0
+            return {'snapshot': {'seq': snap['seq'], 'at': snap['at'], 'body': json.loads(snap['body'])} if snap else None,
+                    'ops': sync_ops_after(uid, name, after, 100000), 'head': sync_head(uid, name)}
+
+        @app.post(f'/api/{name}/sync/saved')
+        async def sync_save(request: Request):
+            u = sync_user(request)
+            why = str((await body(request)).get('why', ''))[:40]
+            with db.lock:
+                now = state_now(u['id'])
+                at = time.time()
+                sid = db.run('insert into sync_saved (user_id, app, at, seq, why, body) values (?, ?, ?, ?, ?, ?)',
+                             u['id'], name, at, now['head'], why, json.dumps({'snapshot': now['snapshot'], 'ops': now['ops']}, separators=(',', ':')))
+                db.run('delete from sync_saved where user_id = ? and app = ? and id not in (select id from sync_saved where user_id = ? and app = ? order by at desc, id desc limit ?)',
+                       u['id'], name, u['id'], name, SYNC_SAVED_KEEP)
+            return {'id': sid, 'at': at, 'seq': now['head'], 'why': why}
+
+        @app.get(f'/api/{name}/sync/saved')
+        def sync_saved_list(request: Request):
+            u = sync_user(request)
+            rows = db.q('select id, at, seq, why, length(body) size from sync_saved where user_id = ? and app = ? order by at desc, id desc', u['id'], name)
+            return {'saved': [dict(r) for r in rows]}
+
+        @app.get(f'/api/{name}/sync/saved/{{sid}}')
+        def sync_saved_one(sid: int, request: Request):
+            u = sync_user(request)
+            r = db.one('select id, at, seq, why, body from sync_saved where id = ? and user_id = ? and app = ?', sid, u['id'], name)
+            if not r:
+                raise HTTPException(404, 'no such saved copy')
+            return {'id': r['id'], 'at': r['at'], 'seq': r['seq'], 'why': r['why'], **json.loads(r['body'])}
+
+        @app.delete(f'/api/{name}/sync/saved/{{sid}}')
+        def sync_saved_drop(sid: int, request: Request):
+            u = sync_user(request)
+            if not db.one('select 1 from sync_saved where id = ? and user_id = ? and app = ?', sid, u['id'], name):
+                raise HTTPException(404, 'no such saved copy')
+            db.run('delete from sync_saved where id = ?', sid)
+            return {'ok': True}
+
     for a in c.plugins.apps.values():
         if a.sync:
             mount(a.name)

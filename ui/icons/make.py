@@ -4,12 +4,14 @@
   app-192.png, app-512.png   the drawing alone, 116/128 of the square (an installed app's icon, a phone's start screen)
   app-maskable-512.png       on the paper colour, 80/128: the system cuts it to a shape of its own
   icon32.png                 the tab's
+  icon32-dark.png            the tab's in a dark browser (dark_color: white, say), if asked for
   <n>.png (16, 32, 48, 128)  an extension's (ext_dir)
   preview.png                what a link shows in a chat app (KakaoTalk, Slack: og:image), 1200 x 630, light: on white, the
                              drawing big at the left, a little past the edge, and the app's name beside it (preview())
 
 Run: uv run python ui/icons/make.py RAW.svg --color '#17703a' --app-dir apps/web/public/icons [--ext-dir apps/extension/public/icon]
-     [--paper '#fff'] [--preview NAME --preview-to preview.png], from corecat's folder (its uv environment has Playwright), or import make() from an app's own script for more
+     [--paper '#fff'] [--dark-color '#fff'] [--preview NAME --preview-to preview.png]
+     [--og-url https://<app>.ghyeok.com/ --og-title NAME --og-description TEXT], from corecat's folder (its uv environment has Playwright), or import make() from an app's own script for more
      (pdfcat's sheet of paper, say)."""
 import argparse
 import base64
@@ -109,9 +111,25 @@ body {{ margin: 0; width: {WIDE}px; height: {HIGH}px; background: {paper}; posit
     return to
 
 
+def og_tags(url: str, title: str, description: str = '', image: str = 'preview.png', alt: str = '') -> str:
+    """What a site's <head> says for a link's preview in a chat app (KakaoTalk, Slack: og and twitter tags), its picture made by
+    preview() (1200 x 630) at `image`, under `url` (the picture's address in full: chat apps don't follow a relative one)."""
+    url = url if url.endswith('/') else url + '/'
+    full = image if image.startswith(('http://', 'https://')) else url + image.lstrip('/')
+    tags = [('property', 'og:type', 'website'), ('property', 'og:site_name', title), ('property', 'og:title', title)]
+    if description:
+        tags.append(('property', 'og:description', description))
+    tags += [('property', 'og:url', url), ('property', 'og:image', full), ('property', 'og:image:width', '1200'), ('property', 'og:image:height', '630')]
+    if alt:
+        tags.append(('property', 'og:image:alt', alt))
+    tags.append(('name', 'twitter:card', 'summary_large_image'))
+    return '\n'.join(f'<meta {k}="{html.escape(n)}" content="{html.escape(v)}">' for k, n, v in tags)
+
+
 def make(raw: str, color: str, app_dir: pathlib.Path | None = None, ext_dir: pathlib.Path | None = None, paper: str = '#fff', page=None,
-         name: str | None = None, preview_to: pathlib.Path | None = None) -> list[pathlib.Path]:
-    """Every icon from one drawing (its SVG text), and with `name` and `preview_to` a link's preview; the files made."""
+         name: str | None = None, preview_to: pathlib.Path | None = None, dark_color: str | None = None) -> list[pathlib.Path]:
+    """Every icon from one drawing (its SVG text), and with `name` and `preview_to` a link's preview; with `dark_color`, the tab's icon
+    for a dark browser too (icon32-dark.png); the files made."""
     def go(page):
         inner, viewbox = shapes(raw, color)
         box = bounds(page, inner, viewbox)
@@ -122,6 +140,9 @@ def make(raw: str, color: str, app_dir: pathlib.Path | None = None, ext_dir: pat
                      (masked, 512, app_dir / 'app-maskable-512.png')]
         if ext_dir:
             jobs += [(one, n, ext_dir / f'{n}.png') for n in EXT_SIZES]
+        if app_dir and dark_color:
+            dark_inner, _ = shapes(raw, dark_color)
+            jobs.append((alone(dark_inner, box), 32, app_dir / 'icon32-dark.png'))
         for svg, size, to in jobs:
             render(page, svg, size, to)
         made = [to for _, _, to in jobs]
@@ -155,13 +176,22 @@ def main(argv=None):
     ap.add_argument('--paper', default='#fff', help='behind the maskable one (default white)')
     ap.add_argument('--preview', metavar='NAME', help="a link's preview too (og:image), with the app's name")
     ap.add_argument('--preview-to', type=pathlib.Path, help='where the preview goes (a PNG)')
+    ap.add_argument('--dark-color', help="the tab's icon for a dark browser too, in this colour (icon32-dark.png, with --app-dir)")
+    ap.add_argument('--og-url', help="print the site's link-preview tags (og, twitter) for its <head>: the site's address")
+    ap.add_argument('--og-title', help="their title (default: --preview's name)")
+    ap.add_argument('--og-description', default='', help='their one line')
+    ap.add_argument('--og-image', default='preview.png', help="the preview's path under the site (default preview.png)")
     a = ap.parse_args(argv)
+    if a.og_url and not a.app_dir and not a.ext_dir and not a.preview:  # (the tags alone: nothing drawn)
+        return print(og_tags(a.og_url, a.og_title or a.raw.stem, a.og_description, a.og_image))
     if bool(a.preview) != bool(a.preview_to):
         ap.error('a preview needs both --preview NAME and --preview-to')
     if not a.app_dir and not a.ext_dir and not a.preview:
         ap.error('say where: --app-dir, --ext-dir, --preview-to, or more')
-    for f in make(a.raw.read_text(), a.color, a.app_dir, a.ext_dir, a.paper, name=a.preview, preview_to=a.preview_to):
+    for f in make(a.raw.read_text(), a.color, a.app_dir, a.ext_dir, a.paper, name=a.preview, preview_to=a.preview_to, dark_color=a.dark_color):
         print(f)
+    if a.og_url:
+        print(og_tags(a.og_url, a.og_title or a.preview or a.raw.stem, a.og_description, a.og_image))
 
 
 if __name__ == '__main__':

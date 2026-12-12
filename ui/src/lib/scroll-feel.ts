@@ -1,6 +1,6 @@
 import { still as dragsThere } from './press'
 import { stillNow } from '../motion'
-// Scrolling with some give, from tabcat (web/js/scroll-feel.js; here up and down only): past an end, the wheel or a
+// Scrolling with some give, from tabcat (web/js/scroll-feel.js; up and down, or side to side: `axis`): past an end, the wheel or a
 // finger pulls the list a little further (less the further it goes) and it springs back when let go; a fling, a turn
 // of the wheel or a key that runs into an end bounces off it. Used through components/scroll-area.tsx, which draws
 // the slim scrollbar this moves.
@@ -19,15 +19,25 @@ export type ScrollFeel = {
   destroy(): void
 }
 
-/** `el` scrolls; its parent clips it, and holds `thumb`. `keys`: the scrolling keys are handled here too. `under`: px at its top that the scrollbar stays below. */
-export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, under = 0 } = {}): ScrollFeel {
+/** `el` scrolls; its parent clips it, and holds `thumb`. `keys`: the scrolling keys are handled here too. `under`: px at its top that the
+ *  scrollbar stays below. `axis`: 'x' for a row that scrolls sideways (a bar of tabs): the wheel's up and down move it too, the thumb
+ *  lies along its bottom (data-axis="x"). */
+export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, under = 0, axis = 'y' as 'x' | 'y' } = {}): ScrollFeel {
+  const X = axis === 'x'
+  // (the axis it scrolls along: its position, its room, its size, moving to a place)
+  const at = () => (X ? el.scrollLeft : el.scrollTop)
+  const setAt = (v: number) => { if (X) el.scrollLeft = v; else el.scrollTop = v }
+  const full = () => (X ? el.scrollWidth : el.scrollHeight)
+  const seen = () => (X ? el.clientWidth : el.clientHeight)
+  const to = (v: number, behavior: ScrollBehavior = 'instant') => el.scrollTo(X ? { left: v, behavior } : { top: v, behavior })
+  if (X) thumb.dataset.axis = 'x'
   const gone = new AbortController()
   const { signal } = gone
   const still = { get matches() { return stillNow() } }
   let pull = 0, vel = 0, raf = 0, releaseTimer = 0, touching = false, held = false
-  const room = () => el.scrollHeight - el.clientHeight
-  const atTop = () => el.scrollTop <= 0
-  const atEnd = () => el.scrollTop >= room() - 1
+  const room = () => full() - seen()
+  const atTop = () => at() <= 0
+  const atEnd = () => at() >= room() - 1
   const past = (dy: number) => (dy < 0 ? atTop() : atEnd())
   // how far it has been pulled, and how far that takes it: the further, the less it gives
   const rub = (r: number) => Math.sign(r) * MAX * (1 - Math.exp((-Math.abs(r) * GIVE) / MAX))
@@ -37,14 +47,14 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
   let stuck: HTMLElement[] = [], moves = el
   function show(p: number) {
     if (!pull && p) {
-      const { top } = el.getBoundingClientRect()
-      stuck = [...el.querySelectorAll<HTMLElement>('[data-stays]')].filter((e) => Math.abs(e.getBoundingClientRect().top - top) < 1)
+      const edge = (r: DOMRect) => (X ? r.left : r.top), top = edge(el.getBoundingClientRect())
+      stuck = [...el.querySelectorAll<HTMLElement>('[data-stays]')].filter((e) => Math.abs(edge(e.getBoundingClientRect()) - top) < 1)
       moves = stuck.length ? (el.firstElementChild as HTMLElement) : el
     }
     pull = p
     const y = Math.round(p * 10) / 10
-    moves.style.translate = y ? `0 ${y}px` : ''
-    for (const e of stuck) e.style.translate = y ? `0 ${-y}px` : ''
+    moves.style.translate = y ? (X ? `${y}px 0` : `0 ${y}px`) : ''
+    for (const e of stuck) e.style.translate = y ? (X ? `${-y}px 0` : `0 ${-y}px`) : ''
     paint()
   }
   // the spring back to rest, from where it is at the speed it has
@@ -92,16 +102,16 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
   function glide(v: number) {
     cancelAnimationFrame(gliding)
     glideSign = -Math.sign(v)
-    const from = el.scrollTop, end = glideSign > 0 ? room() : 0, far = Math.abs(end - from)
+    const from = at(), end = glideSign > 0 ? room() : 0, far = Math.abs(end - from)
     if (far < 24 || still.matches) {
       gliding = 0
-      el.scrollTo({ top: end, behavior: 'instant' })
+      to(end)
       return kick(v)
     }
     const time = Math.min(160, far / 3), t0 = performance.now()
     const step = (now: number) => {
       const t = Math.min(1, Math.max(0, now - t0) / time)
-      el.scrollTo({ top: from + (end - from) * t, behavior: 'instant' })
+      to(from + (end - from) * t)
       if (t < 1) gliding = requestAnimationFrame(step)
       else {
         gliding = 0
@@ -112,12 +122,16 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
   }
 
   el.addEventListener('wheel', (e) => {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
-    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1)
-    if (!dy || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || (!X && e.shiftKey) || e.altKey) return
+    // (sideways: the wheel's own sideways turn, else its up and down, which a row of tabs takes as sideways too)
+    const sideways = X && Math.abs(e.deltaX) <= Math.abs(e.deltaY)
+    const raw = X ? (sideways ? e.deltaY : e.deltaX) : e.deltaY
+    const dy = raw * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? seen() : 1)
+    if (!dy || (!X && Math.abs(e.deltaX) > Math.abs(e.deltaY))) return
     // (over a box within that scrolls itself (a long note being written, say) and has further to go that way: that box's)
     for (let t = e.target instanceof Element ? e.target : null; t && t !== el; t = t.parentElement) {
-      if (t.scrollHeight > t.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(t).overflowY) && (dy < 0 ? t.scrollTop > 0 : t.scrollTop + t.clientHeight < t.scrollHeight - 1)) return
+      if (X) { if (t.scrollWidth > t.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(t).overflowX) && (dy < 0 ? t.scrollLeft > 0 : t.scrollLeft + t.clientWidth < t.scrollWidth - 1)) return }
+      else if (t.scrollHeight > t.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(t).overflowY) && (dy < 0 ? t.scrollTop > 0 : t.scrollTop + t.clientHeight < t.scrollHeight - 1)) return
     }
     const now = performance.now(), dt = now - wheelAt, far = Math.abs(dy), way = Math.sign(dy)
     fade = dt < 80 && far < wheelSize ? fade + 1 : 0 // (a trackpad's momentum: events ever weaker)
@@ -135,9 +149,11 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
     // goes on for a second) isn't waited for. The browser animates a wheel's turns, so where the scrolling is headed
     // (aim), not where it is now, tells whether this one runs into it.
     if (!pull && room() > 1) {
-      const to = (aim ?? el.scrollTop) + dy, over = dy > 0 ? to - room() : -to
+      const next = (aim ?? at()) + dy, over = dy > 0 ? next - room() : -next
       if (!past(dy) && over <= 0) {
-        if (!gliding) aim = to
+        if (!gliding) aim = next
+        // (the wheel's up and down over a sideways row: the browser wouldn't move it that way: moved here)
+        if (sideways) { e.preventDefault(); to(next, still.matches ? 'instant' : 'smooth') }
         return
       }
       if (!past(dy) || stream) {
@@ -147,7 +163,7 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
       }
     }
     // away from the end it's at: it scrolls as usual, at once, while the bounce settles on its own
-    if (pull && room() > 1 && (el.scrollTop > room() / 2 ? dy < 0 : dy > 0)) {
+    if (pull && room() > 1 && (at() > room() / 2 ? dy < 0 : dy > 0)) {
       clearTimeout(releaseTimer)
       if (!raf) spring()
       return
@@ -179,13 +195,13 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
   el.addEventListener('touchstart', (e) => {
     // (not one on what a finger drags rather than scrolls: a handle, or a page being drawn on)
     if (e.touches.length !== 1 || dragsThere(e.target)) return void (touchY = null)
-    touchY = e.touches[0]!.clientY
+    touchY = X ? e.touches[0]!.clientX : e.touches[0]!.clientY
     touching = true
     owned = false
   }, { passive: true, signal })
   el.addEventListener('touchmove', (e) => {
     if (touchY === null || e.touches.length !== 1 || still.matches) return
-    const y = e.touches[0]!.clientY, dy = y - touchY
+    const y = X ? e.touches[0]!.clientX : e.touches[0]!.clientY, dy = y - touchY
     touchY = y
     if (owned) {
       if (e.cancelable) e.preventDefault()
@@ -194,10 +210,10 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
         if (Math.sign(r) === Math.sign(pull)) show(rub(r))
         else {
           show(0)
-          el.scrollTop -= r
+          setAt(at() - r)
         }
       } else if (past(-dy)) pullBy(dy)
-      else el.scrollTop -= dy
+      else setAt(at() - dy)
       return
     }
     if (!e.cancelable || !dy || !past(-dy)) return
@@ -216,9 +232,9 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
   el.addEventListener('touchcancel', lift, { signal })
 
   // a fling (scroll events close together) that reaches an end bounces off it
-  let lastTop = el.scrollTop, lastAt = 0, run = 0, v = 0
+  let lastTop = at(), lastAt = 0, run = 0, v = 0
   el.addEventListener('scroll', () => {
-    const now = performance.now(), top = el.scrollTop, dt = now - lastAt
+    const now = performance.now(), top = at(), dt = now - lastAt
     if (dt > 60) {
       run = 0
       v = 0
@@ -250,24 +266,25 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
 
   if (keys) el.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest('input, textarea')) return
-    const by = { ArrowUp: -60, ArrowDown: 60, PageUp: -el.clientHeight * 0.9, PageDown: el.clientHeight * 0.9, Home: -Infinity, End: Infinity }[e.key]
+    const by = (X ? { ArrowLeft: -60, ArrowRight: 60, Home: -Infinity, End: Infinity } as Record<string, number>
+      : { ArrowUp: -60, ArrowDown: 60, PageUp: -seen() * 0.9, PageDown: seen() * 0.9, Home: -Infinity, End: Infinity } as Record<string, number>)[e.key]
     if (!by) return
     e.preventDefault()
     const end = by < 0 ? -1 : 1
     if (past(by)) feel.bounce(end)
-    else if (by < 0 ? el.scrollTop + by <= 0 : el.scrollTop + by >= room()) feel.toEnd(end)
-    else el.scrollBy({ top: by, behavior: e.repeat || still.matches ? 'instant' : 'smooth' })
+    else if (by < 0 ? at() + by <= 0 : at() + by >= room()) feel.toEnd(end)
+    else el.scrollBy({ [X ? 'left' : 'top']: by, behavior: e.repeat || still.matches ? 'instant' : 'smooth' })
   }, { signal })
 
   // The scrollbar: shown while the pointer is over the list or it scrolls; pulled past an end, it shrinks against it
   let hover = false, awake = false, sleepTimer = 0
   function paint() {
-    const height = el.clientHeight - under, range = room(), gap = 2
+    const height = seen() - (X ? 0 : under), range = room(), gap = 2
     thumb.hidden = range <= 1
     if (thumb.hidden) return
-    let size = Math.max(32, (height * height) / (range + el.clientHeight)), y = Math.min(1, el.scrollTop / range) * (height - size)
+    let size = Math.max(32, (height * height) / (range + seen())), y = Math.min(1, at() / range) * (height - size)
     // (by which end the list is at, not which way it's pulled: springing back, it goes a little the other way)
-    const bottom = el.scrollTop > range / 2
+    const bottom = at() > range / 2
     // (a little, in proportion: a short one mustn't all but vanish)
     if (bottom && pull < 0) {
       size *= 1 + (0.25 * pull) / MAX
@@ -276,8 +293,13 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
       size *= 1 - (0.25 * pull) / MAX
       y = 0
     }
-    thumb.style.top = `${under + y + gap}px`
-    thumb.style.height = `${size - 2 * gap}px`
+    if (X) {
+      thumb.style.left = `${y + gap}px`
+      thumb.style.width = `${size - 2 * gap}px`
+    } else {
+      thumb.style.top = `${under + y + gap}px`
+      thumb.style.height = `${size - 2 * gap}px`
+    }
   }
   const showBar = () => { thumb.dataset.shown = String(hover || awake || held) }
   function wake() {
@@ -307,9 +329,9 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
     thumb.setPointerCapture(e.pointerId)
     held = true
     thumb.dataset.held = 'true'
-    const y0 = e.clientY, top0 = el.scrollTop, per = room() / Math.max(1, el.clientHeight - under - thumb.offsetHeight)
+    const y0 = X ? e.clientX : e.clientY, top0 = at(), per = room() / Math.max(1, seen() - (X ? 0 : under) - (X ? thumb.offsetWidth : thumb.offsetHeight))
     const drag = new AbortController()
-    thumb.addEventListener('pointermove', (m) => el.scrollTo({ top: top0 + (m.clientY - y0) * per, behavior: 'instant' }), { signal: drag.signal })
+    thumb.addEventListener('pointermove', (m) => to(top0 + ((X ? m.clientX : m.clientY) - y0) * per), { signal: drag.signal })
     const up = () => {
       drag.abort()
       held = false

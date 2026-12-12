@@ -37,6 +37,7 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         db.purge_events()
         db.purge_invites()
         db.run('delete from mail where deleted is not null and deleted < ?', time.time() - MAIL_KEEP_DAYS * 86400)
+        db.run('delete from sync_saved where at < ?', time.time() - SYNC_SAVED_DAYS * 86400)
         fire('tidy')  # (the apps' own: see plugin.App.on; one failing, the rest go on)
 
     tickets: dict[str, tuple] = {}  # (two-step sign-ins half done: ticket -> (user id, until when, kept signed in, wrong codes); see login)

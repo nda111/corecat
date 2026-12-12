@@ -190,10 +190,27 @@ def _v2(conn):
     conn.execute('alter table users add column merged_passwords text')
 
 
+def _v3(conn):
+    """An account's data in an app, saved as it was before something that could lose it (a browser's data put in its place, say): to
+    look back at and put back (see routes/sync.py, saved). Kept a while, so many at most."""
+    # (one statement at a time: executescript would end the step's transaction)
+    conn.execute('''create table if not exists sync_saved (
+  id integer primary key,
+  user_id integer not null references users(id) on delete cascade,
+  app text not null,
+  at real not null,
+  seq integer not null,            -- (how far it was: the change it was saved after)
+  why text not null default '',    -- (the app's word for what was about to happen: 'replace', say)
+  body text not null               -- (JSON: {snapshot, ops}, as /sync/state has it)
+)''')
+    conn.execute('create index if not exists sync_saved_user on sync_saved(user_id, app, at)')
+
+
 # Each version's step from the one before (index n takes version n to n + 1). Versions:
 #   1  corecat 1.0.0
 #   2  corecat 1.0.0: users.merged_passwords (moving 1.x servers in)
-MIGRATIONS = [_v1, _v2]
+#   3  corecat 1.0.0: sync_saved (an account's data saved before something that could lose it)
+MIGRATIONS = [_v1, _v2, _v3]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

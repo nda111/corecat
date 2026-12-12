@@ -23,6 +23,7 @@ function server(o: { refuse?: boolean; failFirst?: number; snapshot?: D | null; 
   const ops = (o.ops ?? []).map((body, i) => ({ seq: i + 1, id: `s${i}`, body }))
   let snap = o.snapshot ? { seq: 0, body: o.snapshot } : null, fails = o.failFirst ?? 0
   const asked: string[] = []
+  const saved: { id: number; why: string; state: object }[] = []
   const api = async (method: string, path: string, body?: unknown) => {
     asked.push(`${method} ${path.replace(/^\/api\/[^/]+\//, '')}`)
     if (fails > 0) { fails--; throw new Error('unreachable') }
@@ -36,6 +37,9 @@ function server(o: { refuse?: boolean; failFirst?: number; snapshot?: D | null; 
       for (const x of got) ops.push({ seq: ops.length + 1, id: x.id, body: x.body })
       return { status: 200, body: { acked: got.map((x) => ({ id: x.id })) } }
     }
+    if (method === 'POST' && p === '/saved') { saved.push({ id: saved.length + 1, why: (body as { why: string }).why, state: { snapshot: snap, ops: [...ops] } }); return { status: 200, body: { id: saved.length, at: 1, seq: ops.length, why: (body as { why: string }).why } } }
+    if (method === 'GET' && p === '/saved') return { status: 200, body: { saved: saved.map((x) => ({ id: x.id, why: x.why })) } }
+    if (method === 'GET' && p.startsWith('/saved/')) { const x = saved.find((y) => y.id === Number(p.slice(7))); return x ? { status: 200, body: { id: x.id, why: x.why, ...x.state } } : { status: 404, body: {} } }
     if (method === 'PUT' && p === '/snapshot') { if (o.refuse) return { status: 403, body: {} }; snap = { seq: (body as { seq: number }).seq, body: (body as { body: D }).body }; return { status: 200, body: {} } }
     return { status: 404, body: {} }
   }
@@ -126,6 +130,18 @@ function app(start: string[] = [], kept?: object) {
   const other = pulls() - before
   tell({ app: 'toy', share: 's1', head: 9 }); await until(() => pulls() > before + other)
   check(other === 0 && pulls() === before + 1, `told of another share: not pulled; of its own: pulled once (${other}, ${pulls() - before})`)
+  sync.stop()
+}
+
+// 7. saved on the server before something that could lose it: listed, and looked at as it was
+{
+  const srv = server({ ops: [{ add: 'a' }] }), a = app([], { account: '1', seq: 0, copied: 0, pending: [] })
+  const sync = createSync<D, C>({ app: 'toy', local: a.local, keep: a.keep, api: srv.api, device: 'd1', every: 600_000 })
+  await sync.start()
+  const s1 = await sync.save('replace')
+  const list = await sync.saved()
+  const one = await sync.savedState(s1.id)
+  check(list.length === 1 && list[0]!.why === 'replace' && one.ops.length === 1 && one.ops[0]!.body.add === 'a', `saved: listed, and as it was (${JSON.stringify(list)})`)
   sync.stop()
 }
 

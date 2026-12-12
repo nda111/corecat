@@ -271,6 +271,13 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
       if (running) later()
     },
     pull, push, retake,
+    /** The account's data on the server, saved as it is now, before something that could lose it (a browser's data put in its place);
+     *  `why`: the app's word for it. Kept a while (so many at most): listed, looked at, put back by the app */
+    save: (why = '') => api<{ id: number; at: number; seq: number; why: string }>('POST', '/saved', { why }),
+    saved: () => api<{ saved: { id: number; at: number; seq: number; why: string; size: number }[] }>('GET', '/saved').then((r) => r.saved),
+    /** One saved: as /state has it (a whole copy and the changes after it), for the app to take in or pick from */
+    savedState: (id: number) => api<{ id: number; at: number; why: string; snapshot: { seq: number; body: D } | null; ops: Served<C>[] }>('GET', `/saved/${id}`),
+    dropSaved: (id: number) => api('DELETE', `/saved/${id}`),
     /** The app's replace and apply done (all the server's changes so far are in its data) */
     settled: () => applying,
     get status() { return status },

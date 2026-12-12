@@ -54,6 +54,11 @@ sync.change(change)                         // a change made here: sent (waits, 
 sync.on((status) => ...)                    // 'off' | 'synced' | 'sending' | 'offline'
 ```
 
+Before something that could lose the account's data (a browser's put in its place): `await sync.save('replace')`; then `sync.saved()`,
+`sync.savedState(id)` (as `/state` had it), `sync.dropSaved(id)`, kept on the server a while. A share's engine takes `readOnly`, `onRefused`;
+`onFirst(mine)` is a browser's own data meeting an account's. Shared workspaces and the mailbox: `@corecat/client/share`; data kept aside
+in this browser at a first connect: `@corecat/client/aside`.
+
 It's told at once when the data moves on elsewhere (the server's `head`, on the bus), sends what waited as soon as the server's back,
 sends a whole copy now and then (`copyEvery`), and a browser that had data of its own before it was ever connected starts the
 account with it (if the account has none yet).

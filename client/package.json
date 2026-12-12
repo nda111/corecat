@@ -9,7 +9,8 @@
     "./apps": "./src/apps.ts",
     "./site": "./src/site.ts",
     "./sync": "./src/sync.ts",
-    "./share": "./src/share/index.ts"
+    "./share": "./src/share/index.ts",
+    "./aside": "./src/aside.ts"
   },
   "files": [
     "src"

@@ -115,6 +115,10 @@
 .corecat-thumb[data-shown] { opacity: 1; pointer-events: auto; transition-duration: .15s; }
 .corecat-thumb > div { width: 4px; height: 100%; border-radius: 99px; background: color-mix(in srgb, var(--muted-foreground) 40%, transparent); transition: width .2s ease-out, background-color .2s ease-out; }
 .corecat-thumb:hover > div, .corecat-thumb[data-held] > div { width: 6px; background: color-mix(in srgb, var(--primary) 60%, transparent); }
+/* (a row that scrolls sideways: the thumb along its bottom) */
+.corecat-thumb[data-axis="x"] { top: auto; right: auto; bottom: 0; left: 0; width: auto; height: 12px; padding: 3px 0; flex-direction: column; justify-content: flex-end; }
+.corecat-thumb[data-axis="x"] > div { width: 100%; height: 4px; transition: height .2s ease-out, background-color .2s ease-out; }
+.corecat-thumb[data-axis="x"]:hover > div, .corecat-thumb[data-axis="x"][data-held] > div { width: 100%; height: 6px; }
 
 /* Someone's picture (components/avatar.tsx): a pale ground in their colour, the letter in it darker (lighter in the dark), in the
    middle by its capital height. Without a colour of theirs, the app's. */
@@ -161,6 +165,17 @@
 .corecat-rail [data-rail-label] { transition: opacity var(--motion-fast) ease-out; }
 .corecat-rail[data-rail] [data-rail-label] { opacity: 0; pointer-events: none; }
 
+/* Dragging (lib/drag.ts): the chip under the pointer (its count in the app's colour), the line where it'd go, what it'd go into lit;
+   a copy flying to where it went; and a box drawn to pick (lib/marquee.ts) */
+.corecat-drag-chip { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; display: flex; align-items: center; gap: 6px; max-width: 260px;
+  padding: 4px 10px; border-radius: 8px; background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--border);
+  box-shadow: 0 6px 18px rgb(0 0 0 / .18); font-size: 13px; }
+.corecat-drag-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.corecat-drag-chip b { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary); color: var(--primary-foreground); font-size: 11px; text-align: center; }
+.corecat-drop-line { background: var(--primary); border-radius: 2px; }
+[data-drop-into] { outline: 2px solid var(--primary); outline-offset: -2px; background-color: color-mix(in oklab, var(--primary) 10%, transparent); }
+:root[data-dragging], :root[data-dragging] * { cursor: grabbing !important; }
+.corecat-traveling { box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
 /* Something on its way (components/loading.tsx; the same in index.html, before the app's script has come): a circle turning in the middle,
    the app's logo still within it (its shape, in the app's colour: --app-logo, set by the app as url(...) on :root), seen only after a
    moment, fading in. It keeps turning even where motion is still: it says it's not stuck. */
@@ -178,3 +193,36 @@
 .corecat-loading-now { animation: none; }
 @keyframes corecat-loading-in { from { opacity: 0; } }
 @keyframes corecat-turn { to { rotate: 360deg; } }
+
+/* the things themselves, carried (lib/drag.ts `carry`): hidden where they are, a see-through copy of each under the pointer */
+.corecat-carried { visibility: hidden; }
+.corecat-lifted { opacity: .6; pointer-events: none; box-shadow: 0 8px 24px rgb(0 0 0 / .2); }
+.corecat-carried-count { position: fixed; inset: auto; left: 0; top: 0; margin: 0; z-index: 61; pointer-events: none; min-width: 20px; padding: 1px 6px; border: 0;
+  border-radius: 10px; background: var(--primary); color: var(--primary-foreground); font: 600 11px/18px inherit; text-align: center; overflow: visible; }
+/* picked in a list (lib/list.ts), and where the keys are in it */
+[data-pick][data-picked] { background-color: var(--selected); }
+/* (picked and let go, it fades; layered, so an app's own transition classes on a thing still win) */
+@layer components { [data-pick] { transition: background-color var(--motion-fast) ease-out, box-shadow var(--motion-fast) ease-out; } }
+[data-list]:focus-visible { outline: none; }
+[data-list]:focus-visible [data-cursor] { box-shadow: inset 0 0 0 2px var(--ring); }
+.corecat-marquee { position: fixed; z-index: 40; pointer-events: none; border: 1px solid var(--primary); background: color-mix(in oklab, var(--primary) 12%, transparent); border-radius: 3px; }
+
+/* One of several ways, asked (components/choice-dialog.tsx): each a card, the one picked in the app's colour, a dangerous one in red */
+.corecat-choices { display: flex; flex-direction: column; gap: 6px; }
+.corecat-choice { display: flex; flex-direction: row; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); transition: border-color var(--motion-fast) ease, background-color var(--motion-fast) ease; }
+.corecat-choice > input { margin-top: 2px; }
+.corecat-choice.picked { border-color: var(--primary); background: var(--accent); }
+.corecat-choice.danger.picked { border-color: var(--destructive); }
+.corecat-choice-words { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.corecat-choice-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+.corecat-choice.danger .corecat-choice-title { color: var(--destructive); }
+.corecat-choice-badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--primary); color: var(--primary-foreground); }
+.corecat-choice-text { font-size: 13px; color: var(--muted-foreground); line-height: 1.45; }
+.corecat-choice-danger { display: flex; align-items: center; gap: 8px; color: var(--destructive); }
+
+/* What a first connect kept aside (first-connect: KeptAside), for the app's settings */
+.corecat-kept { display: flex; flex-direction: column; gap: 6px; }
+.corecat-kept h4 { font-size: 13px; font-weight: 600; color: var(--muted-foreground); }
+.corecat-kept-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); overflow: hidden; }
+.corecat-kept-words { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; line-height: 1.4; }
+.corecat-kept-size { color: var(--muted-foreground); font-size: 12px; }

@@ -388,6 +388,19 @@ check(sa.put('/api/tabcat/sync/snapshot', json={'seq': 3, 'body': {'state': {'wo
 check(sa.put('/api/tabcat/sync/snapshot', json={'seq': 99, 'body': {}}).status_code == 400, 'a copy past the changes kept: refused')
 full = sa.get('/api/tabcat/sync/state').json()
 check(full['snapshot']['seq'] == 3 and full['snapshot']['body'] == {'state': {'workspaces': [1]}} and full['ops'] == [], 'starting again: the copy, and the changes after it (none)')
+# saved: the account's data as it was, before something that could lose it (a browser's put in its place, say)
+sv = sa.post('/api/tabcat/sync/saved', json={'why': 'replace'}).json()
+lst = sa.get('/api/tabcat/sync/saved').json()['saved']
+one = sa.get(f"/api/tabcat/sync/saved/{sv['id']}").json()
+check(sv['seq'] == 3 and lst[0]['id'] == sv['id'] and lst[0]['why'] == 'replace' and one['snapshot']['body'] == {'state': {'workspaces': [1]}} and one['ops'] == [],
+      f"saved before a change that could lose it: listed, and as /state had it then ({lst[0]})")
+check(sb.get(f"/api/tabcat/sync/saved/{sv['id']}").status_code == 404 and sb.get('/api/tabcat/sync/saved').json()['saved'] == []
+      and sa.get(f"/api/bibcat/sync/saved/{sv['id']}").status_code == 404, "another account's, or another app's: not there")
+for i in range(12):
+    sa.post('/api/tabcat/sync/saved', json={'why': f'n{i}'})
+kept = sa.get('/api/tabcat/sync/saved').json()['saved']
+check(len(kept) == 10 and kept[0]['why'] == 'n11' and all(k['id'] != sv['id'] for k in kept), f'so many at most (10): the oldest go first ({len(kept)})')
+check(sa.delete(f"/api/tabcat/sync/saved/{kept[0]['id']}").json() == {'ok': True} and sa.delete(f"/api/tabcat/sync/saved/{kept[0]['id']}").status_code == 404, 'deleted; once')
 big = {'id': 'big', 'body': {'x': 'y' * 200000}}
 check(sa.post('/api/tabcat/sync/ops', json={'device': 'd1', 'ops': [big]}).status_code == 200, 'sync takes bigger bodies than the rest of the API (a whole tabcat)')
 check(TestClient(app).get('/api/tabcat/sync/state').status_code == 401, 'and only signed in')
@@ -616,14 +629,14 @@ check(isinstance(c.get('/api/core/admin/users').json().get('users'), list) and i
 # the database at version 2 (corecat 1.0.0: tabcat-server 1.x's two in one; then an account's other password, moving 1.x in):
 # one at 1 brought up, a copy kept first; its indexes there, and used where looked up by them
 from corecat.db import SCHEMA_VERSION as V, MIGRATIONS
-check(V == 2, f'the database at version 2 ({V})')
+check(V == 3, f'the database at version 3 ({V})')
 one = pathlib.Path(tempfile.mkdtemp()) / 'corecat.db'
 with sqlite3.connect(one) as raw:
     MIGRATIONS[0](raw); raw.execute('pragma user_version = 1')
 raw.close()
 up = DB(one)
-check(up.conn.execute('pragma user_version').fetchone()[0] == 2 and 'merged_passwords' in [r[1] for r in up.conn.execute('pragma table_info(users)')]
-      and one.with_name('corecat.db.v1.bak').exists(), 'one at version 1: brought up to 2, a copy of it kept first')
+check(up.conn.execute('pragma user_version').fetchone()[0] == 3 and 'merged_passwords' in [r[1] for r in up.conn.execute('pragma table_info(users)')]
+      and one.with_name('corecat.db.v1.bak').exists(), 'one at version 1: brought up to 3, a copy of it kept first')
 idx_db = DB(pathlib.Path(tempfile.mkdtemp()) / 'corecat.db')
 idx = {r['name'] for r in idx_db.q("select name from sqlite_master where type = 'index'")}
 check({'sessions_user', 'sessions_short', 'mail_deleted', 'invites_created_by', 'invites_used_by'} <= idx and not any('device_tabs' in i for i in idx), f'its indexes, none of an app\'s ({sorted(idx)})')

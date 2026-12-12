@@ -13,7 +13,8 @@
     "./motion": "./src/motion.ts",
     "./lib/*": "./src/lib/*.ts",
     "./components/*": "./src/components/*.tsx",
-    "./share": "./src/share/index.ts"
+    "./share": "./src/share/index.ts",
+    "./first-connect": "./src/first-connect/index.tsx"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
