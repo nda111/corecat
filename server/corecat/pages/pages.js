@@ -316,7 +316,9 @@ addEventListener('pageshow', (e) => {
 // then the fonts it brings: else they'd swap in mid-way, the text jumping. Not more than `cap` ms, though.
 export async function reveal(cap = 600) {
   const link = document.querySelector('link[href*="fonts/fonts.css"]');
-  const sheet = link && link.media !== 'all' ? new Promise((r) => { link.addEventListener('load', r, { once: true }); link.addEventListener('error', r, { once: true }); }) : null;
+  // (only if it isn't there yet: its load came and went before this ran, most often, and waiting for it again held every page back
+  // the whole `cap`, an empty page first)
+  const sheet = link && !link.sheet ? new Promise((r) => { link.addEventListener('load', r, { once: true }); link.addEventListener('error', r, { once: true }); }) : null;
   await Promise.race([(async () => { await sheet; await document.fonts.ready; })(), new Promise((r) => setTimeout(r, cap))]);
   // (reloaded, but onto something else than it showed (the sign-in, now a notice: disconnected, say): it rises in
   // all the same, as coming to it)

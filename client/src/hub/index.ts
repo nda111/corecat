@@ -219,7 +219,10 @@ export function runHub(options: HubOptions = {}) {
       let to: URL
       try { to = new URL(back) } catch { throw new Refused('refused', 'not an address') }
       if (to.origin !== parentOrigin) throw new Refused('refused', 'back to the app that asked only')
-      return startConnect(c.server, `${location.origin}/connected/`, to.href)
+      // (from=app: the server's Choose an account came to from an app's page, so Esc there goes back to it)
+      const go = new URL(await startConnect(c.server, `${location.origin}/connected/`, to.href))
+      go.searchParams.set('from', 'app')
+      return go.href
     },
 
     async reply({ ask, body, error }) {

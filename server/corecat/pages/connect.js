@@ -4,7 +4,7 @@
 //   2. connect this server as that account: yes (a code for the hub, and back to it with it) or no (back to it, saying so).
 // Signed in just now to connect (none here before, or another added from step 1: the sign-in page says so, ?signed=1),
 // that account is meant: straight to 2.
-import { $, api, go, h, say, t, tint, reveal } from './pages.js';
+import { $, api, go, h, leaving, say, t, tint, reveal } from './pages.js';
 
 const params = new URLSearchParams(location.search);
 const back = params.get('return');
@@ -71,6 +71,7 @@ async function choose() {
   if (shown && !$('#choose').hidden) $('#pick .pick-row[aria-pressed="true"]')?.focus();
 }
 async function pick(a) {
+  fromAsk = false;
   for (const b of $('#pick').querySelectorAll('button')) b.disabled = true;
   if (!a.current) {
     try { await api('accounts/switch', { method: 'POST', body: { id: a.id } }); }
@@ -86,19 +87,39 @@ async function ask() {
   show('ask', $(`#pick .pick-row[data-id="${CSS.escape(String(me.id))}"]`));
   $('#go').focus();
 }
-$('#other').addEventListener('click', () => choose());
+// Another account: back to 1. Esc on 1: come from 2 so, back to 2 as it was (the account in use carried back as it came); come
+// straight from an app's page (its account switch), back to that page, the loading
+// circle over this one as it goes (the browser shows the app as it was left). Come from the hub: nothing (Cancel is there for that).
+let fromAsk = false;
+$('#other').addEventListener('click', () => { fromAsk = true; choose(); });
+// (the app's account switch says so, from=app (client/src/hub reconnect): not the referrer, which the sign-in's redirect drops)
+const fromApp = params.get('from') === 'app' && history.length > 1;
+let leavingBack = false;
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || $('#choose').hidden || leavingBack) return;
+  if ($('#pick button:disabled.pick-row')) return; // (an account being picked: that goes on to 2 by itself)
+  if (fromAsk) { e.preventDefault(); fromAsk = false; ask(); return; }
+  if (!fromApp) return;
+  e.preventDefault();
+  leavingBack = true;
+  leaving();
+  history.back();
+  // (still here a while after: there was nothing to go back to; the circle away again)
+  setTimeout(() => { document.querySelector('.corecat-loading-leaving')?.remove(); leavingBack = false; }, 3000);
+});
 
 // From one step to the other: the box's height glides from the one's to the other's while the old step fades out, then the
 // new one fades in, in the same place (the old laid over it until gone). What both steps have moves from where it is in the
 // one to where it is in the other, its look changing on the way (two copies drawn over the box meanwhile, one fading into
 // the other): the account picked (step 1's row, step 2's box), and the server's name (in the line under step 1's title,
-// in step 2's title). The rest of the title and the line under it: the old words fade out, then the new in, in place.
+// in step 2's title). The rest of the title and the line under it cross-fade in place: the old fading out as the new fade in, at once.
 // Every place is measured before anything moves, so what's carried lands exactly where the real one is.
 // The box's top stays put as it changes size (the page lays it out in the middle: from then on from the top, where it is;
 // the window resized, in the middle again). Before the page has come up, or with less motion asked for: at once.
 // Over (or cut short by the next): what it gives.
 const GLIDE = 'cubic-bezier(.22, 1, .36, 1)';
 const MOVE = { duration: 340, easing: GLIDE, fill: 'forwards' };
+const XFADE = { duration: 280, easing: 'ease-in-out', fill: 'both' };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const HEADERS = () => [$('#title'), $('#where')];
 let shown = false, swapping = null;
@@ -144,7 +165,8 @@ function show(step, carried = null) {
     card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 340, easing: GLIDE }),
     was.animate([{ opacity: 1 }, { opacity: 0 }], out),
     now.animate([{ opacity: 0 }, { opacity: 1 }], into),
-    ...stacks.flatMap(({ old, fresh }) => [old.animate([{ opacity: 1 }, { opacity: 0 }], out), fresh.animate([{ opacity: 0 }, { opacity: 1 }], into)]),
+    // (the title's words: both at once, the same time and pace, in the same place)
+    ...stacks.flatMap(({ old, fresh }) => [old.animate([{ opacity: 1 }, { opacity: 0 }], XFADE), fresh.animate([{ opacity: 0 }, { opacity: 1 }], XFADE)]),
   ];
   const ghosts = [], hid = [];
   const hide = (...els) => els.forEach((el) => { el.style.visibility = 'hidden'; hid.push(el); });

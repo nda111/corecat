@@ -198,7 +198,10 @@
 .corecat-loading-now { animation: none; }
 /* going to another page (lib/leaving.ts): over the whole page, at once (a quick fade, no wait: the press was just made) */
 .corecat-loading-leaving { position: fixed; inset: 0; z-index: 2147483000; height: auto; min-height: 0; padding: 0; background: var(--background);
-  animation: corecat-loading-in .12s ease-out both; }
+  animation: corecat-cover-in .12s ease-out both; }
+/* (the page hidden first, then the circle: never the circle over the page's words, as the cover is still see-through) */
+.corecat-loading-leaving .corecat-loading-mark { animation: corecat-loading-in .18s ease-out .12s both; }
+@keyframes corecat-cover-in { from { background-color: transparent; } }
 @keyframes corecat-loading-in { from { opacity: 0; } }
 /* a page's main content as it first comes (lib/arrive.ts): fading in, not there at once; not where the browser's fade between the
    site's pages brought it (that one's enough) */

@@ -319,7 +319,7 @@ html.reloaded .wrap > * { animation: none !important; } /* (reloaded: as it was,
 .wrap > :nth-child(5) { animation-delay: .2s !important; }
 .wrap > :nth-child(n+6) { animation-delay: .25s !important; }
 @view-transition { navigation: auto; types: page; }
-html:active-view-transition-type(page)::view-transition-old(root) { animation: .16s ease-in both page-out; }
+html:active-view-transition-type(page)::view-transition-old(root) { animation: .22s ease-in both page-out; } /* (leaving: the page fades out, then the next rises in) */
 html:active-view-transition-type(page)::view-transition-new(root) { animation: none; }
 @keyframes page-out { to { opacity: 0; } }
 
@@ -659,7 +659,10 @@ select:hover { border-color: color-mix(in srgb, var(--border), var(--text) 18%);
 /* Going to another address (a hub, an app): the loading circle over the whole page at once, as the apps' (@corecat/ui styles.css,
    lib/leaving.ts), with the product's logo in it; the page that comes shows the same first thing, so the wait looks like one */
 .corecat-loading-leaving { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center;
-  background: var(--bg); animation: corecat-loading-in .12s ease-out both; }
+  background: var(--bg); animation: corecat-cover-in .12s ease-out both; }
+/* (the page hidden first, then the circle: never the circle over the page's words, as the cover is still see-through) */
+.corecat-loading-leaving .corecat-loading-mark { animation: corecat-loading-in .18s ease-out .12s both; }
+@keyframes corecat-cover-in { from { background-color: transparent; } }
 .corecat-loading-mark { position: relative; display: grid; place-items: center; width: 80px; height: 80px; color: var(--accent); }
 .corecat-circle { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round;
   animation: corecat-turn .8s linear infinite; }
