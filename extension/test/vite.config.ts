@@ -5,6 +5,6 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   build: {
     outDir: 'dist', emptyOutDir: true, modulePreload: false,
-    rollupOptions: { input: { background: 'background.ts', page: 'page.html' }, output: { entryFileNames: '[name].js', chunkFileNames: '[name].js' } },
+    rollupOptions: { input: { background: 'background.ts', page: 'page.html', bridge: 'bridge.ts', allow: 'allow.html', site: 'site.html' }, output: { entryFileNames: '[name].js', chunkFileNames: '[name].js' } },
   },
 })

@@ -12,7 +12,9 @@ family.answer('open', (body, from) => { seen.asked.push({ type: 'open', body, fr
 family.answer('add', (body, from) => { seen.asked.push({ type: 'add', body, from }); return { added: (body?.works ?? []).length, by: app } })
 window.t = {
   hub, family, seen,
-  ready: () => hub.ready({ hub: `http://hub.csw.localhost:${location.port}`, wait: 2500 }),
+  // (at a server's own site (e2e_site.py): the hub its site.json says; else the test's hub, given)
+  ready: () => hub.ready(location.hostname.endsWith('.own.localhost') ? { wait: 4000 } : { hub: `http://hub.csw.localhost:${location.port}`, wait: 2500 }),
+  site: async () => { const m = await import('../../src/site.ts'); return { hub: await m.hubOrigin(), tabcat: await m.appOrigin('tabcat'), bibcat: await m.appOrigin('bibcat'), site: await m.site() } },
   find: async (who, opts) => { const p = await family.find(who, opts); return p && { via: p.via, caps: p.caps } },
   ask: async (who, type, body, wait) => { const p = await family.find(who); if (!p) return { none: true }; try { return { via: p.via, got: await p.ask(type, body, wait) } } catch (e) { return { via: p.via, error: e.reason } } },
   api: async (m, path, body) => { try { return await hub.api(m, path, body) } catch (e) { return { error: e.reason, message: e.message } } },

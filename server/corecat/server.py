@@ -4,11 +4,14 @@
     https://server/api/core/...                      accounts, admin, sync, shares, mail, live, backups
     https://server/api/<app>/...                     each app's own (see plugin.App)
 
-It serves no app's pages: those are always opened at <app>.ghyeok.com."""
+It serves no app's pages, unless its own site is on (see site.py): then also the hub's and the apps' at addresses of its own
+(the apps open at <app>.ghyeok.com as ever)."""
 from fastapi import FastAPI, HTTPException
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
-from . import __version__, core
+import time
+
+from . import __version__, core, site, tailscale
 from .db import DB
 from .plugin import Plugins
 from .routes import account, admin, backups, bus, connect, find, live, pages, shares, signin, sync
@@ -36,6 +39,18 @@ def create_app(config, apps=None) -> FastAPI:
     def api_missing(rest: str):
         raise HTTPException(404, 'no such API')
 
+    # (its own site, if on: the hub and the apps at addresses of the server's; site.json says where the server itself is)
+    seen = {'at': 0.0, 'url': ''}
+
+    def server_url() -> str:
+        if config.public_url:
+            return config.public_url
+        if time.time() - seen['at'] > 60:  # (Tailscale asked at most once a minute)
+            others = {site.origin_of(config.site_hub, 'hub')} | {site.origin_of(x.partition('=')[2], 'app') for x in config.site_apps}
+            st = tailscale.status(config.port, config.tailscale_port, skip=others)
+            seen.update(at=time.time(), url=st.get('url') if st.get('serving') else '')
+        return seen['url'] or ''
+    app.state.site = site.install(app, config, plugins, server_url)
     return app
 
 

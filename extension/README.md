@@ -36,6 +36,27 @@ Progress is told as it goes from the extension's pages (XMLHttpRequest); its ser
 
 Its manifest needs `identity` and `storage`, and the server's host as an optional host permission (`SERVER_PERMISSIONS` in `./wxt`).
 
+## A server's own site
+
+At a server's own site (another domain than `*.ghyeok.com`), externally_connectable doesn't reach the extension. The person allows
+that site once, from the extension's `allow.html` (the app's page opens it: `family.allow` in `@corecat/client`); the extension
+then puts a connection script in that site's pages, which carries family protocol 1's messages as externally_connectable would
+(`answerFamily` answers both, the page's origin checked against the sites allowed).
+
+```ts
+// wxt.config.ts: SITE_PERMISSIONS (scripting; every site optional, asked one at a time), allow.html web accessible
+manifest: ({ mode }) => ({ ...yours, ...SITE_PERMISSIONS, ...familyManifest(mode, { webAccessible: ['allow.html'] }) }),
+// entrypoints/corecat-bridge.content.ts
+import { runBridge } from '@corecat/extension/bridge'
+export default defineContentScript({ registration: 'runtime', main: () => runBridge('tabcat') })
+// allow.html's button
+import { allowedSites, allowSite, disallowSite, siteAsked } from '@corecat/extension/sites'
+await allowSite(siteAsked()!)              // the browser asks the person; then registered, kept across restarts
+await allowedSites(); await disallowSite(origin)   // listed, and taken back (the extension's settings)
+```
+
+Merging SITE_PERMISSIONS with SERVER_PERMISSIONS: join their lists (`permissions`, `optional_host_permissions`).
+
 ## The bus
 
 Connected, an extension is on the server's bus with its own token, as the apps' pages are through the hub: the server's news for its

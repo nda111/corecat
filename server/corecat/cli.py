@@ -2,6 +2,7 @@
     corecat.cli.main(name='hubcat', defaults={'port': 8123, 'tailscale_port': 10000, 'logo': ..., 'icon': ..., 'preview': ...})):
 
 <name>-server [run] [--data-dir D] [--host H] [--port P] [--tailscale-port N] [--public-url URL] [--reload]
+              [--site-hub URL --site-app APP=URL ... --hub-web DIR]   (its own site: see site.py)
 <name>-server reset-password USERNAME [--data-dir D]   (asks for the new password; turns the account back on)
 <name>-server make-admin USERNAME [--data-dir D]       (an admin again, and turned on: locked out of the admin page)
 <name>-server reset-2fa USERNAME [--data-dir D]        (two-step sign-in off: the phone and the recovery codes gone)
@@ -34,13 +35,17 @@ def main(argv=None, name=None, defaults=None):
     ap.add_argument('--logo', help="the product's logo for the server's pages: an SVG of one colour")
     ap.add_argument('--icon', help="the product's tab icon for the server's pages: a PNG, 32 px")
     ap.add_argument('--preview', help="what a link to the server's pages shows in a chat app: a PNG, 1200 x 630")
+    ap.add_argument('--site-hub', help="its own site: the hub's address there (https://hub.example.com, or a port of one host)")
+    ap.add_argument('--site-app', action='append', metavar='APP=URL', help="its own site: an app's address there (tabcat=https://tabcat.example.com); again for each")
+    ap.add_argument('--hub-web', help="its own site: the hub's pages, a folder (the product's build)")
     ap.add_argument('--from', dest='sources', nargs=2, action='append', metavar=('APP', 'PATH'),
                     help='migrate: a 1.x server to move in, its app and its database (or data folder): tabcat ~/.tabcat')
     ap.add_argument('--dry-run', action='store_true', help='migrate: say what would be moved, and change nothing')
     ap.add_argument('--reload', action='store_true', help="start again when the server's code changes (while working on it)")
     a = ap.parse_args(argv)
     cfg = C.load(a.data_dir, a.host, a.port, a.setup_from, a.admin_from, a.trusted_proxies, a.hello_from, a.tailscale_port, a.public_url, name=name,
-                 logo=a.logo, icon=a.icon, preview=a.preview, defaults={k: v for k, v in (defaults or {}).items() if k != 'name'})
+                 logo=a.logo, icon=a.icon, preview=a.preview,
+                 site_hub=a.site_hub, site_apps=a.site_app, hub_web=a.hub_web, defaults={k: v for k, v in (defaults or {}).items() if k != 'name'})
     # (started with no console, as pythonw is from Windows' Task Scheduler: nowhere to write, and the web server's logging
     # stops it before it starts; what it says goes to <name>-server.log in the data folder instead)
     if sys.stdout is None or sys.stderr is None:
@@ -106,7 +111,15 @@ def main(argv=None, name=None, defaults=None):
         print('done: start the server and open it to make the first account again')
         return
 
+    from . import site
+    try:  # (its own site, if said: checked before it starts, and said where)
+        own = site.read(cfg)
+    except site.SiteError as e:
+        sys.exit(f'{name}-server: its own site: {e}')
     print(f'{name}-server: data in {cfg.data_dir}, on http://{cfg.host}:{cfg.port}')
+    if own.on:
+        print(f'  its own site: the hub at {own.hub}' + ''.join(f', {n} at {o}' for n, o in own.apps.items())
+              + ('' if own.hub_web else " (no hub pages given: --hub-web)"))
     # (Ctrl+C: open connections, which browsers keep, get 3 seconds to finish, not forever)
     common = dict(host=cfg.host, port=cfg.port, proxy_headers=True, forwarded_allow_ips=list(cfg.trusted_proxies), log_level='warning', timeout_graceful_shutdown=3,
                   limit_concurrency=200, timeout_keep_alive=5)  # (so many connections at once; idle ones closed soon)
@@ -115,7 +128,8 @@ def main(argv=None, name=None, defaults=None):
         os.environ.update(CORECAT_NAME=name, CORECAT_DATA=str(cfg.data_dir), CORECAT_HOST=cfg.host, CORECAT_PORT=str(cfg.port),
                           CORECAT_SETUP_FROM=','.join(cfg.setup_from), CORECAT_ADMIN_FROM=','.join(cfg.admin_from), CORECAT_HELLO_FROM=','.join(cfg.hello_from),
                           CORECAT_TRUSTED_PROXIES=','.join(cfg.trusted_proxies), CORECAT_TAILSCALE_PORT=str(cfg.tailscale_port), CORECAT_PUBLIC_URL=cfg.public_url,
-                          CORECAT_LOGO=cfg.logo, CORECAT_ICON=cfg.icon, CORECAT_PREVIEW=cfg.preview)
+                          CORECAT_LOGO=cfg.logo, CORECAT_ICON=cfg.icon, CORECAT_PREVIEW=cfg.preview,
+                          CORECAT_SITE_HUB=cfg.site_hub, CORECAT_SITE_APPS=','.join(cfg.site_apps), CORECAT_HUB_WEB=cfg.hub_web)
         uvicorn.run('corecat.server:from_env', factory=True, reload=True, reload_dirs=[os.path.dirname(__file__)], **common)
         return
     from . import mdns

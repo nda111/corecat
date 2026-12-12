@@ -1,0 +1,7 @@
+// The test extension's allow.html: the site asked (?site=), allowed or taken back from a click
+import { allowedSites, allowSite, disallowSite, siteAsked } from '../src/sites'
+const site = siteAsked()
+document.getElementById('site')!.textContent = site ?? '(no site)'
+const say = async (x: object) => { document.getElementById('out')!.textContent = JSON.stringify({ ...x, sites: await allowedSites() }) }
+document.getElementById('allow')!.addEventListener('click', () => void allowSite(site ?? '', { script: 'bridge.js' }).then((ok) => say({ ok }), (e) => say({ error: String(e) })))
+document.getElementById('disallow')!.addEventListener('click', () => void disallowSite(site ?? '').then(() => say({ ok: true }), (e) => say({ error: String(e) })))

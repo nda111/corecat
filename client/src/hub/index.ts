@@ -1,17 +1,22 @@
 // The hub's iframe (hubcat.ghyeok.com/hub/, hidden in every app's page): runHub() is all its script does. It holds the connection (the
 // token never leaves it), asks the server for the app that put it there (that app's own API only), keeps the bus open, and talks to the
 // iframes in the app's other tabs. Also, for the hub's own pages: startConnect, finishConnect, disconnect (./connect).
-import { appAt, type AppName } from '../apps'
+import { appAt, HUB, type AppName, type ExtraApps } from '../apps'
+import { site } from '../site'
 import type { ApiResult, Asked, Event, HubState, Message, Reason, Reply, Request } from '../wire'
 import { connection, keep, onChanged } from './store'
 import { serverFetch, whyFailed } from './server'
 
 export { disconnect, finishConnect, look, serverOrigin, startConnect, ConnectError } from './connect'
 export { connection } from './store'
+export { extraApps, type ExtraApps } from '../apps'
 
 export type HubOptions = {
   /** take http://<app>.<anything>.localhost[:port] for the apps (trying things out; never in what's released) */
   local?: boolean
+  /** other addresses taken for apps (an app tried out elsewhere, see extraApps in ../apps; never in what's released: a page
+   *  there may use the account's API of that app) */
+  apps?: ExtraApps
   /** how long an ask waits for its answer, at most (ms) */
   wait?: number
 }
@@ -236,9 +241,17 @@ export function runHub(options: HubOptions = {}) {
     })
   }
 
+  // (a hub at a server's own site (see ../site): the apps there too, as its site.json says, read as it runs)
+  const apps: Promise<ExtraApps | undefined> = location.origin === HUB ? Promise.resolve(options.apps) : site().then((own) => {
+    if (!own || own.hub !== location.origin) return options.apps
+    const more: ExtraApps = { ...options.apps }
+    for (const [name, at] of Object.entries(own.apps)) more[name as AppName] = [...(more[name as AppName] ?? []), at]
+    return more
+  })
+
   addEventListener('message', async (e: MessageEvent<Request>) => {
     if (e.source !== parent || e.data?.corecat !== 'app') return
-    const who = appAt(e.origin, options.local)
+    const who = appAt(e.origin, options.local, await apps)
     if (!who) return // (a page that isn't one of the apps: not answered at all)
     if (!app) { app = who; parentOrigin = e.origin; bus.open() }
     if (who !== app || e.origin !== parentOrigin) return

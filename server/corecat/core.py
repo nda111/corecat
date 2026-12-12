@@ -111,10 +111,17 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         pairs = [*config.extensions, *(db.setting('extensions') or '').split()]
         return {i: a for i, _, a in (p.partition('=') for p in pairs) if re.fullmatch(r'[a-p]{32}', i) and a}
 
+    # (the server's own site's hub, when it has one (see site.py): one of the hubs, without the admin adding it)
+    try:
+        from .site import origin_of
+        own_hub = (origin_of(config.site_hub, 'site_hub'),) if getattr(config, 'site_hub', '') else ()
+    except ValueError:
+        own_hub = ()
+
     def hub_origins() -> set:
         """The hubs' origins: the config's, and those the admin page added (the setting hub_origins)."""
         more = (db.setting('hub_origins') or '').split()
-        return {o.rstrip('/') for o in (*config.hub_origins, *more) if o}
+        return {o.rstrip('/') for o in (*config.hub_origins, *more, *own_hub) if o}
 
     def need_admin(request: Request):
         u = need_user(request)

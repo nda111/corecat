@@ -78,6 +78,20 @@ alone, as before.
   An account on both is made one (either password works until it signs in with one). Each app's synced data, shared
   workspaces and mail move as they were; its own tables and files (tabcat's browsers, bibcat's PDFs) through its plugin's
   `@app.from_1x`. See [`server/corecat/migrate.py`](server/corecat/migrate.py).
+- **Its own site** (a domain of one's own): the server gives the hub's pages and the apps' too, each at an address of its own, all
+  of one site (subdomains of one domain, or ports of one host); the apps still open at `*.ghyeok.com` as well.
+
+  ```toml
+  # config.toml (or --site-hub, --site-app tabcat=..., --hub-web; CORECAT_SITE_HUB, CORECAT_SITE_APPS, CORECAT_HUB_WEB)
+  [site]
+  hub = "https://hub.example.com"
+  apps = { tabcat = "https://tabcat.example.com" }
+  web = "/path/to/the/hub's/build"      # (the product gives it); each app's pages come with its plugin: App(..., web=...)
+  ```
+
+  A proxy (Caddy, nginx, tailscale serve) sends every address to the one server, which tells them apart by the address asked.
+  The pages find their hub and the server at `/_corecat/site.json`; an app's extension reaches its pages there once the person
+  allows that site (`allowSite`, a connection script). See [`server/corecat/site.py`](server/corecat/site.py).
 
 While 2.0 is being made, an app takes corecat from the folder beside it (`file:../../corecat/ui`,
 `corecat-server = { path = "../../corecat/server", editable = true }`); at release, from this repository's releases.

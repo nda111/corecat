@@ -5,6 +5,11 @@
 //   family.answer('open', async (body, from) => ...)   // what this app answers, asked any of those ways
 //
 // On the server, an app's plugin may answer at once (with no page of it open); else a page of it, through its hub, answers (`answer`).
+//
+// Its extension is asked straight from *.ghyeok.com (externally_connectable). At a server's own site (another domain), through the
+// connection script the extension puts in that site's pages once the user allows it there (see @corecat/extension/sites):
+//   await family.extension('tabcat')   { state: 'ready' | 'needs-allow' | 'none' }: 'needs-allow', installed but not allowed here
+//   family.allow('tabcat')             its window asking to allow this site (from a click)
 import { APPS, type AppName } from './apps'
 import { hub, HubError } from './app'
 import type { Asked, Hello } from './wire'
@@ -42,6 +47,46 @@ function toExtension(id: string, m: object, wait = 800): Promise<unknown | null>
   })
 }
 
+/** Its extension through the connection script it put in this site's pages (the bridge), or null in `wait` ms: none here */
+function viaBridge(app: AppName, m: object, wait = 800): Promise<unknown | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null)
+  return new Promise((done) => {
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
+    const heard = (e: MessageEvent) => {
+      const d = e.data as { corecat?: string; app?: string; id?: string; answer?: unknown } | null
+      if (e.source !== window || e.origin !== location.origin || d?.corecat !== 'family-answer' || d.app !== app || d.id !== id) return
+      clearTimeout(t); removeEventListener('message', heard); done(d.answer ?? null)
+    }
+    const t = setTimeout(() => { removeEventListener('message', heard); done(null) }, wait)
+    addEventListener('message', heard)
+    postMessage({ corecat: 'family-ask', app, id, message: m }, location.origin)
+  })
+}
+
+/** Is its extension installed (whether or not it may be asked from here)? Its hello.json, which any page may read: the ID that has it */
+async function installed(app: AppName): Promise<string | null> {
+  for (const id of extensionsOf(app)) {
+    try {
+      const r = await fetch(`chrome-extension://${id}/hello.json`, { cache: 'no-store' })
+      if (r.ok && (await r.json() as Hello)?.app === app) return id
+    } catch { /* not there */ }
+  }
+  return null
+}
+
+/** Asking its extension one way or the other: externally_connectable from *.ghyeok.com, else the bridge */
+type Reach = { ask: (m: object, wait?: number) => Promise<unknown | null>; hello: Hello }
+
+async function reach(app: AppName): Promise<Reach | null> {
+  for (const id of extensionsOf(app)) {
+    const hello = await toExtension(id, { type: 'hello' }) as Hello | null
+    if (hello?.app === app) return { hello, ask: (m, wait) => toExtension(id, m, wait) }
+  }
+  const hello = await viaBridge(app, { type: 'hello' }) as Hello | null
+  if (hello?.app === app) return { hello, ask: (m, wait) => viaBridge(app, m, wait) }
+  return null
+}
+
 /** The extension IDs to try: a stand-in one given for trying things out (localStorage corecat:ext:<app>), then the store's */
 const extensionsOf = (app: AppName) => {
   let tried = ''
@@ -57,16 +102,29 @@ export const family = {
     if (s.server && s.apps[app]) return peer(app, 'server', s.apps[app] ?? null)
     // 2. a tab of it in this browser (its hub iframe answers)
     if (s.hub && await hub.call({ op: 'look', app, wait }).catch(() => false)) return peer(app, 'browser', null)
-    // 3. its extension (family protocol 1)
-    for (const id of extensionsOf(app)) {
-      const hello = await toExtension(id, { type: 'hello' }) as Hello | null
-      if (hello?.app === app) return { app, via: 'extension', caps: hello.caps ?? null, ask: async (type, body) => {
-        const a = await toExtension(id, { type, ...(body && typeof body === 'object' ? body : { body }) }, 10_000)
-        if (a === null) throw new FamilyError('timeout', `${app}'s extension did not answer`)
-        return a
-      } }
-    }
+    // 3. its extension (family protocol 1: straight, or through its connection script at a server's own site)
+    const ext = await reach(app)
+    if (ext) return { app, via: 'extension', caps: ext.hello.caps ?? null, ask: async (type, body) => {
+      const a = await ext.ask({ type, ...(body && typeof body === 'object' ? body : { body }) }, 10_000)
+      if (a === null) throw new FamilyError('timeout', `${app}'s extension did not answer`)
+      return a
+    } }
     return null
+  },
+
+  /** Its extension from this page: 'ready' (it may be asked), 'needs-allow' (installed, but not allowed at this site: offer
+   *  family.allow from a button), 'none' */
+  async extension(app: AppName): Promise<{ state: 'ready' | 'needs-allow' | 'none' }> {
+    if (await reach(app)) return { state: 'ready' }
+    return { state: await installed(app) ? 'needs-allow' : 'none' }
+  },
+
+  /** Its extension's window asking the user to allow this site (call it from a click: a window opened otherwise is blocked).
+   *  False: it isn't installed. Once allowed, this page loaded again reaches it. */
+  async allow(app: AppName): Promise<boolean> {
+    const id = await installed(app)
+    if (!id) return false
+    return !!window.open(`chrome-extension://${id}/allow.html?${new URLSearchParams({ site: location.origin })}`, `corecat-allow-${app}`, 'popup,width=460,height=560')
   },
 
   /** What this app answers when another asks it `type` (any way: the bus, another tab); one answer each */

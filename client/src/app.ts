@@ -1,7 +1,8 @@
 // An app's page and the hub: `hub` puts the hub's iframe in (hidden), and asks it. The app never sees the token; it asks the hub, which
 // asks the server for it (this app's own /api/<app>/ only).
 //
-//   await hub.ready()                       the hub there (or not: offline, hubcat.ghyeok.com unreachable: then "web only")
+//   await hub.ready()                       the hub there (or not: offline, hubcat.ghyeok.com unreachable: then "web only"). At a
+//                                           server's own site, its hub (see ./site); elsewhere none
 //   hub.state                               { server, user, apps, hub, bus, problem }
 //   hub.on('change', (state) => ...)        connected, disconnected, another account, the bus open or closed, a problem
 //   hub.on('reset', () => ...)              what was missed while the bus was away can't be made up: look at the data afresh
@@ -11,6 +12,7 @@
 //   await hub.upload('/api/bibcat/files/<sha256>', blob, { type: 'application/pdf', onProgress: (loaded, total) => ... })   a file, as it is
 //   (await hub.download('/api/bibcat/files/<sha256>')).body   a Blob
 import { HUB } from './apps'
+import { hubOrigin } from './site'
 import { NOT_CONNECTED, type Asked, type Event, type HubState, type Reason, type Reply, type Request } from './wire'
 
 export class HubError extends Error {
@@ -22,7 +24,8 @@ type Listeners = { change: (s: HubState) => void; reset: () => void; ask: (a: As
 export type Progress = (loaded: number, total: number) => void
 
 export type HubOptions = {
-  /** the hub's address (default hubcat.ghyeok.com; another, to try one out) */
+  /** the hub's address (default: hubcat.ghyeok.com at *.ghyeok.com, the site's own at a server's site (site.json), else none;
+   *  another, to try one out) */
   hub?: string
   /** how long to wait for the hub to load before going on without it (ms) */
   wait?: number
@@ -42,8 +45,13 @@ class Hub {
   /** The hub's iframe in the page, and its state once it's there (not there in `wait` ms: NOT_CONNECTED, hub: false) */
   ready(options: HubOptions = {}): Promise<HubState> {
     if (this.loading) return this.loading
-    this.origin = new URL(options.hub ?? HUB).origin
-    this.loading = new Promise((done) => {
+    this.loading = (options.hub ? Promise.resolve(options.hub) : hubOrigin()).then((at) => at ? this.load(new URL(at).origin, options) : this.state)
+    return this.loading
+  }
+
+  private load(origin: string, options: HubOptions): Promise<HubState> {
+    this.origin = origin
+    return new Promise((done) => {
       const timer = setTimeout(() => done(this.state), options.wait ?? 8000)
       addEventListener('message', (e: MessageEvent<Reply | Event>) => {
         if (e.origin !== this.origin || e.source !== this.frame?.contentWindow || e.data?.corecat !== 'hub') return
@@ -67,7 +75,6 @@ class Hub {
       document.body.append(f)
       this.frame = f
     })
-    return this.loading
   }
 
   on<K extends keyof Listeners>(kind: K, fn: Listeners[K]): () => void {

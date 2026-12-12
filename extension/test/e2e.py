@@ -1,15 +1,20 @@
 """@corecat/extension in Chromium, with a test extension (test/) built from it and loaded unpacked, against a corecat server:
   - family protocol 1: an app's page (localhost, as a test build allows) asks it hello and a cap; a page elsewhere can't ask it
+  - a server's own site (another domain): the extension installed but not allowed there ('needs-allow'); allowed from its
+    allow.html, its connection script put in the site's pages, @corecat/client's family reaching it through that; another port of
+    that host not allowed; taken back
   - connecting the server from the extension's page: the sign-in in the browser's own window (chrome.identity), back to
     https://<its id>.chromiumapp.org, a token of its own for its app only; then its API, another app's refused; disconnecting
 Run from corecat/: npm run test:extension"""
-import json, os, pathlib, subprocess, sys, tempfile, time, urllib.request
+import json, os, pathlib, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 from playwright.sync_api import sync_playwright
 
 HERE = pathlib.Path(__file__).resolve().parent
 CORECAT = HERE.parents[1]
 SERVER = 8779
 SRV = f'http://127.0.0.1:{SERVER}'
+SITE_PORT = 8781
+SITE = f'http://127.0.0.1:{SITE_PORT}'  # (an app's page at a server's own site: another domain than *.ghyeok.com)
 CHROME = pathlib.Path.home() / '.cache/ms-playwright/chromium-1255/chrome-linux64/chrome'
 failed = []
 
@@ -68,6 +73,45 @@ try:
         check(page.evaluate('!(globalThis.chrome && chrome.runtime && chrome.runtime.sendMessage)'), "a page elsewhere: can't send it anything (not in externally_connectable)")
         page.goto(f'chrome-extension://{eid}/hello.json')
         check(json.loads(page.inner_text('body'))['app'] == 'tabcat', 'hello.json, for a page anywhere to know it is there')
+
+        # ---------- a server's own site: the extension through its connection script, once the user allows the site ----------
+        site = subprocess.Popen([sys.executable, '-m', 'http.server', str(SITE_PORT), '--bind', '127.0.0.1', '-d', str(HERE / 'dist')],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            until(lambda: urllib.request.urlopen(f'{SITE}/site.html').status == 200, 10)
+            sp = ctx.new_page()
+            sp.on('pageerror', lambda e: print(f'  [site page error] {e}', flush=True))
+            sp.goto(f'{SITE}/site.html'); sp.wait_for_function('!!window.state')
+            sp.evaluate(f"localStorage.setItem('corecat:ext:tabcat', '{eid}')")  # (the test build's id: as an app's page tries a stand-in)
+            check(sp.evaluate('state()') == 'needs-allow', "a server's own site: the extension installed, but not allowed here: 'needs-allow'")
+            s = sp.evaluate('hub.ready()')
+            check(s['hub'] is False, "(no site.json there: no hub, \"web only\")")
+            check(sp.evaluate("ask('open', { url: 'https://a.example/' })") is None, '(so not found: the family has no way to it)')
+            ap = ctx.new_page()
+            ap.goto(f'chrome-extension://{eid}/allow.html?site=' + urllib.parse.quote(SITE))
+            check(ap.inner_text('#site') == SITE, f'its allow page, for the site asked ({ap.inner_text("#site")})')
+            ap.click('#allow')
+            out = until(lambda: json.loads(ap.inner_text('#out') or 'null'), 10)
+            check(out == {'ok': True, 'sites': [SITE]}, f'allowed (from a click): kept ({out})')
+            sp.reload(); sp.wait_for_function('!!window.state')
+            check(sp.evaluate('state()') == 'ready', "the site's page loaded again: the extension reached ('ready')")
+            got = sp.evaluate("ask('open', { url: 'https://a.example/' })")
+            check(got == {'via': 'extension', 'caps': ['hello', 'open'], 'got': {'ok': True, 'type': 'open', 'opened': 'https://a.example/'}},
+                  f"@corecat/client's family: found, asked, answered, as from *.ghyeok.com ({got})")
+            other = ctx.new_page(); other.goto(f'{SRV}/login')  # (127.0.0.1 too, another port: its script there, but not allowed)
+            got = other.evaluate("""new Promise((done) => {
+                addEventListener('message', (e) => { if (e.data?.corecat === 'family-answer') done(e.data.answer) })
+                postMessage({ corecat: 'family-ask', app: 'tabcat', id: 'x', message: { type: 'hello' } }, location.origin)
+                setTimeout(() => done('no answer'), 1500) })""")
+            check(got == {'ok': False, 'reason': 'origin'}, f'another port of that host, not allowed: refused ({got})')
+            other.close()
+            ap.click('#disallow')
+            until(lambda: json.loads(ap.inner_text('#out') or 'null').get('sites') == [], 10)
+            sp.reload(); sp.wait_for_function('!!window.state')
+            check(sp.evaluate('state()') == 'needs-allow', "taken back: not reached any more ('needs-allow')")
+            ap.close(); sp.close()
+        finally:
+            site.terminate()
 
         # ---------- connecting the server from the extension ----------
         page.goto(f'{SRV}/login'); page.wait_for_selector('#username', state='visible')

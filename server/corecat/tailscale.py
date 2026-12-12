@@ -29,9 +29,10 @@ def https_url(host: str, https_port: int = 443) -> str:
     return f'https://{host}' if int(https_port) == 443 else f'https://{host}:{https_port}'
 
 
-def status(port: int, https_port: int = 443) -> dict:
+def status(port: int, https_port: int = 443, skip=()) -> dict:
     """{installed, state ('Running', 'NeedsLogin', 'Stopped', …), name, ips, url, serving (this port at the URL)}.
-    The URL: where this server is served now (whichever HTTPS port that is), else where it would be (https_port)."""
+    The URL: where this server is served now (whichever HTTPS port that is; https_port first, if it's one; not those in `skip`, its
+    own site's hub and apps, sent to the same port: see site.py), else where it would be (https_port)."""
     exe = cli()
     if not exe:
         return {'installed': False}
@@ -49,13 +50,18 @@ def status(port: int, https_port: int = 443) -> dict:
             out['url'] = https_url(dns, https_port)
             serve = json.loads(_run('serve', 'status', '--json').stdout or '{}')
             # (Web's keys are "<host>:<https port>"; the one whose proxy is this server's port is where it's served)
+            found = []
             for at, handlers in (serve.get('Web') or {}).items():
                 for h in (handlers.get('Handlers') or {}).values():
                     proxy = h.get('Proxy') or ''
-                    if proxy.rstrip('/').endswith(f':{port}') and not out['serving']:
-                        out['serving'] = True
+                    if proxy.rstrip('/').endswith(f':{port}'):
                         host, _, p = at.rpartition(':')
-                        out['url'] = https_url(host, p) if host and p.isdigit() else https_url(at)
+                        url = https_url(host, p) if host and p.isdigit() else https_url(at)
+                        if url not in skip and url not in found:
+                            found.append(url)
+            if found:
+                out['serving'] = True
+                out['url'] = next((u for u in found if u == https_url(dns, https_port)), found[0])
     except (OSError, subprocess.SubprocessError, ValueError):
         pass
     return out

@@ -26,6 +26,9 @@ A route's handler names what it needs among its parameters, and gets it:
   db       the database
 Any other parameter is the path's, or the query's, as FastAPI has it.
 
+An app's plugin may carry its web app's build (App(..., web=Path(__file__).parent / 'web')): its pages at the server's own
+site, when the server's admin turns that on (see site.py). Without it, the app opens at <app>.ghyeok.com only.
+
 An app made with sync=True gets the server's sync engine under its own path: /api/<name>/sync/state, /ops, /snapshot,
 /sync/shares..., /shares..., /mail... (each account's data in that app, apart from its data in another).
 
@@ -89,7 +92,7 @@ class Routes:
 class App:
     """One app's part of the server: its routes (/api/<name>/...), its tables, what it answers other apps (caps)."""
 
-    def __init__(self, name: str, version: str, caps=(), corecat: str = '>=1,<2', volatile=(), sync: bool = False):
+    def __init__(self, name: str, version: str, caps=(), corecat: str = '>=1,<2', volatile=(), sync: bool = False, web=None):
         if not NAME.match(name or '') or name in RESERVED:
             raise ValueError(f'not a usable app name: {name!r} (a-z, 0-9, -; not {", ".join(sorted(RESERVED))})')
         self.name, self.version, self.corecat = name, version, corecat
@@ -102,6 +105,7 @@ class App:
         self.hooks = {k: [] for k in HOOKS}
         self.importers = []  # (its 1.x server's own tables and files, moved in: see from_1x)
         self.core = None     # (the server's shared parts, once it runs: see core.make)
+        self.web = web       # (its web app's build, a folder: its pages at the server's own site, when that's on; see site.py)
 
     def __repr__(self):
         return f'<App {self.name} {self.version}>'

@@ -19,6 +19,11 @@ export function familyManifest(mode: string, more: { webAccessible?: string[] } 
  *  as it's connected (one server, not every site) */
 export const SERVER_PERMISSIONS = { permissions: ['identity', 'storage'], optional_host_permissions: ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*'] }
 
+/** The permissions a server's own site takes (see ./sites): `scripting` (its connection script, put in as the user allows a site) and
+ *  every site as an optional host permission, asked one at a time as the user allows it (none asked as it's installed). With it,
+ *  allow.html web accessible: familyManifest(mode, { webAccessible: ['allow.html'] }). */
+export const SITE_PERMISSIONS = { permissions: ['scripting', 'storage'], optional_host_permissions: ['https://*/*', 'http://*/*'] }
+
 /** hello.json, made as the extension's built */
 export function familyHooks(app: string, version: string, caps: readonly string[] = []) {
   return {

@@ -24,6 +24,18 @@ family.answer('open', async (body, from) => ({ ... }))  // what this app answers
 - `HubError` / `FamilyError` carry a `reason`: `local-network` (the user is to allow this app to reach the server's private address: show them how), `unreachable`, `not-connected`, `refused`, `timeout`.
 - Take it as `"@corecat/client": "file:../../corecat/client"` while working on 2.0.
 
+## At a server's own site
+
+Where the page isn't at `*.ghyeok.com`, `hub.ready()` puts in the hub its server's site says (`/_corecat/site.json`, read as the
+page runs: nothing to build in); with none, "web only". The hub there takes the apps that site.json names.
+
+```ts
+import { appOrigin, hubOrigin, site } from '@corecat/client'
+await appOrigin('bibcat')            // where bibcat opens from here: this site's address for it, else bibcat.ghyeok.com
+await family.extension('tabcat')     // { state: 'ready' | 'needs-allow' | 'none' }: 'needs-allow', installed but not allowed here
+await family.allow('tabcat')         // its window asking to allow this site (from a click); then this page loaded again reaches it
+```
+
 ## Sync (an app's data, the same in each of the account's browsers)
 
 ```ts
@@ -55,6 +67,10 @@ await disconnect()                                     // /account/
 ```
 
 The token stays in the hub's storage; the app's page never sees it.
+
+Trying an app out at another address (a tailnet port, say): `runHub({ apps: extraApps('tabcat=https://a.ts.net:10011') })`, read
+from a build setting. Only for builds made to try things out, never a released one: a page at an address given there is taken
+for that app, and may use the account's API of that app.
 
 ## Testing
 

@@ -131,6 +131,16 @@ try:
         check(s['hub'] is True and s['server'] is None, 'in another site (tabcat.other.localhost): the hub there, but not its storage: not connected (as a page of another site would be)')
         other.close()
         check('token' not in json.dumps(t(A, 't.hub.state')), "the token: nowhere the app's page can see")
+        # (an app tried out at another address (a tailnet port, say): the hub given it as pdfcat answers it as pdfcat, no other)
+        X = app_page(ctx, 'extra')
+        s = t(X, 't.ready()')
+        check(s['hub'] is True and s['server'] == SRV, f'an address given to the hub for pdfcat (extra.csw.localhost): answered, connected ({s["server"]})')
+        check(t(X, "t.api('GET', '/api/core/me')")['body']['username'] == 'boss' and t(X, "t.api('GET', '/api/tabcat/tabs')").get('error') == 'refused',
+              "as pdfcat: who it is, but not tabcat's API")
+        X.close()
+        Y = app_page(ctx, 'extra2')
+        check(t(Y, 't.ready()')['hub'] is False, 'an address not given (extra2.csw.localhost): not answered')
+        Y.close()
 
         # ---------- the server's API: the app's own only ----------
         r = t(A, "t.api('GET', '/api/tabcat/tabs')")

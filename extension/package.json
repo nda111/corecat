@@ -8,7 +8,9 @@
     "./family": "./src/family.ts",
     "./server": "./src/server.ts",
     "./wxt": "./src/wxt.ts",
-    "./bus": "./src/bus.ts"
+    "./bus": "./src/bus.ts",
+    "./sites": "./src/sites.ts",
+    "./bridge": "./src/bridge.ts"
   },
   "files": [
     "src"
