@@ -10,10 +10,15 @@
 //   <ul {...list.props}>{keys.map((k) => <li key={k} {...list.item(k)}>…</li>)}</ul>
 //
 // onMove should change what's drawn at once (and the list's keys with it): what's carried glides into its place as it's drawn.
+// What was dragged stays picked after (as on a desktop), dropped or called off. A thing on its way out after a move (an exit animation)
+// should say so (`data-leaving`, or `inert`): what's carried lands where the thing went, or into the drop's `into`, never on it.
+// Lists that pick together and lie side by side (a board's columns) draw one box across them all: `box: false` on each, and
+// useListBox on what they're in. A thing that is a button or a link, or holds one link it's all of: see `controls`. An app's own
+// click rule (1.x's, say): `click` as a function.
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { glide, type Dragging, type Drop } from './drag'
 import { marquee, meets } from './marquee'
-import { keysOf, type Selection } from './selection'
+import { keysOf, type Keys, type Selection } from './selection'
 
 export type ListAxis = 'y' | 'x' | 'grid'
 /** Where a drop goes: in list `list`, at `index` among what isn't carried (before `before`; null: at the end) */
@@ -35,9 +40,14 @@ export type ListOptions<P> = {
   onMove?: (p: P, to: ListTo) => void
   /** Enter on one, or a click on one where a click opens (`click: 'open'`) */
   onOpen?: (key: string) => void
-  /** what a click on a thing does: picks it (default), or opens it (Ctrl and Shift still pick) */
-  click?: 'pick' | 'open'
-  /** a box drawn on the list's empty space picks (default: yes) */
+  /** what a click on a thing does: picks it (default), or opens it (Ctrl and Shift still pick); or the app's own rule, told the keys
+   *  held and what was pressed: it picks (as a plain 'pick' would, keys and all) only if that says 'pick' */
+  click?: 'pick' | 'open' | ((key: string, keys: Keys, target: Element) => 'pick' | void)
+  /** what in a thing is a control of its own, a press on which is its and not the thing's (default 'button, a[href]'). The thing
+   *  itself may be one (a link row: the item props on the <a>); a row that's all one link would say 'button' here */
+  controls?: string
+  /** a box drawn on the list's empty space picks (default: yes). false: it doesn't, and a press there goes on to what the list is in
+   *  (a useListBox area, for one box across lists that pick together) */
   box?: boolean
   /** what scrolls it, for it to scroll while dragging near an end */
   scroller?: () => HTMLElement | null
@@ -92,10 +102,12 @@ export function useList<P>(options: ListOptions<P>) {
   /** Where a drop at `at` goes, the others making room for what's carried */
   function room(p: P, at: { x: number; y: number }): Drop {
     const el = box.current!, b = el.getBoundingClientRect()
-    const all = measure(), carried = new Set(drag.carried())
-    const rest = all.filter((s) => !carried.has(s.el))
+    const all = measure(), carried = new Set(drag.carried()), lifted = drag.carriedAt()
+    const carriedKeys = new Set(lifted.map((c) => c.key))
+    const rest = all.filter((s) => !carried.has(s.el) && !carriedKeys.has(s.key))
     const x = at.x - b.left + el.scrollLeft, y = at.y - b.top + el.scrollTop
-    const sizes = [...carried].map((c) => c.getBoundingClientRect())
+    // (as they were lifted: one gone from the page since, a tab opened under it, still has its size)
+    const sizes = lifted.map((c) => c.rect)
     let index = 0
     let place: (i: number, s: Spot) => { left: number; top: number }
     if (axis === 'grid') {
@@ -145,9 +157,11 @@ export function useList<P>(options: ListOptions<P>) {
     const t = e.target as Element
     if (t.closest('[data-pick]') !== e.currentTarget || t.closest(SKIP)) return
     const mods = keysOf(e), self = e.currentTarget
-    const control = t.closest('button, a[href]')
-    const onControl = !!control && control !== self
+    const control = t.closest(o.current.controls ?? 'button, a[href]')
+    const onControl = !!control && control !== self && self.contains(control)
     box.current?.focus({ preventScroll: true })
+    // (the list keeps the focus, for its keys: a thing that's a button, a link or focusable would take it on the mousedown that follows)
+    if (!onControl) keepFocus(self)
     drag.start(e, () => {
       const make = o.current.payload
       if (!make) return null
@@ -160,7 +174,9 @@ export function useList<P>(options: ListOptions<P>) {
       scroller: o.current.scroller?.(),
       carry: () => { const els = pickedInPage(); return [self, ...els.filter((x) => x !== self)] },
       click: onControl ? undefined : () => {
-        if (o.current.click === 'open' && !mods.ctrl && !mods.shift) return o.current.onOpen?.(key)
+        const rule = o.current.click
+        if (typeof rule === 'function') { if (rule(key, mods, t) !== 'pick') return }
+        else if (rule === 'open' && !mods.ctrl && !mods.shift) return o.current.onOpen?.(key)
         pick.click(key, mods, o.current.keys)
       },
     })
@@ -168,19 +184,24 @@ export function useList<P>(options: ListOptions<P>) {
 
   function boxDown(e: PointerEvent<HTMLElement>) {
     const t = e.target as Element
-    // (on its own empty space only: not on a thing, nor in a list in it)
-    if (t.closest('[data-list]') !== box.current || t.closest(`[data-pick], ${SKIP}`)) return
+    // (on its own empty space only: not on a thing of its, nor in a list in it. It may be in a thing itself, a card's rows: that
+    // thing, outside it, doesn't count)
+    const hit = t.closest('[data-pick]')
+    if (t.closest('[data-list]') !== box.current || (hit && box.current!.contains(hit)) || t.closest(SKIP)) return
     box.current?.focus({ preventScroll: true })
     if (o.current.box === false) return
     const mods = keysOf(e)
-    marquee(e, {
+    const boxing = marquee(e, {
       box: (r, ev) => pick.box(things().filter((x) => meets(x.getBoundingClientRect(), r)).map((x) => x.dataset.key!), keysOf(ev)),
       done: (drawn) => pick.boxed(drawn || mods.ctrl || mods.shift),
     })
+    if (boxing) e.stopPropagation() // (a box here, not a drag of the thing it's in, nor another box around it)
   }
 
   function keyDown(e: KeyboardEvent<HTMLElement>) {
-    if (e.target !== e.currentTarget) return
+    // (the list itself, or one of its things that has the focus all the same: not a field, nor a control in one)
+    const t = e.target as HTMLElement
+    if (t !== e.currentTarget && !(t.dataset.pick === pick.name && t.closest('[data-list]') === e.currentTarget)) return
     const order = o.current.keys
     const mods = keysOf(e), at = pick.cursor()
     const i = at == null ? -1 : order.indexOf(at)
@@ -227,6 +248,7 @@ export function useList<P>(options: ListOptions<P>) {
       'aria-multiselectable': true,
       'aria-orientation': (axis === 'x' ? 'horizontal' : 'vertical') as 'horizontal' | 'vertical',
       tabIndex: 0,
+      'data-box': options.box === false ? undefined : '',
       onPointerDown: boxDown,
       onKeyDown: keyDown,
     },
@@ -242,4 +264,37 @@ export function useList<P>(options: ListOptions<P>) {
     }),
     picked,
   }
+}
+
+/** The mousedown that follows this pointerdown on `el` doesn't move the focus (only that one) */
+function keepFocus(el: HTMLElement) {
+  const stop = (e: Event) => e.preventDefault()
+  el.addEventListener('mousedown', stop, { once: true })
+  setTimeout(() => el.removeEventListener('mousedown', stop), 1000)
+}
+
+/**
+ * One box across lists that pick together (a board's columns, each its own list): drawn on `area`'s empty space (or on that of a list
+ * in it that has `box: false`), it covers every thing of `pick` in the area, whichever list it's in. A list in it that boxes by
+ * itself (a card's rows) still does, there.
+ *
+ *   const box = useListBox({ pick: cards })
+ *   <div {...box.props}> {columns.map((c) => <Column list={useList({ …, pick: cards, box: false })} />)} </div>
+ */
+export function useListBox({ pick }: { pick: Selection }) {
+  const area = useRef<HTMLElement | null>(null)
+  function down(e: PointerEvent<HTMLElement>) {
+    const el = area.current, t = e.target as Element
+    if (e.button !== 0 || !el) return
+    // (not on a thing, nor in a list that draws its own box, nor in a field)
+    const hit = t.closest('[data-pick]'), own = t.closest('[data-list][data-box]')
+    if ((hit && el.contains(hit)) || (own && el.contains(own)) || t.closest(SKIP)) return
+    const mods = keysOf(e)
+    const things = () => [...el.querySelectorAll<HTMLElement>(`[data-pick="${CSS.escape(pick.name)}"]`)].filter((x) => !x.classList.contains('corecat-lifted'))
+    marquee(e, {
+      box: (r, ev) => pick.box(things().filter((x) => meets(x.getBoundingClientRect(), r)).map((x) => x.dataset.key!), keysOf(ev)),
+      done: (drawn) => pick.boxed(drawn || mods.ctrl || mods.shift),
+    })
+  }
+  return { props: { ref: (el: HTMLElement | null) => { area.current = el }, onPointerDown: down } }
 }

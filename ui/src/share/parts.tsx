@@ -120,3 +120,21 @@ export function RoleChip({ role, className }: { role: Role | null | undefined; c
     </AnimatePresence>
   )
 }
+
+/** For a part that comes, goes or changes size by animating its height (motion's `height: 'auto'`): marked `data-growing` while it
+ *  moves, as Grows is, so the dialog it's in follows it rather than gliding to each new size on its own at the same time
+ *  (dialog.tsx): the two together made the dialog jump. (Unmarked after the move, or a moment after showing if nothing moved.) */
+export function grows() {
+  let at: Element | null = null
+  const mark = (on: boolean) => () => at?.toggleAttribute('data-growing', on)
+  return {
+    ref: (el: Element | null) => {
+      at = el
+      if (!el) return
+      el.setAttribute('data-growing', '')
+      setTimeout(() => { if (!el.getAnimations().length) el.removeAttribute('data-growing') }, 400)
+    },
+    onAnimationStart: mark(true),
+    onAnimationComplete: mark(false),
+  }
+}

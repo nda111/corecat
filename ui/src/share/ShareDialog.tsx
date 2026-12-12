@@ -8,13 +8,15 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import { hub } from '@corecat/client'
 import { Button } from '../components/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../components/dialog'
+import { Dialog, DialogFooter, DialogHeader, DialogTitle } from '../components/dialog'
+import { Grows } from '../components/grows'
 import { Input } from '../components/input'
+import { ScrollArea } from '../components/scroll-area'
 import { Select } from '../components/select'
 import { transitions } from '../motion'
 import { ShareError, type Member, type Person, type Role, type ShareInfo } from '@corecat/client/share'
-import { fillNodes, useLive, useShareUi } from './context'
-import { Avatar, Marked, Sym, whoOf } from './parts'
+import { fillNodes, useContent, useLive, useShareUi } from './context'
+import { Avatar, grows, Marked, Sym, whoOf } from './parts'
 import type { WordKey } from './words'
 import './share.css'
 
@@ -38,6 +40,7 @@ type Item = { key: string; p: Person & { me?: boolean }; role: Role; invite?: nu
 
 export function ShareDialog({ open, onClose, root, onShare, onLeave }: Props) {
   const { config, w } = useShareUi(), live = config.live, api = live.api
+  const Content = useContent()
   const { rows, me } = useLive()
   const row = rows.find((r) => r.root === root.id && (!root.share || r.id === root.share)) ?? null
   const [shareId, setShareId] = useState<string | null>(null)
@@ -188,7 +191,7 @@ export function ShareDialog({ open, onClose, root, onShare, onLeave }: Props) {
   const showEnd = !!info && (!owner || others)
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose() }}>
-      <DialogContent
+      <Content
         id="share" className="share-dialog sm:max-w-[500px]" showCloseButton={false}
         // (Escape with the people found open: only they go)
         onEscapeKeyDown={(e) => { if (listed) { e.preventDefault(); askSeq.current++; showFound([]) } }}
@@ -196,14 +199,13 @@ export function ShareDialog({ open, onClose, root, onShare, onLeave }: Props) {
         <DialogHeader>
           <DialogTitle id="share-title">{fillNodes(w('share.title'), { ws: <><Sym symbol={root.symbol} /><span className="share-ws">{root.name}</span></> })}</DialogTitle>
         </DialogHeader>
-        <AnimatePresence initial={false}>
-          {(!info || !others) && owner && (
-            <motion.p key="note" id="share-note" className="share-note" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={transitions.base}>{w('share.note')}</motion.p>
-          )}
-        </AnimatePresence>
-        <AnimatePresence initial={false}>
-          {owner && (
-            <motion.div key="invite" id="share-invite" className="share-invite" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={transitions.base}>
+        {/* (Grows: the box that comes and goes has no padding or border of its own, so it shrinks all the way, and the dialog follows
+            it rather than gliding on its own: 14 is .share-dialog's gap) */}
+        <Grows when={(!info || !others) && owner} gap={14}>
+          <p id="share-note" className="share-note">{w('share.note')}</p>
+        </Grows>
+        <Grows when={owner} gap={14}>
+            <div id="share-invite" className="share-invite">
               <div className="share-ask">
                 <Input
                   ref={input} id="share-user" autoComplete="off" spellCheck={false} placeholder={w('share.username')} aria-label={w('share.username')}
@@ -215,9 +217,9 @@ export function ShareDialog({ open, onClose, root, onShare, onLeave }: Props) {
                 </span>
                 <Button type="button" id="share-go" disabled={inviting} onClick={() => void invite()}>{w('share.invite')}</Button>
               </div>
-              <AnimatePresence initial={false}>
-                {listed && (
-                  <motion.ul key="found" id="share-found" className="share-found" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={transitions.base}>
+              <Grows when={listed} gap={0}>
+                <ScrollArea slim className="share-found-scroll">
+                  <ul id="share-found" className="share-found">
                     {found.map((p, i) => {
                       const tag = tagOf(p), q = user.trim()
                       return (
@@ -236,24 +238,23 @@ export function ShareDialog({ open, onClose, root, onShare, onLeave }: Props) {
                         </li>
                       )
                     })}
-                  </motion.ul>
-                )}
-              </AnimatePresence>
+                  </ul>
+                </ScrollArea>
+              </Grows>
               <AnimatePresence initial={false} mode="wait">
                 <motion.p key={error} id="share-error" className="share-error" role={error ? 'alert' : undefined} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.fast}>{error}</motion.p>
               </AnimatePresence>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            </div>
+        </Grows>
+        <ScrollArea slim className="share-list-scroll">
         <ul id="share-list">
           <AnimatePresence initial={false}>
             {items.map((it) => {
               const can = choices(it)
               return (
-                <motion.li
-                  key={it.key} layout="position" className={`share-row${it.invite ? ' pending' : ''}`}
-                  initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0, marginTop: 0 }} transition={transitions.base}
-                >
+                // (the li grows, with no padding of its own so it goes all the way to 0; the row in it has the look)
+                <motion.li key={it.key} layout="position" className="share-item" {...grows()} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={transitions.base}>
+                <div className={`share-row${it.invite ? ' pending' : ''}`}>
                   <Avatar p={it.p} />
                   <span className="account-who">
                     <span className="account-name">{whoOf(it.p)}{it.p.me ? <span className="share-me">{w('share.me')}</span> : null}</span>
@@ -270,11 +271,13 @@ export function ShareDialog({ open, onClose, root, onShare, onLeave }: Props) {
                   {owner && !it.p.me ? (
                     <Button type="button" variant="ghost" size="icon-xs" className="share-x" title={w(it.invite ? 'share.cancelInvite' : 'share.remove')} aria-label={w(it.invite ? 'share.cancelInvite' : 'share.remove')} onClick={() => void cross(it)}><X /></Button>
                   ) : null}
+                </div>
                 </motion.li>
               )
             })}
           </AnimatePresence>
         </ul>
+        </ScrollArea>
         <DialogFooter className="share-foot">
           <Button type="button" variant="outline" id="share-end" className={`share-danger${showEnd ? '' : ' gone'}`} disabled={!showEnd} aria-hidden={!showEnd} onClick={() => void end()}>
             {w(owner ? 'share.removeAll' : 'share.leave')}
@@ -282,7 +285,7 @@ export function ShareDialog({ open, onClose, root, onShare, onLeave }: Props) {
           <span className="mail-gap" />
           <Button type="button" id="share-close" onClick={onClose}>{w('common.close')}</Button>
         </DialogFooter>
-      </DialogContent>
+      </Content>
     </Dialog>
   )
 }

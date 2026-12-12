@@ -1,6 +1,7 @@
 // What the sharing UI is given by the app (ShareUiConfig), and its words in the current language. Nothing here knows the app: what's
 // shared is a "root" (a workspace, a library, …), named by the app's own words where it differs.
-import { createContext, Fragment, useContext, useMemo, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, useMemo, type ComponentProps, type ComponentType, type ReactNode } from 'react'
+import { DialogContent } from '../components/dialog'
 import { useSyncExternalStore } from 'react'
 import type { ShareLive } from '@corecat/client/share'
 import { fill, WORDS, type WordKey } from './words'
@@ -22,6 +23,9 @@ export type ShareUiConfig = {
   deleted?: (o: { message: string; undo: () => Promise<void>; redo: () => Promise<void> }) => void
   /** an invite answered (accepted: the app may want its data at once rather than at the next sync) */
   answered?: (mail: { id: number; share: string | null }, accept: boolean) => void
+  /** the dialogs' box, in place of DialogContent (one that scrolls the app's way when taller than the window, say); given the same
+   *  props. By default DialogContent, scrolling as the browser does */
+  Content?: ComponentType<ComponentProps<typeof DialogContent>>
 }
 
 type Ui = {
@@ -53,6 +57,9 @@ export function useShareUi() {
   if (!ui) throw new Error('The sharing UI needs a ShareUiProvider around it')
   return ui
 }
+
+/** The dialogs' box: the app's (ShareUiConfig.Content), else DialogContent */
+export const useContent = () => useShareUi().config.Content ?? DialogContent
 
 /** A ShareLive's state, for a component: drawn again as it changes */
 export const useShareLive = (live: ShareLive) => useSyncExternalStore(live.on, live.get)

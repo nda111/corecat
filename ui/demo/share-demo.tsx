@@ -1,0 +1,57 @@
+// The sharing dialogs against a server kept in the page (no hub): people to find, invites that come in at once, mail.
+import { useMemo, useState } from 'react'
+import { createShareLive, shareApi, type Call, type Mail, type Person, type ShareInfo } from '@corecat/client/share'
+import { Button } from '../src/components/button'
+import { MailboxDialog, ShareDialog, ShareUiProvider, type ShareUiConfig } from '../src/share'
+
+const person = (id: number, username: string, name: string, color: string): Person => ({ id, username, name, avatar: null, color, twofa: false })
+const PEOPLE = [person(2, 'ann', 'Ann Lee', 'teal'), person(3, 'bob', 'Bob Kim', 'amber'), person(4, 'cat', 'Cat Park', 'rose'), person(5, 'dan', '', 'sky')]
+const ME = { ...person(1, 'me', 'Me', 'violet'), role: 'owner' as const, me: true }
+
+function fakeServer(): Call {
+  let info: ShareInfo | null = null, mailId = 100
+  const mail: Mail[] = Array.from({ length: 14 }, (_, i) => ({
+    id: i + 1, kind: i % 3 ? 'reply' : 'invite', from: PEOPLE[i % 4]!, share: 's1', workspace: { name: `Plans ${i + 1}`, symbol: '📁' },
+    role: 'editor', answer: i % 3 ? 'accepted' : null, at: Date.now() / 1000 - i * 3600, answered_at: null, seen: null,
+  }))
+  const ok = (body: unknown) => Promise.resolve({ status: 200, body })
+  return async (method, path, body) => {
+    const b = body as Record<string, string>
+    if (path.startsWith('/api/core/users/search')) {
+      const q = new URL(path, 'http://x').searchParams.get('q')!.toLowerCase()
+      return ok({ users: PEOPLE.filter((p) => p.username.includes(q) || p.name.toLowerCase().includes(q)) })
+    }
+    if (path.endsWith('/sync/shares') && method === 'POST') { info ??= { id: 's1', root: b.root!, role: 'owner', members: [ME], invites: [] }; return ok({ id: 's1', created: true }) }
+    if (path.endsWith('/invites') && method === 'POST') {
+      const user = PEOPLE.find((p) => p.username === b.username)
+      if (!user) return { status: 404, body: { detail: 'no such account' } }
+      info = { ...info!, invites: [...info!.invites, { mail: ++mailId, role: b.role as 'editor', at: Date.now() / 1000, user }] }
+      return ok(info)
+    }
+    if (path.includes('/invites/') && method === 'DELETE') { const m = +path.split('/').pop()!; info = { ...info!, invites: info!.invites.filter((i) => i.mail !== m) }; return ok(info) }
+    if (path.endsWith('/end')) { info = { ...info!, members: [ME], invites: [] }; return ok(info) }
+    if (/\/shares\/s1$/.test(path)) return info ? ok(info) : { status: 404, body: {} }
+    if (path.endsWith('/shares')) return ok({ shares: [] })
+    if (path.endsWith('/mail')) return ok({ mail, asking: 0 })
+    if (path.endsWith('/mail/seen')) return ok({ ok: true })
+    return { status: 404, body: {} }
+  }
+}
+
+export function Sharing() {
+  const [open, setOpen] = useState<'' | 'share' | 'mail'>('')
+  const config = useMemo<ShareUiConfig>(() => {
+    const live = createShareLive(shareApi('demo', fakeServer()))
+    // (no hub here: on, as account 1, by hand)
+    ;(live as unknown as { start(): void }).start = () => {}
+    return { live, lang: 'en', confirm: async () => true }
+  }, [])
+  return (
+    <ShareUiProvider config={config}>
+      <Button id="open-share" variant="outline" onClick={() => setOpen('share')}>Share…</Button>
+      <Button id="open-mail" variant="outline" onClick={() => { void config.live.api.mail().then((box) => config.live.patchMail(() => box.mail)); setOpen('mail') }}>Mailbox…</Button>
+      <ShareDialog open={open === 'share'} onClose={() => setOpen('')} root={{ id: 'r1', name: 'Plans', symbol: '📁' }} onShare={async () => (await config.live.api.create('r1', {})).id} onLeave={async () => {}} />
+      <MailboxDialog open={open === 'mail'} onClose={() => setOpen('')} />
+    </ShareUiProvider>
+  )
+}

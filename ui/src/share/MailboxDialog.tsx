@@ -8,11 +8,12 @@ import { toast } from 'sonner'
 import { Button } from '../components/button'
 import { Checkbox } from '../components/checkbox'
 import { CrossFade } from '../components/cross-fade'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../components/dialog'
+import { Dialog, DialogFooter, DialogHeader, DialogTitle } from '../components/dialog'
+import { ScrollArea, type ScrollAreaHandle } from '../components/scroll-area'
 import { slide, transitions } from '../motion'
 import { ShareError, type Mail } from '@corecat/client/share'
-import { fillNodes, useLive, useShareUi } from './context'
-import { Avatar, Sym, useTimeAgo, whoOf } from './parts'
+import { fillNodes, useContent, useLive, useShareUi } from './context'
+import { Avatar, grows, Sym, useTimeAgo, whoOf } from './parts'
 import './share.css'
 
 const PAGE = 10
@@ -27,6 +28,10 @@ export function MailboxDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [read, setRead] = useState<Set<number>>(new Set())
   const [busy, setBusy] = useState<Set<number>>(new Set())
   const told = useRef(new Set<number>())
+  const Content = useContent()
+  // (another page: from its top, once the one before has gone)
+  const scroller = useRef<ScrollAreaHandle>(null)
+  const toTop = () => { const el = scroller.current?.element; if (el) el.scrollTop = 0 }
 
   // Opened: nothing ticked, the first page, which were read noted
   useEffect(() => {
@@ -98,11 +103,11 @@ export function MailboxDialog({ open, onClose }: { open: boolean; onClose: () =>
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose() }}>
-      <DialogContent id="mail" className="share-dialog sm:max-w-[560px]" showCloseButton={false}>
+      <Content id="mail" className="share-dialog sm:max-w-[560px]" showCloseButton={false}>
         <DialogHeader><DialogTitle>{w('mail.title')}</DialogTitle></DialogHeader>
         <AnimatePresence initial={false}>
           {mail.length > 0 && (
-            <motion.div key="head" id="mail-head" className="mail-head" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={transitions.base}>
+            <motion.div key="head" id="mail-head" className="mail-head" {...grows()} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={transitions.base}>
               <label className="mail-check">
                 <Checkbox id="mail-all" checked={all} disabled={!here.length} onCheckedChange={(v) => pickPage(v === true)} />
                 <span>{w('mail.selectAll')}</span>
@@ -119,7 +124,8 @@ export function MailboxDialog({ open, onClose }: { open: boolean; onClose: () =>
           )}
         </AnimatePresence>
         <div className="mail-pages">
-          <AnimatePresence initial={false} mode="wait" custom={way}>
+          <ScrollArea ref={scroller} slim className="mail-scroll">
+          <AnimatePresence initial={false} mode="wait" custom={way} onExitComplete={toTop}>
             <motion.ul key={at} id="mail-list" custom={way} variants={pages > 1 ? slide : undefined} initial="hidden" animate="shown" exit="gone">
               <AnimatePresence initial={false}>
                 {shown.map((m) => (
@@ -132,6 +138,7 @@ export function MailboxDialog({ open, onClose }: { open: boolean; onClose: () =>
               </AnimatePresence>
             </motion.ul>
           </AnimatePresence>
+          </ScrollArea>
         </div>
         <AnimatePresence initial={false}>
           {!mail.length && <motion.p key="none" id="mail-none" className="mail-none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.base}>{w('mail.none')}</motion.p>}
@@ -150,7 +157,7 @@ export function MailboxDialog({ open, onClose }: { open: boolean; onClose: () =>
           </AnimatePresence>
           <Button type="button" id="mail-close" onClick={onClose}>{w('common.close')}</Button>
         </DialogFooter>
-      </DialogContent>
+      </Content>
     </Dialog>
   )
 }
@@ -168,9 +175,10 @@ function Row({ m, read, picked, busy, onRead, onPick, onAnswer, onDelete }: RowP
   const still = busy ? { pointerEvents: 'none' as const } : undefined
   const name = <b>{m.kind === 'removed' ? m.from.username : whoOf(m.from)}</b>
   return (
-    <motion.li
-      layout="position" className={`mail-row${read ? ' read' : ''}`} data-id={m.id}
-      initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0, marginTop: 0 }} transition={transitions.base}
+    // (the li grows, with no padding of its own so it goes all the way to 0; the row in it has the look)
+    <motion.li layout="position" className="mail-item" {...grows()} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={transitions.base}>
+    <div
+      className={`mail-row${read ? ' read' : ''}`} data-id={m.id}
       // (one not shaded as read yet, clicked: read from now on)
       onClick={(e) => { if (!read && !(e.target as Element).closest('button, input, a, [role=checkbox]')) onRead() }}
     >
@@ -193,6 +201,7 @@ function Row({ m, read, picked, busy, onRead, onPick, onAnswer, onDelete }: RowP
       {ok && (
         <Button type="button" variant="ghost" size="icon-xs" className="mail-x" title={w('mail.delete')} aria-label={w('mail.delete')} onClick={onDelete}><X /></Button>
       )}
+    </div>
     </motion.li>
   )
 }

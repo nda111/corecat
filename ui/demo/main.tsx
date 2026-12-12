@@ -23,12 +23,13 @@ import { Select } from '../src/components/select'
 import { Slider } from '../src/components/slider'
 import { Spinner } from '../src/components/spinner'
 import { Loading } from '../src/components/loading'
+import { Sharing } from './share-demo'
 import { AnimatePresence } from 'motion/react'
 import { Toaster } from '../src/components/toaster'
 import { Tooltips } from '../src/components/tooltips'
 import { setApp } from '../src/lib/app'
 import { createDrag } from '../src/lib/drag'
-import { useList, type ListTo } from '../src/lib/list'
+import { useList, useListBox, type ListTo } from '../src/lib/list'
 import { createSelection } from '../src/lib/selection'
 import { scrollFeel } from '../src/lib/scroll-feel'
 
@@ -66,6 +67,73 @@ function Words({ id, lists, setLists }: { id: string; lists: Record<string, stri
     <ul {...list.props} className="relative min-h-28 w-36 rounded-md border p-1 text-sm">
       {lists[id]!.map((w) => <li key={w} {...list.item(w)} className="cursor-default rounded px-2 py-1 select-none">{w}</li>)}
     </ul>
+  )
+}
+// (a board: columns of cards that pick together, one box across them; each card's rows a list of their own, links; the cards' heads
+// clicked as tabcat 1.x did: a plain click folds it, Ctrl or Shift turns its pick over; a bin to drop cards into, which leave slowly)
+const cards = createSelection('cards'), rowsPick = createSelection('rows')
+type Board = { cols: Record<string, string[]>; rows: Record<string, string[]> }
+function Card({ name, list, board, setBoard, leaving }: { name: string; list: ReturnType<typeof useList<Moved>>; board: Board; setBoard: (f: (b: Board) => Board) => void; leaving?: boolean }) {
+  const [folded, setFolded] = useState(false)
+  const rows = useList({ drag, pick: rowsPick, id: `rows:${name}`, keys: board.rows[name]!, controls: 'button', payload: (keys) => ({ keys }), takes: (p) => p.keys.every((k) => k.includes('.')), onMove: (p, to) => setBoard((b) => ({ ...b, rows: moveIn(b.rows, p.keys, { ...to, list: to.list.slice(5) }) })) })
+  return (
+    <li {...(leaving ? { 'data-leaving': '' } : list.item(name))} data-folded={folded ? '' : undefined} className="bg-card w-40 rounded-md border p-1.5 text-xs select-none" onClickCapture={(e) => { if ((e.target as Element).closest('.card-head') && !e.ctrlKey && !e.metaKey && !e.shiftKey) setFolded((f) => !f) }}>
+      <div className="card-head px-1 font-semibold">{name}</div>
+      {!folded && (
+        <ul {...rows.props} className="min-h-6 pt-1 pb-3">
+          {board.rows[name]!.map((r) => r.endsWith('1')
+            ? <a key={r} href={`#${r}`} {...rows.item(r)} onClick={(e) => e.preventDefault()} className="block rounded px-1 py-0.5">{r}</a>
+            : <li key={r} {...rows.item(r)} className="rounded px-1 py-0.5"><a href={`#${r}`} onClick={(e) => e.preventDefault()}>{r}</a></li>)}
+        </ul>
+      )}
+    </li>
+  )
+}
+function Column({ id, board, setBoard, gone }: { id: string; board: Board; setBoard: (f: (b: Board) => Board) => void; gone: string[] }) {
+  const list = useList({
+    drag, pick: cards, id, keys: board.cols[id]!, box: false, payload: (keys) => ({ keys }), takes: (p) => p.keys.every((k) => k.startsWith('Card')),
+    onMove: (p, to) => setBoard((b) => ({ ...b, cols: moveIn(b.cols, p.keys, to) })),
+    // (1.x: a plain click is the head's (it folds); Ctrl or Shift turns this one's pick over, no range)
+    click: (key, keys) => { if (keys.ctrl || keys.shift) cards.toggle(key) },
+  })
+  return (
+    <ul {...list.props} id={`col-${id}`} className="flex min-h-40 w-44 flex-col gap-1.5 rounded-md border border-dashed p-1.5">
+      {board.cols[id]!.map((c) => <Card key={c} name={c} list={list} board={board} setBoard={setBoard} />)}
+      {gone.map((c) => <Card key={c} name={c} list={list} board={board} setBoard={setBoard} leaving />)}
+    </ul>
+  )
+}
+function BoardDemo() {
+  const [board, setBoard] = useState<Board>({
+    cols: { c1: ['Card A', 'Card B'], c2: ['Card C'] },
+    rows: { 'Card A': ['a.1', 'a.2', 'a.3'], 'Card B': ['b.1', 'b.2'], 'Card C': ['c.1', 'c.2'] },
+  })
+  const [gone, setGone] = useState<Record<string, string[]>>({ c1: [], c2: [] })
+  const box = useListBox({ pick: cards })
+  const bin = useRef<HTMLDivElement>(null)
+  useEffect(() => drag.addResolver((p, _at, el) => {
+    if (!bin.current?.contains(el) || !p.keys.every((k) => k.startsWith('Card'))) return null
+    return {
+      key: 'bin', into: bin.current,
+      // (they leave slowly, as an exit animation would have them: still in the page, marked)
+      run: () => setBoard((b) => {
+        const was = Object.fromEntries(Object.entries(b.cols).map(([c, l]) => [c, l.filter((k) => p.keys.includes(k))]))
+        setGone(was)
+        setTimeout(() => setGone({ c1: [], c2: [] }), 600)
+        return { ...b, cols: Object.fromEntries(Object.entries(b.cols).map(([c, l]) => [c, l.filter((k) => !p.keys.includes(k))])) }
+      }),
+    }
+  }), [])
+  return (
+    <div className="flex items-start gap-3">
+      <div {...box.props} id="board" className="flex gap-6 rounded-md bg-muted/40 p-3">
+        <Column id="c1" board={board} setBoard={setBoard} gone={gone.c1!} />
+        <Column id="c2" board={board} setBoard={setBoard} gone={gone.c2!} />
+      </div>
+      <div ref={bin} id="bin" className="grid size-16 place-items-center rounded-md border text-xs">Bin</div>
+      <span id="cards-picked" className="text-muted-foreground text-xs">{[...cards.use()].join(', ')}</span>
+      <span id="rows-picked" className="text-muted-foreground text-xs">{[...rowsPick.use()].join(', ')}</span>
+    </div>
   )
 }
 function Lists() {
@@ -155,6 +223,7 @@ function Demo() {
         </Row>
         <Row label="Sideways scroll"><Sideways /></Row>
         <Row label="Lists"><Lists /></Row>
+        <Row label="Board"><BoardDemo /></Row>
         <Row label="Drawer">
           <Button variant="outline" id="drawer-open" onClick={() => setDrawer(true)}>Open the drawer</Button>
           <Drawer open={drawer} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)} label="Menu">
@@ -184,6 +253,7 @@ function Demo() {
         <Row label="Slider"><Slider label="Zoom" value={zoom} min={25} max={400} onChange={setZoom} className="w-56" /><span className="text-sm tabular-nums">{zoom}%</span></Row>
         <Row label="Spinner"><Spinner /></Row>
         <Row label="Loading"><Loadings /></Row>
+        <Row label="Sharing"><Sharing /></Row>
         <Row label="CopyBox"><CopyBox text="https://hubcat.ghyeok.com/connect" label="Copy" done="Copied" className="w-80" /></Row>
         <Row label="Fading"><div className="w-48 rounded border border-border px-2 py-1"><Fading>A rather long document name that does not fit.pdf</Fading></div></Row>
         <Row label="Dialog, toast">

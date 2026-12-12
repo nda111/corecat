@@ -177,7 +177,7 @@
 :root[data-dragging], :root[data-dragging] * { cursor: grabbing !important; }
 .corecat-traveling { box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
 /* Something on its way (components/loading.tsx; the same in index.html, before the app's script has come): a circle turning in the middle,
-   the app's logo still within it (its shape, in the app's colour: --app-logo, set by the app as url(...) on :root), seen only after a
+   the app's logo still within it (its shape, in the app's colour: --app-logo, set by the app on :root as url() of a whole address, from a script: README), seen only after a
    moment, fading in. It keeps turning even where motion is still: it says it's not stuck. */
 .corecat-loading { display: flex; flex: 1; align-items: center; justify-content: center; min-height: 200px; height: 100%; padding: 32px;
   animation: corecat-loading-in .3s ease-out .2s both; }

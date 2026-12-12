@@ -50,6 +50,7 @@ export function createDrag<P>({ kind = () => '' }: { kind?: (p: P) => string } =
   }
   const subscribe = (fn: () => void) => { listeners.add(fn); return () => void listeners.delete(fn) }
   let carried: HTMLElement[] = []
+  let carriedAt: { key: string | undefined; rect: DOMRect }[] = []
   const nudged = new Map<HTMLElement, { x: number; y: number }>()
 
   return {
@@ -97,6 +98,7 @@ export function createDrag<P>({ kind = () => '' }: { kind?: (p: P) => string } =
             document.body.append(chip)
           }
           carried = lifted?.things ?? []
+          carriedAt = carried.map((el) => ({ key: key(el), rect: el.getBoundingClientRect() }))
           tell()
         },
         move: (at) => {
@@ -135,6 +137,7 @@ export function createDrag<P>({ kind = () => '' }: { kind?: (p: P) => string } =
           lifted?.back()
           lifted = null
           carried = []
+          carriedAt = []
           drop = null
           ended.forEach((fn) => fn())
           if (dragging != null) {
@@ -147,6 +150,9 @@ export function createDrag<P>({ kind = () => '' }: { kind?: (p: P) => string } =
     },
     /** The things being carried (as they're in the page: each is hidden meanwhile, a copy of it carried), none: a chip, or no drag */
     carried: () => carried,
+    /** Each carried thing's key and its box as it was lifted (still known if the thing has gone from the page meanwhile: a tab
+     *  opened under it, say) */
+    carriedAt: () => carriedAt,
     /** Moves `el` by so much, gliding there (0, 0: back): for room made while dragging. It's put where it belongs at the drop. */
     nudge(el: HTMLElement, x: number, y: number) {
       if (!x && !y) { if (nudged.has(el)) { nudged.delete(el); set(el, 0, 0, true) } return }
@@ -162,8 +168,13 @@ export type Dragging<P> = ReturnType<typeof createDrag<P>>
 const ms = () => (stillNow() ? 0 : transitions.base.duration * 1000)
 const ease = `cubic-bezier(${easeOutSoft.join(', ')})`
 const key = (el: HTMLElement) => el.dataset.key
-/** One with this key in the page now (it may be a new element, drawn anew where it went), or itself */
-const now = (el: HTMLElement, k = key(el)) => (k != null ? [...document.querySelectorAll<HTMLElement>(`[data-key="${CSS.escape(k)}"]`)].find((x) => !x.classList.contains('corecat-lifted')) : null) ?? (el.isConnected ? el : null)
+// (on its way out: drawn still for its exit, not where anything went)
+const leaving = (x: Element) => !!x.closest('[inert], [data-leaving]')
+/** One with this key in the page now (it may be a new element, drawn anew where it went), or itself. `into`: what the drop went into;
+ *  the thing itself counts then only if it's in that (else it's the one left behind, leaving), a new one with its key anywhere */
+const now = (el: HTMLElement, into?: Element | null, k = key(el)) =>
+  (k != null ? [...document.querySelectorAll<HTMLElement>(`[data-key="${CSS.escape(k)}"]`)].find((x) => !x.classList.contains('corecat-lifted') && x !== el && !leaving(x)) : null)
+  ?? (el.isConnected && !leaving(el) && (!into || into.contains(el)) ? el : null)
 
 function set(el: HTMLElement, x: number, y: number, glide: boolean) {
   el.style.transition = glide && !stillNow() ? `translate ${ms()}ms ${ease}` : 'none'
@@ -203,6 +214,10 @@ type Lifted = {
   back: () => void
 }
 
+/** Done a while after the animations should have ended, if they haven't (a tab out of sight runs none: the copies would stay over the
+ *  page, and the things hidden, until it's seen again) */
+const later = (done: () => void) => setTimeout(done, ms() + 500)
+
 /** The things picked up: each hidden where it is, a copy of it (in the top layer, out of reach of what clips it) see-through under the
  *  pointer, the first where it was pressed and the others stacked under it; how many, beside the pointer */
 function lift(things: HTMLElement[], down: Down, count: number): Lifted {
@@ -233,7 +248,10 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
   const badge = count > 1 ? Object.assign(document.createElement('b'), { className: 'corecat-carried-count', textContent: String(count) }) : null
   if (badge) { document.body.append(badge); if ('showPopover' in badge) { badge.popover = 'manual'; badge.showPopover() } }
   const lead = copies[0]!.r
+  let over = false
   const done = () => {
+    if (over) return
+    over = true
     for (const { el, copy } of copies) { copy.remove(); el.classList.remove('corecat-carried'); now(el)?.classList.remove('corecat-carried') }
     badge?.remove()
   }
@@ -253,8 +271,9 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
       badge?.remove()
       let left = copies.length
       const gone = () => { if (--left === 0) done() }
+      later(done)
       for (const { el, copy } of copies) {
-        const there = now(el), from = copy.getBoundingClientRect()
+        const there = now(el, into), from = copy.getBoundingClientRect()
         there?.classList.add('corecat-carried')
         const to = there?.getBoundingClientRect()
         copy.style.transition = 'none'
@@ -279,8 +298,9 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
       badge?.remove()
       let left = copies.length
       const gone = () => { if (--left === 0) done() }
+      later(done)
       for (const { el, copy } of copies) {
-        const to = el.isConnected ? el.getBoundingClientRect() : null
+        const back = el.isConnected ? el : now(el), to = back?.getBoundingClientRect()
         copy.style.transition = 'none'
         const a = to
           ? copy.animate([{ translate: copy.style.translate, opacity: 0.6 }, { translate: `${to.left - parseFloat(copy.style.left)}px ${to.top - parseFloat(copy.style.top)}px`, opacity: 1 }], { duration: ms(), easing: ease, fill: 'forwards' })
