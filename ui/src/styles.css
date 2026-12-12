@@ -177,10 +177,12 @@
 :root[data-dragging], :root[data-dragging] * { cursor: grabbing !important; }
 .corecat-traveling { box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
 /* Something on its way (components/loading.tsx; the same in index.html, before the app's script has come): a circle turning in the middle,
-   the app's logo still within it (its shape, in the app's colour: --app-logo, set by the app on :root as url() of a whole address, from a script: README), seen only after a
-   moment, fading in. It keeps turning even where motion is still: it says it's not stuck. */
-.corecat-loading { display: flex; flex: 1; align-items: center; justify-content: center; min-height: 200px; height: 100%; padding: 32px;
-  animation: corecat-loading-in .3s ease-out .2s both; }
+   the app's logo still within it (its shape, in the app's colour: --app-logo, set by the app on :root as url() of a whole address, from a script: README).
+   In a page's own markup (index.html) it's there at once: the page before it showed the same as it left (lib/leaving.ts), and the wait
+   looks like one. Loading, drawn later in the app (something it waits for), is seen only after a moment, fading in
+   (.corecat-loading-later). It keeps turning even where motion is still: it says it's not stuck. */
+.corecat-loading { display: flex; flex: 1; align-items: center; justify-content: center; min-height: 200px; height: 100%; padding: 32px; }
+.corecat-loading-later { animation: corecat-loading-in .3s ease-out .2s both; }
 .corecat-loading-cover { position: absolute; inset: 0; z-index: 30; height: auto; min-height: 0; background: color-mix(in oklab, var(--background) 70%, transparent); }
 .corecat-loading-mark { position: relative; display: grid; place-items: center; width: 80px; height: 80px; color: var(--primary); }
 .corecat-circle { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round;
@@ -189,8 +191,11 @@
 :root[data-theme="dark"] .corecat-circle circle { opacity: .3; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .corecat-circle circle { opacity: .3; } }
 .corecat-loading-logo { width: 42px; height: 42px; background: currentColor; mask: var(--app-logo, linear-gradient(transparent, transparent)) center / contain no-repeat; }
-/* (taking over from index.html's, which is already seen) */
+/* (taking over from index.html's, which is already seen: as it is. Kept for pages that still name it) */
 .corecat-loading-now { animation: none; }
+/* going to another page (lib/leaving.ts): over the whole page, at once (a quick fade, no wait: the press was just made) */
+.corecat-loading-leaving { position: fixed; inset: 0; z-index: 2147483000; height: auto; min-height: 0; padding: 0; background: var(--background);
+  animation: corecat-loading-in .12s ease-out both; }
 @keyframes corecat-loading-in { from { opacity: 0; } }
 @keyframes corecat-turn { to { rotate: 360deg; } }
 

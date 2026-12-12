@@ -277,20 +277,34 @@ export function passwordToggles(root = document) {
 }
 passwordToggles();
 
-// Going elsewhere (another of the server's pages, or back to a hub): the page fades out first, then goes (between the
-// server's own pages, the browser fades them as well: see pages.css). `replace`: in place of this page in the history.
+// Going elsewhere. To another of the server's pages: this one fades out first, then goes (the browser fades them as well: see
+// pages.css). To another address (back to a hub, an app): the loading circle over it at once, and it goes at once, the hub's page
+// showing the same first thing (not faded out first: that left an empty page for as long as the next one took). `replace`: in
+// place of this page in the history.
 export function go(url, replace = false) {
   const wrap = document.querySelector('.wrap');
   const nav = () => { if (replace) location.replace(url); else location.assign(url) };
+  if (new URL(url, location.href).origin !== location.origin) { leaving(); return nav(); }
   if (!wrap) return nav();
   wrap.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-8px)' }], { duration: 200, easing: 'ease-in', fill: 'forwards' })
     .finished.then(nav, nav);
+}
+/** The loading circle over the whole page (going to another address; @corecat/ui's lib/leaving.ts, the same markup) */
+export function leaving() {
+  if (document.querySelector('.corecat-loading-leaving')) return;
+  const el = document.createElement('div');
+  el.className = 'corecat-loading-leaving';
+  el.setAttribute('role', 'status');
+  el.setAttribute('aria-label', t('loading'));
+  el.innerHTML = '<span class="corecat-loading-mark" aria-hidden="true"><svg viewBox="0 0 24 24" class="corecat-circle"><circle cx="12" cy="12" r="11"></circle><path d="M12 1a11 11 0 0 1 11 11"></path></svg><i class="corecat-loading-logo"></i></span>';
+  document.body.append(el);
 }
 // (back here, the browser may show the page as it was left: faded)
 // Back or forward to a page the browser kept as it was: it rises in again, as when it first came (not faded, as
 // it was left)
 addEventListener('pageshow', (e) => {
   if (!e.persisted) return;
+  document.querySelector('.corecat-loading-leaving')?.remove();
   for (const a of document.querySelector('.wrap')?.getAnimations() || []) a.cancel();
   [...document.querySelectorAll('.wrap > *')].forEach((el, i) => el.animate(
     [{ opacity: 0, transform: 'translateY(10px) scale(.99)' }, { opacity: 1, transform: 'none' }],

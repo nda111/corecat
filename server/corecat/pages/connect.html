@@ -16,23 +16,23 @@
     <div class="brand"><span class="logo"></span>{{name}}</div>
     <!-- a hub (hubcat.ghyeok.com) asking to use this server with the account signed in: yes or no (see routes/connect.py) -->
     <form class="card intro" id="form" novalidate>
+      <!-- (one title over both steps: its words change in place) -->
+      <h1 id="title"></h1>
+      <p class="muted small where" id="where"></p>
       <!-- 1. accounts signed in here already: which one (as tabcat's list); another signed in from here. Signed in just now
            (none here before, or another added): skipped, that one is meant -->
       <div id="choose" hidden>
-        <h1 data-t="connectChoose">Choose an account</h1>
-        <p class="muted small where" id="choose-where"></p>
         <div class="pick" id="pick" role="group"></div>
         <div class="pick-foot"><button type="button" class="pick-out" id="out-all" data-t="connectSignOutAll">Sign out of every account</button></div>
       </div>
-      <!-- 2. connect this server, as that account: yes or no -->
+      <!-- 2. connect this server, as that account: yes, another account (back to 1), or no (back to the one asking) -->
       <div id="ask" hidden>
-        <h1 id="title"></h1>
-        <p class="muted small where" id="where"></p>
         <p id="text"></p>
         <div class="as" id="as"></div>
         <p class="muted small" id="apps"></p>
         <p class="msg" id="msg"></p>
-        <div class="row pair"><button type="submit" class="btn primary" id="go" data-t="connectYes">Connect</button><button type="button" class="btn" id="no" data-t="connectNo">Cancel</button></div>
+        <div class="row pair three"><button type="submit" class="btn primary" id="go" data-t="connectYes">Connect</button><button type="button" class="btn" id="other" data-t="connectOtherAccount">Use another account</button><button type="button" class="btn" id="no" data-t="connectNo">Cancel</button></div>
+        <p class="muted small no-where" id="no-where"></p>
       </div>
     </form>
     <footer class="foot">© 2026 Yu Geunhyeok · <a href="https://hubcat.ghyeok.com/privacy" target="_blank" rel="noopener" data-t="privacy">Privacy</a> · <a href="https://github.com/nda111/hubcat" target="_blank" rel="noopener">GitHub</a></footer>

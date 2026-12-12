@@ -240,10 +240,9 @@ h1 + .where { margin: -2px 0 12px; overflow-wrap: anywhere; } /* (the server's a
 .as { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
 .as .avatar { width: 28px; height: 28px; font-size: 12px; }
 .as-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.as-other { flex: none; padding: 2px 4px; border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--muted); cursor: pointer;
-  text-decoration: underline transparent; text-underline-offset: 3px; transition: color .2s ease-out, text-decoration-color .2s ease-out; }
-.as-other:hover, .as-other:focus-visible { color: var(--fg, inherit); text-decoration-color: currentColor; }
-#ask, #choose { animation: step-in .32s cubic-bezier(.22, 1, .36, 1); }
+.row.pair.three .btn { flex: 1 1 auto; white-space: nowrap; padding-inline: 10px; } /* (Connect, another account, Cancel) */
+.no-where { text-align: center; margin-bottom: 0; }
+#choose.choose { animation: step-in .32s cubic-bezier(.22, 1, .36, 1); } /* (sign-in's: connecting's steps move by connect.js, every place measured) */
 @keyframes step-in { from { opacity: 0; transform: translateY(6px); } } /* (a note under the two buttons: apart from them, as signing in's .forgot is) */
 /* a field with a button beside it (the username's check), the two the same height, on one line */
 .field-row { display: flex; gap: 8px; align-items: stretch; margin-top: 5px; }
@@ -656,3 +655,19 @@ select:hover { border-color: color-mix(in srgb, var(--border), var(--text) 18%);
 /* selected text: in the theme's accent, not the browser's blue (the text keeps its own colour) */
 ::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 .backup-same { margin-top: 2px; }
+
+/* Going to another address (a hub, an app): the loading circle over the whole page at once, as the apps' (@corecat/ui styles.css,
+   lib/leaving.ts), with the product's logo in it; the page that comes shows the same first thing, so the wait looks like one */
+.corecat-loading-leaving { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center;
+  background: var(--bg); animation: corecat-loading-in .12s ease-out both; }
+.corecat-loading-mark { position: relative; display: grid; place-items: center; width: 80px; height: 80px; color: var(--accent); }
+.corecat-circle { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round;
+  animation: corecat-turn .8s linear infinite; }
+.corecat-circle circle { opacity: .18; }
+:root[data-theme="dark"] .corecat-circle circle { opacity: .3; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .corecat-circle circle { opacity: .3; } }
+.corecat-loading-logo { width: 42px; height: 42px; background: currentColor;
+  -webkit-mask: url(/_server/logo.svg) center / contain no-repeat; mask: url(/_server/logo.svg) center / contain no-repeat; }
+[data-nologo] .corecat-loading-logo { display: none; }
+@keyframes corecat-loading-in { from { opacity: 0; } }
+@keyframes corecat-turn { to { rotate: 360deg; } }

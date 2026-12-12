@@ -54,7 +54,7 @@ The CSW Studio apps' shared components and look (React 19, Tailwind 4, Radix, mo
 - `lib/`: app (the app's name), press (taps, long presses, drags), swallow (the click after a menu closes from outside), scroll-feel (scrolling with give, and a thin bar of its own), thumb (that bar for a page without React), wheel-zoom and pinch-layout (zooming with the wheel and two fingers), smoothly (another language, fading in), folding, drop-line, keys, pixels, color
 - `motion.ts`: the shared transitions, and whether things move: on by default whatever the system says, or as the system says (`setMotion('on' | 'system')`, from the app's settings); every part asks `stillNow()`, motion's own animations `<MotionConfig reducedMotion={useReducedMotion()}>`
 - `components/drawer.tsx` (a side panel on a phone: follows the finger, Back closes it), `components/rail.tsx` (a sidebar folding to its icons), `components/choice-dialog.tsx` (one of several ways, a dangerous one asked again), `components/badge.tsx` (a count that pops and rolls)
-- `lib/list.ts` (`useList`: a list picked by clicks, Shift, Ctrl/⌘, a box or keys, its things dragged themselves, see-through, within it or to another list while the others make room; Escape and they glide back; down, across or a grid; an app's own click rule (`click` as a function), what in a thing is its own control (`controls`); `useListBox`: one box across lists side by side, a board's columns), `lib/selection.ts` (what's picked, shared by lists that pick together), `lib/drag.ts` (dragging between places: the things themselves (`carry`) or a chip, a line or what it goes into lit, held over a tab it opens, what went elsewhere flies there), `lib/marquee.ts` (a box drawn to pick), `lib/back.ts` (the system's Back closes what's over the page first), `lib/scroll-feel.ts` with `axis: 'x'` (a row of tabs)
+- `lib/list.ts` (`useList`: a list picked by clicks, Shift, Ctrl/⌘, a box or keys, its things dragged themselves, see-through, within it or to another list while the others make room; Escape and they glide back; down, across or a grid; an app's own click rule (`click` as a function), what in a thing is its own control (`controls`); `useListBox`: one box across lists side by side, a board's columns), `lib/selection.ts` (what's picked, shared by lists that pick together), `lib/drag.ts` (dragging between places: the things themselves (`carry`) or a chip, a line or what it goes into lit, held over a tab it opens, what went elsewhere flies there), `lib/marquee.ts` (a box drawn to pick), `lib/leaving.ts` (going to another page: the loading circle over the whole page as the press is made; see below), `lib/back.ts` (the system's Back closes what's over the page first), `lib/scroll-feel.ts` with `axis: 'x'` (a row of tabs)
 - `share/` (`@corecat/ui/share`: the sharing dialogs, mailbox, badge, chips; `ShareUiConfig.Content`: the dialogs' box, for an app that scrolls its dialogs its own way) and `first-connect/` (`@corecat/ui/first-connect`: this browser's data and the account's, put together; what was kept aside)
 - `components/avatar.tsx`: someone's photo, else their letter in their own colour, soft; `components/tooltips.tsx`: every `title` in one styled tooltip (an icon, beside a side panel, by the pointer, a cut name in full: see its comment)
 - `themes/`: each app's colour
@@ -82,3 +82,17 @@ address; a page in a folder gives it from the root, `'/logo.svg'`):
 ```html
 <script>document.documentElement.style.setProperty('--app-logo', 'url("' + new URL('icons/logo.svg', document.baseURI) + '")')</script>
 ```
+
+## Loading between pages
+
+A wait between pages is shown from the press, on the page being left, never only on the page that comes:
+
+- Going to another page (another app, a server's sign-in, the hub, `hub.connect()`): call `leaving()` from `@corecat/ui/lib/leaving`
+  just before the browser goes (or `leave(url)`, which goes too). The circle covers the page at once; the browser keeps showing it
+  until the next page has drawn itself. Going called off (it failed): call what `leaving()` returned. Back to the page: it's gone.
+- The page that comes has `.corecat-loading` in its own `index.html`, which shows at once (no fade, no wait), so the two look like
+  one. Don't hold its first drawing back (`blocking="render"` on the module script): the circle would wait for the script.
+- `Loading`, drawn later inside the app (data it waits for), shows only after 0.2s, fading in; the first one takes over the page's own.
+- A press that first asks something (is there a server at that address?) keeps its own small spinner while it asks; `leaving()`
+  once the going starts.
+- The server's own pages do the same when they send the browser to another address (`go()` in `server/corecat/pages/pages.js`).

@@ -37,9 +37,14 @@ $('#no').addEventListener('click', () => {
 
 const hello = await api('hello').catch(() => ({}));
 const server = hello.name || location.hostname; // (this server by its name, the computer's; its address under it)
-$('#title').textContent = t('connectTitle', { server });
-$('#where').textContent = location.host;
-$('#choose-where').textContent = t('connectChooseFor', { server });
+// (the title and the line under it, as each step has them)
+// (the server's name in them its own span: in both steps, it moves from the one place to the other as they change)
+const named = (key) => {
+  const [a, b] = t(key, { server: '\u0001' }).split('\u0001');
+  return b === undefined ? [a] : [a, h('span', { class: 'srv' }, server), b];
+};
+const HEADS = { choose: () => [named('connectChoose'), named('connectChooseFor')], ask: () => [named('connectTitle'), [location.host]] };
+$('#no-where').textContent = t('connectNoWhere', { hub });
 $('#text').textContent = t('connectText', { hub }); // (who asks: never to be left out)
 $('#apps').textContent = apps.length ? t('connectApps', { apps: apps.join(', ') }) : t('connectAllApps');
 
@@ -62,7 +67,8 @@ async function choose() {
     h('button', { type: 'button', class: 'pick-add', disabled: full, onclick: () => go(`/login?add=1&next=${encodeURIComponent(here)}`) },
       h('span', { class: 'avatar', 'aria-hidden': 'true' }, '+'), h('span', {}, t('connectAnother'))),
     ...(full ? [h('p', { class: 'pick-full' }, t('connectFull', { n: max }))] : []));
-  show('choose');
+  await show('choose', $('#as')); // (the row in use takes the focus once it's there: carried, it can't till then)
+  if (shown && !$('#choose').hidden) $('#pick .pick-row[aria-pressed="true"]')?.focus();
 }
 async function pick(a) {
   for (const b of $('#pick').querySelectorAll('button')) b.disabled = true;
@@ -76,16 +82,137 @@ async function pick(a) {
 // Step 2: as whom, and yes or no; another account: back to 1
 async function ask() {
   const me = await api('me');
-  $('#as').replaceChildren(photo(me), who(me),
-    h('button', { type: 'button', class: 'as-other', onclick: () => choose() }, t('connectOtherAccount')));
-  show('ask');
+  $('#as').replaceChildren(photo(me), who(me));
+  show('ask', $(`#pick .pick-row[data-id="${CSS.escape(String(me.id))}"]`));
   $('#go').focus();
 }
+$('#other').addEventListener('click', () => choose());
 
-function show(step) {
-  $('#choose').hidden = step !== 'choose';
-  $('#ask').hidden = step !== 'ask';
+// From one step to the other: the box's height glides from the one's to the other's while the old step fades out, then the
+// new one fades in, in the same place (the old laid over it until gone). What both steps have moves from where it is in the
+// one to where it is in the other, its look changing on the way (two copies drawn over the box meanwhile, one fading into
+// the other): the account picked (step 1's row, step 2's box), and the server's name (in the line under step 1's title,
+// in step 2's title). The rest of the title and the line under it: the old words fade out, then the new in, in place.
+// Every place is measured before anything moves, so what's carried lands exactly where the real one is.
+// The box's top stays put as it changes size (the page lays it out in the middle: from then on from the top, where it is;
+// the window resized, in the middle again). Before the page has come up, or with less motion asked for: at once.
+// Over (or cut short by the next): what it gives.
+const GLIDE = 'cubic-bezier(.22, 1, .36, 1)';
+const MOVE = { duration: 340, easing: GLIDE, fill: 'forwards' };
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const HEADERS = () => [$('#title'), $('#where')];
+let shown = false, swapping = null;
+function show(step, carried = null) {
+  const now = $(`#${step}`), was = $(step === 'choose' ? '#ask' : '#choose');
+  swapping?.();
+  const moving = shown && !was.hidden && now.hidden;
+  if (moving) pin();
+  const heads = HEADS[step]();
+  if (!moving || calm.matches) {
+    HEADERS().forEach((el, i) => el.replaceChildren(...heads[i]));
+    was.hidden = true; now.hidden = false;
+    return Promise.resolve();
+  }
+  const card = $('#form');
+  card.style.position = 'relative';
+  const c0 = card.getBoundingClientRect();
+  const at = (el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left - c0.left - card.clientLeft, top: r.top - c0.top - card.clientTop, width: r.width, height: r.height };
+  };
+  // (where things are now)
+  const from = card.offsetHeight;
+  const boxFrom = carried && was.contains(carried) ? at(carried) : null;
+  const srvWas = $('#title .srv, #where .srv'), srvFrom = srvWas && at(srvWas), srvGhost = srvWas && textCopy(srvWas, srvFrom);
+  // (then the new: the titles' old words and new stacked in place; the old step out of the flow, over the new)
+  const stacks = HEADERS().map((el, i) => {
+    const old = h('span', { 'aria-hidden': 'true' }, ...el.childNodes), fresh = h('span', {}, ...heads[i]);
+    el.replaceChildren(h('span', { class: 'xfade' }, fresh, old));
+    return { el, old, fresh };
+  });
+  Object.assign(was.style, { position: 'absolute', left: `${was.offsetLeft}px`, top: `${was.offsetTop}px`, width: `${was.offsetWidth}px`, pointerEvents: 'none' });
+  was.inert = true;
+  now.hidden = false;
+  // (where things will be: measured before anything moves)
+  const to = card.offsetHeight;
+  const target = step === 'ask' ? $('#as') : $('#pick .pick-row[aria-pressed="true"]');
+  const boxTo = boxFrom && target ? at(target) : null;
+  const srvNow = stacks.map((x) => x.fresh.querySelector('.srv')).find(Boolean), srvTo = srvNow && at(srvNow);
+  card.style.overflow = 'hidden';
+  const out = { duration: 130, easing: 'ease-in', fill: 'forwards' }, into = { duration: 240, delay: 120, easing: 'ease-out', fill: 'backwards' };
+  const anims = [
+    card.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 340, easing: GLIDE }),
+    was.animate([{ opacity: 1 }, { opacity: 0 }], out),
+    now.animate([{ opacity: 0 }, { opacity: 1 }], into),
+    ...stacks.flatMap(({ old, fresh }) => [old.animate([{ opacity: 1 }, { opacity: 0 }], out), fresh.animate([{ opacity: 0 }, { opacity: 1 }], into)]),
+  ];
+  const ghosts = [], hid = [];
+  const hide = (...els) => els.forEach((el) => { el.style.visibility = 'hidden'; hid.push(el); });
+  // the account: a copy of each look, both going from the one box to the other, the one fading into the other
+  if (boxFrom && boxTo) {
+    const px = (r) => ({ left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    for (const [el, a, b] of [[carried, 1, 0], [target, 0, 1]]) {
+      const g = el.cloneNode(true);
+      g.removeAttribute('id'); g.inert = true; g.setAttribute('aria-hidden', 'true');
+      Object.assign(g.style, { position: 'absolute', margin: '0', boxSizing: 'border-box', pointerEvents: 'none', ...px(boxFrom) });
+      card.append(g); ghosts.push(g);
+      anims.push(g.animate([{ ...px(boxFrom), opacity: a }, { offset: .35, opacity: (a + b) / 2 }, { ...px(boxTo), opacity: b }], MOVE));
+    }
+    hide(carried, target);
+  }
+  // the server's name: its old look and its new, moved and grown (or shrunk) from the one place to the other
+  if (srvFrom && srvTo) {
+    const k = parseFloat(getComputedStyle(srvNow).fontSize) / parseFloat(getComputedStyle(srvWas).fontSize);
+    const dx = srvTo.left + srvTo.width / 2 - (srvFrom.left + srvFrom.width / 2), dy = srvTo.top + srvTo.height / 2 - (srvFrom.top + srvFrom.height / 2);
+    const fresh = textCopy(srvNow, srvTo);
+    card.append(srvGhost, fresh); ghosts.push(srvGhost, fresh);
+    anims.push(
+      srvGhost.animate([{ transform: 'none', opacity: 1 }, { offset: .45, opacity: 0 }, { transform: `translate(${dx}px, ${dy}px) scale(${k})`, opacity: 0 }], MOVE),
+      fresh.animate([{ transform: `translate(${-dx}px, ${-dy}px) scale(${1 / k})`, opacity: 0 }, { offset: .25, opacity: 0 }, { offset: .6, opacity: 1 }, { transform: 'none', opacity: 1 }], MOVE));
+    hide(srvWas, srvNow);
+  }
+  let ended;
+  const over = new Promise((r) => { ended = r; });
+  const done = () => {
+    if (swapping !== done) return;
+    swapping = null;
+    ended();
+    anims.forEach((a) => a.cancel());
+    ghosts.forEach((g) => g.remove());
+    hid.forEach((el) => { el.style.visibility = ''; });
+    stacks.forEach(({ el, fresh }) => el.replaceChildren(...fresh.childNodes));
+    card.style.overflow = card.style.position = '';
+    was.hidden = true; was.inert = false;
+    for (const k of ['position', 'left', 'top', 'width', 'pointerEvents']) was.style[k] = '';
+  };
+  swapping = done;
+  Promise.all(anims.map((a) => a.finished)).then(done, () => {});
+  return over;
 }
+// (a piece of text drawn over the box where it is, in its own look: to be moved)
+function textCopy(el, r) {
+  const cs = getComputedStyle(el);
+  const g = h('span', { 'aria-hidden': 'true' }, el.textContent);
+  Object.assign(g.style, { position: 'absolute', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: '0',
+    whiteSpace: 'pre', fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight, lineHeight: `${r.height}px`, letterSpacing: cs.letterSpacing,
+    color: cs.color, pointerEvents: 'none', transformOrigin: 'center' });
+  return g;
+}
+let pinned = false;
+function pin() {
+  if (pinned) return;
+  const wrap = $('.wrap'), brand = $('.brand'), top = brand.getBoundingClientRect().top;
+  wrap.style.justifyContent = 'flex-start';
+  wrap.style.paddingTop = `${brand.offsetTop - wrap.offsetTop}px`;
+  wrap.style.paddingTop = `${brand.offsetTop - wrap.offsetTop + top - brand.getBoundingClientRect().top}px`;
+  pinned = true;
+}
+addEventListener('resize', () => {
+  if (!pinned) return;
+  const wrap = $('.wrap');
+  wrap.style.justifyContent = wrap.style.paddingTop = '';
+  pinned = false;
+});
 
 // Out of every account here at once: the others first, then the one in use; then signing in again, back here after (to 2)
 $('#out-all').addEventListener('click', async () => {
@@ -101,3 +228,4 @@ $('#out-all').addEventListener('click', async () => {
 if (signed) await ask();
 else await choose();
 await reveal();
+shown = true;
