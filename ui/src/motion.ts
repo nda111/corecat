@@ -50,6 +50,8 @@ export const transitions = {
   base: { duration: 0.32, ease: easeOutSoft },
   /** panels: off gently, as they're wide, and what's beside them goes along */
   panel: { duration: 0.34, ease: [0.35, 0.1, 0.15, 1] },
+  /** a sidebar folding to its rail or opening (tabcat 1.x's: lib/fold.ts, components/rail.tsx), opening with a hint of give */
+  rail: { duration: 0.4, ease: [0.22, 1.04, 0.36, 1] },
   /** things changing places (pages, tabs) */
   move: { type: 'spring', stiffness: 520, damping: 42 },
 } satisfies Record<string, Transition>

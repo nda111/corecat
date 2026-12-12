@@ -165,8 +165,15 @@
 }
 
 /* A sidebar folded to its icons (components/rail.tsx): its words fade, its icons stay put */
-.corecat-rail [data-rail-label] { transition: opacity var(--motion-fast) ease-out; }
-.corecat-rail[data-rail] [data-rail-label] { opacity: 0; pointer-events: none; }
+/* A sidebar folding to its rail (components/rail.tsx, lib/fold.ts), as tabcat 1.x's: the width .4s, opening with a hint of give, shutting
+   without (a rail dipping below its width reads as a bounce); words fade out first (60ms) and are gone in the rail; opening, they fade in;
+   while it moves, text on one line (nothing rewraps at the widths between) */
+.corecat-rail { transition: width calc(var(--motion-base) * 1.25) var(--rail-ease, cubic-bezier(.22, 1, .36, 1)); }
+.corecat-rail[data-fold] { white-space: nowrap; }
+.corecat-rail[data-fold='fading'] [data-rail-label] { opacity: 0; transition: opacity .06s ease-out; }
+.corecat-rail[data-rail] [data-rail-label] { display: none; }
+.corecat-rail[data-fold='anim']:not([data-rail]) [data-rail-label] { animation: corecat-rail-in calc(var(--motion-base) * .94) ease-out both; }
+@keyframes corecat-rail-in { from { opacity: 0; } }
 
 /* Dragging (lib/drag.ts): the chip under the pointer (its count in the app's colour), the line where it'd go, what it'd go into lit;
    a copy flying to where it went; and a box drawn to pick (lib/marquee.ts) */
@@ -242,3 +249,33 @@
 .corecat-kept-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); overflow: hidden; }
 .corecat-kept-words { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; line-height: 1.4; }
 .corecat-kept-size { color: var(--muted-foreground); font-size: 12px; }
+
+/* Short messages (components/toaster.tsx), as tabcat 1.x's: each as wide as its words, centred, the newest at the bottom; it rises in
+   with a little spring, the others move up; timed out it drops a little as it fades, clicked it shrinks away. (#corecat-toasts: over
+   sonner's own rules, whichever comes later in the page) */
+#corecat-toasts [data-sonner-toast] {
+  left: 0; right: 0; margin-inline: auto; pointer-events: auto; /* (a dialog open too, which takes the pointer from all else) */
+  transition: transform .3s cubic-bezier(.34, 1.2, .64, 1), opacity .28s ease-out, height .3s, scale .12s ease, box-shadow .2s;
+}
+#corecat-toasts [data-sonner-toast][data-styled='true'] {
+  width: fit-content; max-width: 100%; padding: 8px 14px; gap: 12px; border-radius: 8px; font-size: 13px; line-height: 1.4;
+  box-shadow: 0 6px 24px rgb(0 0 0 / .16); cursor: pointer;
+}
+/* (past three, or going: not there for the pointer) */
+#corecat-toasts [data-sonner-toast]:is([data-visible='false'], [data-removed='true']) { pointer-events: none; }
+#corecat-toasts [data-sonner-toast][data-mounted='false'] { --y: translateY(10px); } /* (not smaller too: sonner measures it so) */
+/* (a phone: sonner's column is the window's width from its margin on, past the window's right edge) */
+@media (max-width: 600px) { #corecat-toasts [data-sonner-toaster] { width: auto; } }
+#corecat-toasts [data-sonner-toast]:active:not(:has(button:active)) { scale: .97; }
+#corecat-toasts [data-sonner-toast][data-removed='true'][data-swipe-out='false'] {
+  --y: translateY(calc(var(--lift) * var(--offset) + 8px)); opacity: 0; transition: transform .16s ease-in, opacity .16s ease-in;
+}
+#corecat-toasts [data-sonner-toast][data-removed='true'][data-clicked] {
+  --y: translateY(calc(var(--lift) * var(--offset))); scale: .9; transition: opacity .18s cubic-bezier(.4, 0, .6, 1), scale .18s cubic-bezier(.4, 0, .6, 1);
+}
+/* its button (Undo, say): words in the app's colour, not a filled button */
+#corecat-toasts [data-sonner-toast][data-styled='true'] [data-button] {
+  height: auto; margin-left: 0; padding: 0; border-radius: 4px; background: transparent; color: var(--primary); font-size: 13px; font-weight: 600;
+}
+#corecat-toasts [data-sonner-toast][data-styled='true'] [data-cancel] { color: var(--muted-foreground); }
+#corecat-toasts [data-sonner-toast][data-styled='true'] [data-button]:focus-visible { box-shadow: 0 0 0 2px var(--ring); }

@@ -8,9 +8,17 @@ import { fade } from '../motion'
 
 /** Something to know about one of them: a sign at its end, with more beside the menu while the pointer is on it, or once it's clicked */
 type Aside = { icon: ComponentType<{ className?: string }>; label: string; content: ReactNode }
-type Props<T extends string> = { label: string; value: T; /** `group`: a heading over it and those after it with the same (an optgroup) */ options: { value: T; label: string; aside?: Aside; group?: string }[]; onChange: (value: T) => void; side?: 'top' | 'bottom'; /** as wide as its longest, not as the button */ fit?: boolean; /** closed, focus goes back to the button (unless false: a button that takes no focus) */ returnFocus?: boolean; /** the button that opens it */ children: ReactNode }
+/**
+ * One of them. `group`: a heading over it and those after it with the same (an optgroup). `icon`: before its name, in a box of its own
+ * so the names line up (an emoji, a letter badge, an app's logo, a picture). `depth`: set in under what's before it, a step a level (a
+ * tree: folders). `hint`: told as the pointer rests on it (else its whole name, only while it's cut short)
+ */
+export type Choice<T extends string> = { value: T; label: string; aside?: Aside; group?: string; icon?: ReactNode; depth?: number; hint?: string }
+type Props<T extends string> = { label: string; value: T; options: Choice<T>[]; onChange: (value: T) => void; side?: 'top' | 'bottom'; /** as wide as its longest, not as the button */ fit?: boolean; /** closed, focus goes back to the button (unless false: a button that takes no focus) */ returnFocus?: boolean; /** the button that opens it */ children: ReactNode }
 
 const WIDTH = 320, GAP = 8
+/** A level of `depth` in (rem): about an icon's width */
+const STEP = 0.875
 /** One of several, in a menu a button opens */
 export function ChoiceMenu<T extends string>({ label, value, options, onChange, side = 'top', fit, returnFocus = true, children }: Props<T>) {
   const [told, setTold] = useState<{ aside: Aside; at: DOMRect; stays: boolean } | null>(null), list = useRef<HTMLDivElement>(null), gone = useRef(0)
@@ -32,18 +40,19 @@ export function ChoiceMenu<T extends string>({ label, value, options, onChange, 
           onPointerDownOutside={() => swallowNextClick()}
           onCloseAutoFocus={(e) => { if (!returnFocus) e.preventDefault() }}
           ref={list} side={side} align="start" sideOffset={6} collisionPadding={8} aria-label={label} onInteractOutside={(e) => { if ((e.detail.originalEvent.target as Element).closest('[data-told]')) e.preventDefault() }}
-          className={`bg-popover text-popover-foreground data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 z-50 ${fit ? 'w-max min-w-36' : 'min-w-[max(9rem,var(--radix-dropdown-menu-trigger-width))]'} origin-(--radix-dropdown-menu-content-transform-origin) max-h-[min(60vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto overscroll-contain rounded-md border p-1 shadow-md`}
+          className={`bg-popover text-popover-foreground data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 z-50 ${fit ? 'w-max min-w-36' : 'min-w-[max(9rem,var(--radix-dropdown-menu-trigger-width))]'} max-w-[min(26rem,calc(100vw-16px))] origin-(--radix-dropdown-menu-content-transform-origin) max-h-[min(60vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto overscroll-contain rounded-md border p-1 shadow-md`}
         >
           <DropdownMenu.RadioGroup value={value} onValueChange={(to) => onChange(to as T)}>
-            {options.map(({ value: each, label: name, aside, group }, i) => [
+            {options.map(({ value: each, label: name, aside, group, icon, depth, hint }, i) => [
               group && group !== options[i - 1]?.group
-                ? <DropdownMenu.Label key={`group:${group}`} className="text-muted-foreground px-2 pt-2 pb-1 text-xs font-medium first:pt-1">{group}</DropdownMenu.Label>
+                ? <DropdownMenu.Label key={`group:${i}:${group}`} data-tip-cut className="text-muted-foreground truncate px-2 pt-2 pb-1 text-xs font-medium first:pt-1">{group}</DropdownMenu.Label>
                 : null,
               <DropdownMenu.RadioItem
-                key={each} value={each}
+                key={each} value={each} title={hint} style={depth ? { paddingLeft: `calc(0.5rem + ${depth * STEP}rem)` } : undefined}
                 className="focus:bg-accent transition-[background-color,color,padding] duration-150 ease-out focus:duration-75 [&_svg]:transition-transform [&_svg]:duration-200 focus:[&_svg]:scale-110 data-[state=checked]:bg-selected data-[state=checked]:text-primary mb-0.5 flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 transition-colors duration-150 last:mb-0 text-sm outline-none select-none data-[state=checked]:font-medium"
               >
-                <span className="flex-1 pr-2">{name}</span>
+                {icon != null && <span aria-hidden className="grid size-4 shrink-0 place-items-center overflow-hidden text-[0.8125rem] leading-none [&_img]:size-full [&_img]:object-contain">{icon}</span>}
+                <span data-tip-cut={hint ? undefined : ''} className="min-w-0 flex-1 truncate pr-2">{name}</span>
                 <DropdownMenu.ItemIndicator><Check className="size-4" /></DropdownMenu.ItemIndicator>
                 {aside && (
                   <span

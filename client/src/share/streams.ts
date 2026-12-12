@@ -167,6 +167,22 @@ export function createShareStreams<D, C>(o: ShareStreamsOptions<D, C>) {
       k.pending.push(...changes.map((body) => ({ id: crypto.randomUUID(), body })))
       await keep.save(k)
     },
+    /**
+     * Share `id`'s data taken again from the server, whole, in place of what's here; the account's changes to it not sent yet put over it
+     * (as createSync's retake). Its engine not running yet (from onList, say): it starts from the server's data when it runs
+     */
+    async retake(id: string) {
+      const e = engines.get(id)
+      if (e) return e.retake()
+      const keep = o.keep(id)
+      const k = await keep.load().catch(() => undefined)
+      if (!k || (!k.account && !k.seq)) return // (nothing taken yet: it starts from the server's data anyway)
+      // (an account's changes not sent: kept for it, as at a sign-out; begin() puts them back over the server's data. Made before any
+      // account (seq 0, no account): they stay as they are)
+      const held = { ...k.held }
+      if (k.account && k.pending.length) held[k.account] = [...(held[k.account] ?? []), ...k.pending]
+      await keep.save({ account: '', seq: 0, copied: 0, pending: k.account ? [] : k.pending, ...(Object.keys(held).length && { held }) })
+    },
     /** A share made here (or left, or deleted here): the list asked again at once */
     changed: () => soon(0),
     /** What the account may do in each share, as last known */

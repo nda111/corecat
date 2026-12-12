@@ -22,6 +22,9 @@ const SAME_SITE_WAIT = 150
 
 type NavigateEvent = Event & { hashChange: boolean; downloadRequest: string | null; destination: { url: string; sameDocument: boolean } }
 type Navigation = EventTarget & { transition: unknown }
+type ViewTransitionLike = { ready: Promise<void>; finished: Promise<void>; updateCallbackDone?: Promise<void> }
+/** The browser's fade called off later than this after the page came: the content's been seen, not faded in after */
+const LATE = 200
 
 function follow() {
   const root = document.documentElement
@@ -49,7 +52,24 @@ function follow() {
   // ---------- coming ----------
   const pageCircle = () => document.querySelector<HTMLElement>('.corecat-loading:not(.corecat-loading-later):not(.corecat-loading-cover):not(.corecat-loading-leaving)')
   const fadeIn = (el: Element) => { if (!stillNow() && root.dataset.arrived !== 'faded') el.animate([{ opacity: 0 }, { opacity: 1 }], IN) }
-  addEventListener('pagereveal', (e) => { if ((e as Event & { viewTransition?: unknown }).viewTransition) root.dataset.arrived = 'faded' })
+  let revealed = 0
+  let wholeAtOnce = false // (drawn whole at once, its first drawing still to come: see below)
+  addEventListener('pagereveal', (e) => {
+    revealed = performance.now()
+    const vt = (e as Event & { viewTransition?: ViewTransitionLike }).viewTransition
+    if (!vt) return
+    root.dataset.arrived = 'faded'
+    // (the browser's fade called off (the page hidden as it came, or in a state it can't fade from): its promises turned down, which
+    // isn't an error of the page's; the content fades in here instead, if that's known at once, before it's been seen for long)
+    const skip = () => {}
+    vt.finished.catch(skip)
+    vt.updateCallbackDone?.catch(skip)
+    vt.ready.catch(() => {
+      if (performance.now() - revealed > LATE) return
+      delete root.dataset.arrived
+      if (wholeAtOnce && !pageCircle()) fadeIn(document.body)
+    })
+  })
 
   const first = pageCircle()
   if (first) {
@@ -62,7 +82,7 @@ function follow() {
       if (where?.isConnected) fadeIn(where)
     })
     watch.observe(document.body, { childList: true, subtree: true })
-  } else if (!performance.getEntriesByName('first-contentful-paint').length) {
+  } else if ((wholeAtOnce = !performance.getEntriesByName('first-contentful-paint').length)) {
     // (drawn whole at once, and not drawn yet: all of it, as it's first drawn)
     addEventListener('pagereveal', () => { if (!pageCircle()) fadeIn(document.body) }, { once: true })
   }

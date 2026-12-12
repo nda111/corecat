@@ -86,11 +86,18 @@ export function Tooltips() {
       el.removeAttribute('title')
       timer = window.setTimeout(() => show(el), performance.now() - goneAt < 400 ? 0 : DELAY)
     }
-    document.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch' && !e.buttons) { pointer = [e.clientX, e.clientY]; point(e.target) } }, on)
+    // (no button down: not pressing, whatever was heard: a menu opened by a press may take its pointerup from the page)
+    document.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch' && !e.buttons) { pressing = false; pointer = [e.clientX, e.clientY]; point(e.target) } }, on)
     document.addEventListener('pointermove', (e) => { pointer = [e.clientX, e.clientY] }, on)
     document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) hide() }, on)
-    document.addEventListener('focusin', (e) => { if (!fingers && (e.target as Element).matches(':focus-visible:not(input)')) point(e.target) }, on)
-    for (const type of ['focusout', 'pointerdown', 'keydown', 'wheel', 'dragenter']) document.addEventListener(type, hide, { ...on, capture: true })
+    // (focus coming to what holds the thing the pointer's on (a menu's item, taking it as the pointer goes over): that one stays told of)
+    document.addEventListener('focusin', (e) => { if (!fingers && (e.target as Element).matches(':focus-visible:not(input)') && !(over && (e.target as Node).contains(over))) point(e.target) }, on)
+    for (const type of ['pointerdown', 'keydown', 'wheel', 'dragenter']) document.addEventListener(type, hide, { ...on, capture: true })
+    // (focus leaving what's told of; not focus moving elsewhere under the pointer: a menu's items take it as the pointer goes over them)
+    document.addEventListener('focusout', (e) => {
+      const to = (e as FocusEvent).relatedTarget
+      if (over && e.target instanceof Node && e.target.contains(over) && !(to instanceof Node && to.contains(over))) hide()
+    }, { ...on, capture: true })
     document.addEventListener('pointerdown', (e) => { pressing = true; fingers = e.pointerType === 'touch' }, { ...on, capture: true })
     document.addEventListener('keydown', () => { fingers = false }, { ...on, capture: true })
     for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { pressing = false }, { ...on, capture: true })

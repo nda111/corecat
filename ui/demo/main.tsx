@@ -3,7 +3,9 @@
 import './demo.css'
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Bold, Italic, Underline } from 'lucide-react'
+import { Bold, Italic, Underline, Folder, Inbox, Star, Settings, PanelLeft, Plus } from 'lucide-react'
+import { Rail, useRail } from '../src/components/rail'
+import { TreePicker, type TreeItem } from '../src/components/tree-picker'
 import { toast } from 'sonner'
 import { Avatar, PALETTE } from '../src/components/avatar'
 import { Button } from '../src/components/button'
@@ -105,6 +107,46 @@ function Column({ id, board, setBoard, gone }: { id: string; board: Board; setBo
     </ul>
   )
 }
+/** Rail's demo: a heading and counts only open; rows square in the rail, a + at the list's end there */
+function RailBody({ onFold }: { onFold: () => void }) {
+  const { shut } = useRail()
+  const rows = [{ name: 'Inbox', icon: Inbox, n: 12 }, { name: 'Reading list for the long weekend', icon: Star, n: 3 }, { name: 'Projects', icon: Folder, n: 40 }]
+  return (
+    <div className={shut ? 'flex h-full flex-col items-center gap-1 py-2' : 'flex h-full flex-col gap-1 p-2'} id="rail-body">
+      <button data-rail-glide id="rail-toggle" title={shut ? 'Open' : 'Fold'} data-tip-at="side" onClick={onFold} className="hover:bg-accent grid size-9 shrink-0 place-items-center rounded-md"><PanelLeft className="size-4" /></button>
+      {!shut && <h4 className="text-muted-foreground px-2 pt-1 text-xs font-semibold">Workspaces</h4>}
+      {rows.map((r) => (
+        <button key={r.name} data-rail-glide title={shut ? r.name : undefined} data-tip-at="side" className={shut ? 'hover:bg-accent grid size-9 shrink-0 place-items-center rounded-md' : 'hover:bg-accent flex h-9 items-center gap-2 rounded-md px-2 text-left text-sm'}>
+          <r.icon className="size-4 shrink-0" />
+          <span data-rail-label className="min-w-0 flex-1 truncate">{r.name}</span>
+          <span data-rail-label className="text-muted-foreground text-xs">{r.n}</span>
+        </button>
+      ))}
+      {shut && <button data-rail-glide title="New" data-tip-at="side" className="hover:bg-accent grid size-9 shrink-0 place-items-center rounded-md"><Plus className="size-4" /></button>}
+      <button data-rail-glide className={shut ? 'hover:bg-accent mt-auto grid size-9 place-items-center rounded-md' : 'hover:bg-accent mt-auto flex h-9 items-center gap-2 rounded-md px-2 text-sm'} title={shut ? 'Settings' : undefined} data-tip-at="side"><Settings className="size-4 shrink-0" /><span data-rail-label>Settings</span></button>
+    </div>
+  )
+}
+function RailDemo() {
+  const [open, setOpen] = useState(true)
+  return <div className="border-border flex h-64 w-[420px] overflow-hidden rounded-lg border"><Rail open={open} width={240} label="Workspaces" className="border-border border-r" ><RailBody onFold={() => setOpen((o) => !o)} /></Rail><div className="text-muted-foreground flex-1 p-3 text-sm">The page beside it.</div></div>
+}
+
+/** TreePicker's demo: two workspaces' groups and folders, one name too long, a folder deep in */
+const PLACES: TreeItem[] = [
+  { value: 'g1', label: 'Reading', icon: '📚', heading: 'Work › Research' },
+  { value: 'f1', label: 'Papers', icon: <Folder className="size-4 text-muted-foreground" />, heading: 'Work › Research', trail: ['Reading'], small: true },
+  { value: 'f2', label: 'Surveys', icon: <Folder className="size-4 text-muted-foreground" />, heading: 'Work › Research', trail: ['Reading', 'Papers'], small: true },
+  { value: 'f3', label: 'Deep', icon: <Folder className="size-4 text-muted-foreground" />, heading: 'Work › Research', trail: ['Reading', 'Papers', 'Surveys', 'Older', 'Oldest'], small: true },
+  { value: 'g2', label: 'Tools', icon: <span className="bg-selected text-primary grid size-[18px] place-items-center rounded-[5px] text-[11px] font-semibold">T</span>, heading: 'Work › Research' },
+  { value: 'g3', label: 'A group with a name much too long to be shown whole in the button or the list', icon: '🗂️', heading: 'Work › Admin' },
+  ...Array.from({ length: 14 }, (_, i) => ({ value: `h${i}`, label: `Recipes ${i + 1}`, icon: '🍲', heading: 'Home › Kitchen' })),
+]
+function TreeDemo() {
+  const [to, setTo] = useState<string | null>(null)
+  return <div className="w-80" id="tree-demo"><TreePicker label="Save to" items={PLACES} value={to} onChange={setTo} text={{ search: 'Search groups and folders', empty: 'Nothing found', none: 'Inbox (a new group)', noneHint: 'A new group in the first workspace', noneIcon: '📥' }} /></div>
+}
+
 function BoardDemo() {
   const [board, setBoard] = useState<Board>({
     cols: { c1: ['Card A', 'Card B'], c2: ['Card C'] },
@@ -202,6 +244,7 @@ function Demo() {
   const [n, setN] = useState(12)
   const [zoom, setZoom] = useState(100)
   const [sort, setSort] = useState<'name' | 'date'>('date')
+  const [into, setInto] = useState('inbox')
   const [drawer, setDrawer] = useState(false)
   const [first, setFirst] = useState(false)
   return (
@@ -245,7 +288,20 @@ function Demo() {
           <label className="flex items-center gap-2 text-sm"><Checkbox defaultChecked /> Remember me</label>
           <Radio name="r" defaultChecked>First</Radio><Radio name="r">Second</Radio>
         </Row>
-        <Row label="Select"><Select label="Size" value={size} onChange={setSize} options={[{ value: 's', label: 'Small' }, { value: 'm', label: 'Medium' }, { value: 'l', label: 'Large' }]} /></Row>
+        <Row label="TreePicker"><TreeDemo /></Row>
+        <Row label="Rail"><span id="rail-demo"><RailDemo /></span></Row>
+        <Row label="Select">
+          <Select label="Size" value={size} onChange={setSize} options={[{ value: 's', label: 'Small' }, { value: 'm', label: 'Medium' }, { value: 'l', label: 'Large' }]} />
+          {/* (a tree: headings, symbols, set in, long names cut, the same heading twice) */}
+          <span id="select-tree"><Select label="Save to" value={into} onChange={setInto} className="max-w-56" options={[
+            { value: 'inbox', label: 'Inbox', icon: '📥', group: 'Work' },
+            { value: 'papers', label: 'Papers to read before the deadline of the conference next spring, and the ones after', icon: <span className="bg-primary text-primary-foreground grid size-4 place-items-center rounded-full text-[10px] font-semibold">P</span>, group: 'Work' },
+            { value: 'drafts', label: 'Drafts', icon: '📝', depth: 1, group: 'Work' },
+            { value: 'old', label: 'Old drafts', icon: '🗂', depth: 2, group: 'Work', hint: 'Drafts from before 2025' },
+            { value: 'home', label: 'Home', icon: '🏠', group: 'A workspace with a name much too long to be shown whole in a menu like this one' },
+            { value: 'later', label: 'Later', group: 'Work' },
+          ]} /></span>
+        </Row>
         <Row label="ChoiceMenu">
           <ChoiceMenu label="Sort" value={sort} side="bottom" onChange={setSort} options={[{ value: 'name', label: 'By name' }, { value: 'date', label: 'By date' }]}>
             <Button variant="outline">Sort: {sort}</Button>
@@ -269,6 +325,8 @@ function Demo() {
             </DialogContent>
           </Dialog>
           <Button variant="outline" onClick={() => toast('Saved.')}>Show a toast</Button>
+          <Button variant="outline" id="toast-undo" onClick={() => toast('Closed 3 tabs.', { action: { label: 'Undo', onClick: () => toast('Opened them again.') } })}>With Undo</Button>
+          <Button variant="outline" id="toast-long" onClick={() => toast('“A rather long document name that does not fit anywhere at all.pdf” was moved to another folder.')}>Long</Button>
         </Row>
       </section>
       <Toaster />

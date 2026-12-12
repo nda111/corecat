@@ -1,9 +1,11 @@
 // createSync alone, against a server made up here (no browser): what tabcat 2.0 asked of it (19_sharing.md) — a change before start
 // kept over what was kept, read-only (no whole copy), changes turned down (403), taken again, the account told once (me), a browser's
-// own data meeting an account's (onFirst), begun again after failing, a share's engine pulling for its own share only.
+// own data meeting an account's (onFirst), begun again after failing, a share's engine pulling for its own share only. Also a share's data taken whole (fill), and taken again (createShareStreams retake).
 // Run: node client/test/sync.test.ts
 import { hub } from '../src/app.ts'
 import { createSync } from '../src/sync.ts'
+import { shares } from '../src/share/split.ts'
+import { createShareStreams } from '../src/share/streams.ts'
 
 // (Node has no window: what the engine asks of one, at run time)
 const g = globalThis as unknown as Record<string, unknown>
@@ -192,6 +194,56 @@ function app(start: string[] = [], kept?: object) {
   check(srv.ops.filter((x) => x.body.add === 'unsent').length === 1 && !st3.held?.['1'] && st3.account === '1', `account 1 back: its kept change sent once, no longer kept (${JSON.stringify(st3.held)})`)
   check(a.words.includes('a') && a.words.includes('unsent'), `and its data here again, with that change (${a.words})`)
   sync.stop()
+}
+
+// 13–14. a share's data taken whole (split.ts fill): in its own place, never another share's with the same root id
+{
+  type R = { id: string; share?: string; ph?: boolean; open?: boolean }
+  type Doc = { roots: R[] }
+  const s = shares<Doc, R>({
+    roots: (d) => d.roots, setRoots: (d, r) => { d.roots = r }, id: (r) => r.id, share: (r) => r.share, isPlaceholder: (r) => !!r.ph,
+    stub: (r) => ({ id: r.id, share: r.share }), placeholder: (st) => ({ ...st, ph: true }), own: ({ share: _s, ph: _p, ...r }) => r,
+    mark: (r, share) => ({ ...r, share }), partOf: (r) => ({ roots: [r] }), rootOf: (d) => d.roots[0] ?? null, carry: (was, next) => ({ ...next, open: was.open }),
+  })
+  const d: Doc = { roots: [{ id: 'w', share: 'A', open: true }, { id: 'mine' }] }
+  s.fill(d, 'B', 'w', { roots: [{ id: 'w' }] })
+  check(d.roots.length === 2 && d.roots[0]!.share === 'A', `another share's root with the same id: not taken, not put in twice (${JSON.stringify(d.roots)})`)
+  s.fill(d, 'C', 'mine', { roots: [{ id: 'mine' }] })
+  check(d.roots.length === 2 && d.roots[1]!.share === 'C', `the account's own root with that id (its mark not here yet): taken in its place, not twice (${JSON.stringify(d.roots)})`)
+  s.fill(d, 'A', 'w', { roots: [{ id: 'w' }] })
+  check(d.roots.length === 2 && d.roots[0]!.share === 'A' && d.roots[0]!.open === true, `its own place: taken there, what's carried kept (${JSON.stringify(d.roots)})`)
+  s.fill(d, 'D', 'new', { roots: [{ id: 'new' }] })
+  check(d.roots.length === 3 && d.roots[2]!.share === 'D', `nowhere here: last (${JSON.stringify(d.roots)})`)
+}
+
+// 15–16. one share's data taken again (createShareStreams retake): running, from the server, its unsent change over it; not running,
+// its keep made to start from the server, that change kept for the account
+{
+  const srv = server({ snapshot: { words: ['s'] }, ops: [{ add: 'o1' }] })
+  const words: string[] = []
+  let store: Record<string, unknown> | undefined
+  const api = async (m: string, p: string, b?: unknown) => (p === '/api/toy/sync/shares' ? { status: 200, body: { shares: [{ id: 's1', root: 'w', role: 'editor' }] } } : srv.api(m, p, b))
+  const streams = createShareStreams<D, C>({
+    app: 'toy', api, every: 600_000,
+    local: () => ({ copy: () => ({ words: [...words] }), replace: (c) => { words.splice(0, words.length, ...(c?.words ?? [])) }, apply: (cs) => { for (const c of cs) if (!words.includes(c.add)) words.push(c.add) }, empty: () => !words.length }),
+    keep: () => ({ load: async () => store as never, save: async (k) => { store = JSON.parse(JSON.stringify(k)) }, drop: async () => { store = undefined } }),
+    list: { load: async () => undefined, save: async () => {} },
+  })
+  await streams.start()
+  await until(() => streams.status('s1') === 'synced')
+  words.splice(0); words.push('lost')
+  await streams.retake('s1')
+  check(words.join() === 's,o1', `running: the server's data taken again in place of what's here (${words})`)
+  streams.stop()
+  store = { account: '1', seq: 1, copied: 0, pending: [{ id: 'u1', body: { add: 'unsent' } }] }
+  await streams.retake('s1')
+  const k = store as { account: string; seq: number; pending: unknown[]; held?: Record<string, unknown[]> }
+  check(k.account === '' && k.seq === 0 && !k.pending.length && k.held?.['1']?.length === 1, `not running: starts from the server, the unsent change kept for the account (${JSON.stringify(k)})`)
+  words.splice(0)
+  await streams.start()
+  await until(() => words.includes('unsent'))
+  check(words.join() === 's,o1,unsent', `started again: the server's data, that change over it (${words})`)
+  streams.stop()
 }
 
 console.log(failed.length ? `${failed.length} failed` : 'all passed')

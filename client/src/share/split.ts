@@ -84,12 +84,17 @@ export function shares<D, R>(s: Shape<D, R>) {
     s.setRoots(d, list)
     return true
   }
-  /** Share `id`'s data taken whole (root id `rootId`), in place of what's shown of it (or its placeholder); not there: last */
+  /**
+   * Share `id`'s data taken whole (root id `rootId`), in place of what's shown of it (or its placeholder), or of the account's own root
+   * with that id (shared from another browser, its mark not here yet); not there: last. Never in place of another share's root with that
+   * id: then not put in at all (the app may say so)
+   */
   function fill(d: D, id: string, rootId: string, data: D) {
     const root = s.rootOf(data)
     if (!root) return
     const list = [...s.roots(d)]
-    const i = list.findIndex((r) => s.share(r) === id || (s.id(r) === rootId && s.share(r)))
+    const i = list.findIndex((r) => s.share(r) === id || (s.id(r) === rootId && !s.share(r)))
+    if (i < 0 && list.some((r) => s.id(r) === rootId)) return
     const was = i >= 0 ? list[i]! : null
     let next = s.mark(root, id)
     if (was && !s.isPlaceholder(was) && s.carry) next = s.carry(was, next)
