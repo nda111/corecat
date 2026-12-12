@@ -3,6 +3,7 @@
 //   /connect:   const url = await startConnect(address, back); location.href = url
 //   /connected: const { back } = await finishConnect(location.search); location.replace(back)
 //   /account:   await disconnect()
+// (An app's page asks the hub's iframe the same, for its own account menu: hub.disconnect(), hub.switchAccount() in ../app.)
 import { connection, keep, keepPending, pending, type Connection } from './store'
 import { serverFetch } from './server'
 
@@ -52,7 +53,11 @@ export async function finishConnect(search: string): Promise<{ back: string; con
   const got = await r.json().catch(() => ({})) as { token?: string; user?: { id: number; username: string; name?: string }; server?: { apps?: Record<string, string[]> }; detail?: string }
   if (!r.ok || !got.token) throw new ConnectError('server', got.detail || `the server said ${r.status}`)
   const c: Connection = { server: p.server, token: got.token, user: got.user ? { id: got.user.id, username: got.user.username, name: got.user.name ?? '' } : null, apps: got.server?.apps ?? {} }
+  const before = connection()
   keep(c)
+  // (connected again, another account say: the token before ended on its server, not left behind)
+  if (before && before.token !== c.token)
+    await serverFetch(`${before.server}/api/core/token`, { method: 'DELETE', headers: { Authorization: `Bearer ${before.token}` } }).catch(() => {})
   return { back: p.back, connection: c }
 }
 

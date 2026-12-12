@@ -22,10 +22,10 @@ export type SyncStatus = 'off' | 'synced' | 'sending' | 'offline'
 export type Local<D, C> = {
   /** a whole copy of it, as it is now */
   copy(): D
-  /** in its place: the server's copy (null: none yet: empty) */
-  replace(copy: D | null): void
+  /** in its place: the server's copy (null: none yet: empty). (May take a while: the engine waits for it before the next.) */
+  replace(copy: D | null): void | Promise<void>
   /** changes, in this order (from the server: others' first, then what's here and not sent yet, over them) */
-  apply(changes: C[]): void
+  apply(changes: C[]): void | Promise<void>
   /** nothing here yet (a browser that has never been used) */
   empty(): boolean
 }
@@ -47,6 +47,17 @@ export type SyncOptions<D, C> = {
   api?: (method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<{ status: number; body: unknown }>
   /** how often to look anyway, besides being told (ms) */
   every?: number
+  /** may only read it (a viewer of a shared workspace): no whole copy sent; asked as it's needed */
+  readOnly?: boolean | (() => boolean)
+  /** who the account is (several engines of one page asking it once: the account's and each share's); default: GET /api/core/me */
+  me?: () => Promise<{ id: number; space?: string }>
+  /** changes the server turned down (403: no longer allowed, a viewer now): dropped, and the server's data taken again after.
+   *  Told here first (to say so). */
+  onRefused?: (changes: C[], status: number) => void
+  /** a browser that had data of its own before it was ever connected, meeting an account that has data already: what was here
+   *  (`mine`), before the account's takes its place. What it gives back is applied over the account's, as changes made here (the
+   *  browser's data brought in as a workspace of its own, say); or it keeps `mine` aside for the person to choose later. */
+  onFirst?: (mine: D) => C[] | void | Promise<C[] | void>
 }
 
 type Served<C> = { seq: number; id: string; body: C }
@@ -64,13 +75,20 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
   const device = o.device ?? deviceId()
   const call = o.api ?? ((m, p, b, h) => hub.api(m, p, b, h))
   let kept: Kept<C> = { account: '', seq: 0, copied: 0, pending: [] }
+  // (what's kept, read at once: a change made before start goes over it, not in place of it)
+  const loaded = o.keep.load().then((k) => { if (k) kept = { ...k, pending: [...k.pending, ...kept.pending] } }, () => {})
+  let applying: Promise<void> = Promise.resolve() // (the app's replace and apply, one after another)
+  const run = (f: () => void | Promise<void>) => (applying = applying.then(f).catch(console.error))
+  const readOnly = () => (typeof o.readOnly === 'function' ? o.readOnly() : !!o.readOnly)
+  let retry = 0, tries = 0
+  const streamShare = o.stream?.startsWith('sync/shares/') ? o.stream.slice('sync/shares/'.length) : null
   let status: SyncStatus = 'off'
   let running = false, timer = 0, ticker = 0, pushing = false, pulling: Promise<void> | null = null
   let who = 0 // (the account it's syncing: another, as the hub switches, and it starts over)
   const listeners = new Set<(s: SyncStatus) => void>()
   const offs: (() => void)[] = []
   const set = (s: SyncStatus) => { if (s !== status) { status = s; listeners.forEach((f) => f(s)) } }
-  const save = () => o.keep.save(kept).catch(console.error)
+  const save = () => loaded.then(() => o.keep.save(kept)).catch(console.error)
 
   async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
     const r = await call(method, base + path, body, kept.account ? { 'X-Corecat-Account': kept.account } : undefined)
@@ -81,7 +99,7 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
 
   /** A whole copy and the changes after it, in place of what's here (with what's not sent yet over it) */
   function take(there: State<D, C>) {
-    o.local.replace(there.snapshot?.body ?? null)
+    run(() => o.local.replace(there.snapshot?.body ?? null))
     kept.seq = kept.copied = there.snapshot?.seq ?? 0
     settle(there.ops, true)
   }
@@ -91,7 +109,8 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
     if (!ops.length && !always) return
     const mine = new Set(kept.pending.map((p) => p.id))
     const theirs = ops.filter((p) => !mine.has(p.id))
-    o.local.apply([...theirs.map((p) => p.body), ...kept.pending.map((p) => p.body)])
+    const changes = [...theirs.map((p) => p.body), ...kept.pending.map((p) => p.body)]
+    run(() => o.local.apply(changes))
     if (ops.length) kept.seq = Math.max(kept.seq, ops.at(-1)!.seq)
     void save()
   }
@@ -130,6 +149,15 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
       void save()
       await pull()
     } catch (e) {
+      if (e instanceof SyncError && e.status === 403 && running) {
+        // (turned down: not allowed any more. Those changes go, and the server's data is taken again, over what they did here)
+        const going = kept.pending.slice(0, 500)
+        kept.pending = kept.pending.slice(going.length)
+        o.onRefused?.(going.map((p) => p.body), 403)
+        pushing = false
+        await retake().catch(() => {})
+        return
+      }
       if (!(e instanceof SyncError) || e.status !== 409) console.warn(e)
       if (running) { set('offline'); later(15_000) }
     } finally {
@@ -140,40 +168,68 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
 
   /** A whole copy, once enough has changed since the last (and nothing of this browser's is waiting) */
   async function copyNow() {
-    if (kept.pending.length || kept.seq - kept.copied < COPY_EVERY) return
-    await api('PUT', '/snapshot', { seq: kept.seq, body: o.local.copy() })
+    if (readOnly() || kept.pending.length || kept.seq - kept.copied < COPY_EVERY) return
+    await applying // (all that came applied first: a copy of it as it is)
+    try {
+      await api('PUT', '/snapshot', { seq: kept.seq, body: o.local.copy() })
+    } catch (e) {
+      if (e instanceof SyncError && e.status === 403) return // (may only read: none sent, and that's no trouble)
+      throw e
+    }
     kept.copied = kept.seq
     void save()
   }
 
   /** Whose data this is, and if it's not what's kept here, the server's in its place (or, new to the server, this browser's to it) */
   async function begin() {
-    const me = (await call('GET', '/api/core/me')).body as { id: number; space?: string }
+    const me = o.me ? await o.me() : (await call('GET', '/api/core/me')).body as { id: number; space?: string }
     who = me.id
     const account = String(me.space ?? me.id)
-    kept = (await o.keep.load().catch(() => undefined)) ?? kept
+    await loaded
     if (kept.account === account) return
     const fresh = !kept.account // (made here before this browser was ever connected)
+    const before = fresh ? kept.pending : [] // (changes made here before: kept on, over whatever the account has)
     kept = { account, seq: 0, copied: 0, pending: [] }
     const there = await api<State<D, C>>('GET', '/state')
-    if (!there.snapshot && !there.ops.length && fresh && !o.local.empty()) {
+    const theirs = !!there.snapshot || there.ops.length > 0
+    const mine = fresh && !o.local.empty()
+    if (!theirs && mine) {
       try { await api('PUT', '/snapshot', { seq: 0, first: true, body: o.local.copy() }) }
       catch (e) { if (e instanceof SyncError && e.status === 409) take(await api<State<D, C>>('GET', '/state')); else throw e } // (another browser started it first)
-    } else take(there)
+    } else {
+      const held = mine && o.onFirst ? o.local.copy() : null
+      take(there)
+      if (held !== null) {
+        await applying
+        const more = await o.onFirst!(held)
+        if (more?.length) { kept.pending.push(...more.map((body) => ({ id: crypto.randomUUID(), body }))); run(() => o.local.apply(more)) }
+      }
+    }
+    if (!mine) kept.pending.push(...before)
     void save()
   }
 
   async function start() {
     if (running) return
+    clearTimeout(retry)
     if (!hub.state.server && !o.api) return set('off')
     running = true
     set('sending')
-    try { await begin() } catch (e) { console.warn(e); set('offline'); later(15_000); return }
+    try { await begin(); tries = 0 } catch (e) {
+      // (not begun: tried again, a while on (longer each time), from the start)
+      console.warn(e)
+      running = false
+      set('offline')
+      retry = window.setTimeout(() => void start(), Math.min(60_000, 5000 * 2 ** tries++))
+      return
+    }
     // (told the moment the data moves on: the server, through the hub; and after a drop that couldn't be made up)
     offs.push(hub.on('server', (kind, data) => {
       const d = data as { app?: string; head?: number } | null
       if (kind === 'head' && !o.stream && d?.app === o.app && (d.head ?? 0) > kept.seq) void pull().catch(() => {})
-      if (kind === 'shares' && o.stream) void pull().catch(() => {})
+      // (a share's: this one's, if the server says which; any, if it doesn't)
+      const share = (data as { share?: string } | null)?.share
+      if (kind === 'shares' && streamShare && (!share || share === streamShare) && (!(d?.head) || d.head > kept.seq)) void pull().catch(() => {})
     }))
     offs.push(hub.on('reset', () => void pull().catch(() => {})))
     offs.push(hub.on('change', (s) => {
@@ -191,12 +247,20 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
 
   function stop() {
     running = false
-    clearTimeout(timer); clearInterval(ticker)
+    clearTimeout(timer); clearInterval(ticker); clearTimeout(retry)
     offs.splice(0).forEach((f) => f())
     set('off')
   }
 
   async function restart() { stop(); await start() }
+
+  /** The server's data taken again, in place of what's here (what's not sent yet over it) */
+  async function retake() {
+    take(await api<State<D, C>>('GET', '/state'))
+    await applying
+    if (running) set(kept.pending.length ? 'sending' : 'synced')
+    if (kept.pending.length) later()
+  }
 
   return {
     start, stop,
@@ -206,7 +270,9 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
       void save()
       if (running) later()
     },
-    pull, push,
+    pull, push, retake,
+    /** The app's replace and apply done (all the server's changes so far are in its data) */
+    settled: () => applying,
     get status() { return status },
     get kept(): Readonly<Kept<C>> { return kept },
     on(fn: (s: SyncStatus) => void) { listeners.add(fn); return () => void listeners.delete(fn) },

@@ -4,6 +4,7 @@ import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { Button } from "./button"
+import { stillNow } from '../motion'
 
 function Dialog({
   ...props
@@ -57,7 +58,7 @@ function useGlidingSize() {
       last = now
       if (element.querySelector('[data-growing]')) return // (something in it is on its way already, and it with that)
       if (Math.abs(now.width - from.width) < 2 && Math.abs(now.height - from.height) < 2) return
-      if (!from.height || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      if (!from.height || stillNow()) return
       const px = (s: typeof now) => ({ width: `${s.width}px`, height: `${s.height}px`, maxWidth: 'none', minWidth: '0', overflow: 'clip' })
       going = element.animate([px(from), px(now)], { duration: 240, easing: 'cubic-bezier(.22, 1, .36, 1)' })
       const end = () => {

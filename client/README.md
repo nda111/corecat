@@ -11,6 +11,8 @@ const state = await hub.ready()        // the hub's iframe put in (hidden); not 
 hub.on('change', (s) => ...)           // connected, disconnected, another account, the bus, a problem (s.problem)
 hub.on('reset', () => ...)             // what was missed while away can't be made up: look at the data afresh
 hub.connect()                          // to the hub's /connect, back here once connected
+hub.switchAccount()                    // another account of that server (its page asks which), back here; the token before ends
+await hub.disconnect()                 // let go of the server, for every app at once (the token ended there)
 
 const r = await hub.api('GET', '/api/bibcat/files')   // { status, body }: this app's own /api/<app>/... only (and GET /api/core/me)
 await hub.upload(`/api/bibcat/files/${sha256}`, pdfBlob, { type: 'application/pdf', onProgress: (loaded, total) => ... })   // a file, as it is

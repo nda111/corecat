@@ -22,7 +22,7 @@ export function ChangingWord({ text, className }: { text: string; className?: st
   )
 }
 
-type Props<T extends string> = { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void; className?: string }
+type Props<T extends string> = { label: string; value: T; options: { value: T; label: string; group?: string }[]; onChange: (value: T) => void; className?: string }
 /** One of several, in a field: it shows which, and opens to the others */
 export function Select<T extends string>({ label, value, options, onChange, className }: Props<T>) {
   return (

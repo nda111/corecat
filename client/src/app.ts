@@ -8,6 +8,8 @@
 //   hub.on('reset', () => ...)              what was missed while the bus was away can't be made up: look at the data afresh
 //   hub.on('server', (kind, data) => ...)   the server tells: 'head' ({ app, head }: this app's data moved on), 'shares', 'mail', the app's own
 //   hub.connect()                           to the hub's /connect, and back here after
+//   hub.switchAccount()                     to the server's page asking which account (signed in there, or another), and back here
+//   await hub.disconnect()                  let go of the server, for every app at once
 //   await hub.api('GET', '/api/bibcat/files')  { status, body }; HubError (its reason) if it can't be asked
 //   await hub.upload('/api/bibcat/files/<sha256>', blob, { type: 'application/pdf', onProgress: (loaded, total) => ... })   a file, as it is
 //   (await hub.download('/api/bibcat/files/<sha256>')).body   a Blob
@@ -57,7 +59,7 @@ class Hub {
         if (e.origin !== this.origin || e.source !== this.frame?.contentWindow || e.data?.corecat !== 'hub') return
         const d = e.data
         if ('event' in d) {
-          if (d.event === 'ready') this.there = true, void this.call({ op: 'state' }).then((s) => { clearTimeout(timer); this.set(s as HubState); done(this.state) })
+          if (d.event === 'ready') this.there = true, void this.call({ op: 'state' }).then((s) => { clearTimeout(timer); this.set(s as HubState); done(this.state) }, () => { clearTimeout(timer); done(this.state) }) // (the hub won't answer this page: as if it weren't there)
           else if (d.event === 'change') this.set(d.state)
           else if (d.event === 'reset') this.listeners.reset.forEach((f) => f())
           else if (d.event === 'ask') this.listeners.ask.forEach((f) => f(d.ask))
@@ -85,6 +87,26 @@ class Hub {
   /** To the hub's /connect (the user gives the server's address there), and back to this page once connected */
   connect(back = location.href) {
     location.href = `${this.origin}/connect/?${new URLSearchParams({ back })}`
+  }
+
+  /** This browser, as the app's sync names it (its device id): what's asked of that device on the bus (`device`, from another of
+   *  the account's browsers) comes to this page too. Said once it's known; again if it changes. */
+  async setDevice(device: string) {
+    await this.call({ op: 'device', device })
+  }
+
+  /** Another account of the same server (its page asks which: one signed in there, another, or a new one), and back here after.
+   *  The connection before ends once the new one's made. Not connected: as connect(). */
+  async switchAccount(back = location.href) {
+    if (!this.state.server) return this.connect(back)
+    location.href = await this.call({ op: 'reconnect', back }) as string
+  }
+
+  /** Let go of the server: for every app at once (one connection for them all), the token ended there */
+  async disconnect(): Promise<HubState> {
+    const s = await this.call({ op: 'disconnect' }) as HubState
+    this.set(s)
+    return this.state
   }
 
   /** The server's API for this app (its /api/<app>/...), through the hub */

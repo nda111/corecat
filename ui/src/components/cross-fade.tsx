@@ -1,4 +1,5 @@
 import { Component, createRef, type ReactNode } from 'react'
+import { stillNow } from '../motion'
 
 type Props = {
   /** what's in it is about this: once that's another, what was there fades away over what is there now */
@@ -43,7 +44,7 @@ function copyOf(box: HTMLElement, without?: string) {
 export class CrossFade extends Component<Props> {
   box = createRef<HTMLDivElement>()
   override getSnapshotBeforeUpdate(before: Props) {
-    return before.of === this.props.of || matchMedia('(prefers-reduced-motion: reduce)').matches ? null : copyOf(this.box.current!, this.props.without)
+    return before.of === this.props.of || stillNow() ? null : copyOf(this.box.current!, this.props.without)
   }
   override componentDidUpdate(_: Props, __: unknown, was: ReturnType<typeof copyOf> | null) {
     if (!was) return

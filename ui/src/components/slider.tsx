@@ -2,10 +2,12 @@ import { cn } from 'cn'
 
 const THUMB = 12
 
-type Props = { value: number; min: number; max: number; step?: number; label: string; disabled?: boolean; className?: string; onChange: (value: number) => void }
+type Props = { value: number; min: number; max: number; step?: number; label: string; disabled?: boolean; className?: string; onChange: (value: number) => void
+  /** let go of (the pointer up, a key up): the value it was left at, for what's costly to do at every step (saving, say) */
+  onCommit?: (value: number) => void }
 
 /** A number chosen along a line. (The browser's own range, unseen, takes the pointer and the keys; what's seen lies under it.) */
-export function Slider({ value, min, max, step = 1, label, disabled, className, onChange }: Props) {
+export function Slider({ value, min, max, step = 1, label, disabled, className, onChange, onCommit }: Props) {
   const at = (Math.max(min, Math.min(max, value)) - min) / (max - min)
   const middle = `calc(${THUMB / 2}px + ${at} * (100% - ${THUMB}px))`
   // (dragged, it's where the pointer is; changed from elsewhere, it glides there)
@@ -16,6 +18,7 @@ export function Slider({ value, min, max, step = 1, label, disabled, className, 
       <span aria-hidden className={cn(line, 'bg-primary/45 group-hover/slider:bg-primary/75 left-0')} style={{ width: middle }} />
       <input
         type="range" min={min} max={max} step={step} value={value} disabled={disabled} aria-label={label} onChange={(e) => onChange(e.target.valueAsNumber)}
+        onPointerUp={(e) => onCommit?.(e.currentTarget.valueAsNumber)} onKeyUp={(e) => onCommit?.(e.currentTarget.valueAsNumber)}
         className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0"
       />
       <span aria-hidden className={cn('pointer-events-none absolute top-1/2 size-0 transition-[left]', glides)} style={{ left: middle }}>

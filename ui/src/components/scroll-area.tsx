@@ -2,7 +2,7 @@ import { cn } from 'cn'
 import { animate, motion } from 'motion/react'
 import { createContext, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref, type RefObject } from 'react'
 import { scrollFeel, type ScrollFeel } from '../lib/scroll-feel'
-import { transitions } from '../motion'
+import { stillNow, transitions } from '../motion'
 
 const Scroller = createContext<RefObject<HTMLElement | null>>({ current: null })
 /** The element that scrolls, for what's in a ScrollArea */
@@ -65,7 +65,7 @@ export function ScrollArea({ ref, className, label, sideways, settle, bar = true
     content.style.minHeight = `${from + el.clientHeight}px`
     el.scrollTop = from
     const slide = animate(from, end, {
-      ...transitions.base, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : transitions.base.duration,
+      ...transitions.base, duration: stillNow() ? 0 : transitions.base.duration,
       onUpdate: (y) => { el.scrollTop = y }, onComplete: () => settling.current?.(),
     })
     settling.current = () => {

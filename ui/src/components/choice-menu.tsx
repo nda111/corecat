@@ -8,7 +8,7 @@ import { fade } from '../motion'
 
 /** Something to know about one of them: a sign at its end, with more beside the menu while the pointer is on it, or once it's clicked */
 type Aside = { icon: ComponentType<{ className?: string }>; label: string; content: ReactNode }
-type Props<T extends string> = { label: string; value: T; options: { value: T; label: string; aside?: Aside }[]; onChange: (value: T) => void; side?: 'top' | 'bottom'; /** as wide as its longest, not as the button */ fit?: boolean; /** closed, focus goes back to the button (unless false: a button that takes no focus) */ returnFocus?: boolean; /** the button that opens it */ children: ReactNode }
+type Props<T extends string> = { label: string; value: T; /** `group`: a heading over it and those after it with the same (an optgroup) */ options: { value: T; label: string; aside?: Aside; group?: string }[]; onChange: (value: T) => void; side?: 'top' | 'bottom'; /** as wide as its longest, not as the button */ fit?: boolean; /** closed, focus goes back to the button (unless false: a button that takes no focus) */ returnFocus?: boolean; /** the button that opens it */ children: ReactNode }
 
 const WIDTH = 320, GAP = 8
 /** One of several, in a menu a button opens */
@@ -32,10 +32,13 @@ export function ChoiceMenu<T extends string>({ label, value, options, onChange, 
           onPointerDownOutside={() => swallowNextClick()}
           onCloseAutoFocus={(e) => { if (!returnFocus) e.preventDefault() }}
           ref={list} side={side} align="start" sideOffset={6} collisionPadding={8} aria-label={label} onInteractOutside={(e) => { if ((e.detail.originalEvent.target as Element).closest('[data-told]')) e.preventDefault() }}
-          className={`bg-popover text-popover-foreground data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 z-50 ${fit ? 'w-max min-w-36' : 'min-w-[max(9rem,var(--radix-dropdown-menu-trigger-width))]'} origin-(--radix-dropdown-menu-content-transform-origin) rounded-md border p-1 shadow-md`}
+          className={`bg-popover text-popover-foreground data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 z-50 ${fit ? 'w-max min-w-36' : 'min-w-[max(9rem,var(--radix-dropdown-menu-trigger-width))]'} origin-(--radix-dropdown-menu-content-transform-origin) max-h-[min(60vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto overscroll-contain rounded-md border p-1 shadow-md`}
         >
           <DropdownMenu.RadioGroup value={value} onValueChange={(to) => onChange(to as T)}>
-            {options.map(({ value: each, label: name, aside }) => (
+            {options.map(({ value: each, label: name, aside, group }, i) => [
+              group && group !== options[i - 1]?.group
+                ? <DropdownMenu.Label key={`group:${group}`} className="text-muted-foreground px-2 pt-2 pb-1 text-xs font-medium first:pt-1">{group}</DropdownMenu.Label>
+                : null,
               <DropdownMenu.RadioItem
                 key={each} value={each}
                 className="focus:bg-accent transition-[background-color,color,padding] duration-150 ease-out focus:duration-75 [&_svg]:transition-transform [&_svg]:duration-200 focus:[&_svg]:scale-110 data-[state=checked]:bg-selected data-[state=checked]:text-primary mb-0.5 flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 transition-colors duration-150 last:mb-0 text-sm outline-none select-none data-[state=checked]:font-medium"
@@ -56,8 +59,8 @@ export function ChoiceMenu<T extends string>({ label, value, options, onChange, 
                     <aside.icon className="size-4" />
                   </span>
                 )}
-              </DropdownMenu.RadioItem>
-            ))}
+              </DropdownMenu.RadioItem>,
+            ])}
           </DropdownMenu.RadioGroup>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

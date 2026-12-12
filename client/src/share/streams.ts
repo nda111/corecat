@@ -1,0 +1,152 @@
+// Each shared root the account is in, kept the same in every member's browser: one @corecat/client sync engine (createSync) per share, at
+// its own path (/api/<app>/sync/shares/<id>), beside the engine for the account's own data. Which shares: asked of the server as it starts
+// and whenever it says the shares changed ('shares', on the bus); one newly in gets an engine (its data taken: `local(ref).replace`), one
+// let go loses it (`onList` tells the app, to take its root away).
+//
+// The app gives, per share, its data as the engine needs it (`local`: copy, replace, apply, empty, as for the account's) and where its
+// engine keeps what's not sent yet (`keep`). Its changes go through `change(id, ...)`, as the account's go through the account engine.
+//
+// A viewer's changes are refused by the server (403); they shouldn't be made (the app's to stop), but one made just as the account became
+// a viewer is dropped by its engine and the share's data taken again from the server in its place (`onRefused` tells the app).
+import { hub } from '../app'
+import { createSync, type Keep, type Kept, type Local, type SyncStatus } from '../sync'
+import type { Call, ShareRef } from './api'
+
+export type ShareKeep<C> = Keep<C> & { drop(): Promise<void> }
+export type ShareStreamsOptions<D, C> = {
+  app: string
+  /** the share's data here, for its engine */
+  local(ref: ShareRef): Local<D, C>
+  /** where its engine keeps what's not sent yet, and how far it has come (the app's IndexedDB, say) */
+  keep(id: string): ShareKeep<C>
+  /** where the list of shares is kept between visits (what was known, to tell what's new and what's gone) */
+  list: { load(): Promise<{ account: string; refs: ShareRef[] } | undefined>; save(v: { account: string; refs: ShareRef[] }): Promise<void> }
+  /**
+   * The list as the server has it now (each time it's asked), and what changed since it was last looked at: `joined` (the app puts a place
+   * for each in its data before its engine starts), `gone` (taken away), `changed` (what the account may do). Awaited before the engines start
+   */
+  onList?(refs: ShareRef[], change: { joined: ShareRef[]; gone: ShareRef[]; changed: ShareRef[] }): void | Promise<void>
+  /** a change to share `id` was refused (the account may only view it now): its data is taken again from the server */
+  onRefused?(id: string): void
+  /** how the server is asked (default: through the hub) */
+  api?: Call
+  every?: number
+}
+
+type Engine = ReturnType<typeof createSync<unknown, unknown>>
+
+export function createShareStreams<D, C>(o: ShareStreamsOptions<D, C>) {
+  const call: Call = o.api ?? ((m, p, b, h) => hub.api(m, p, b, h))
+  const base = `/api/${o.app}/sync/shares`
+  const engines = new Map<string, Engine>()
+  let refs = new Map<string, ShareRef>()
+  let account = ''
+  let running = false
+  let offs: (() => void)[] = []
+  let timer = 0
+  let looking: Promise<void> | null = null, again = false
+  const statuses = new Map<string, SyncStatus>()
+  const listeners = new Set<() => void>()
+  const told = () => listeners.forEach((f) => f())
+
+  /** The engine's way to the server: a share gone meanwhile (404) has the list asked again */
+  const apiFor = (): Call => async (method, path, body, headers) => {
+    const r = await call(method, path, body, headers)
+    if (r.status === 404) soon()
+    return r
+  }
+  let me: { id: number; space?: string } | null = null // (the account: asked once for every share's engine)
+
+  function startEngine(ref: ShareRef) {
+    if (engines.has(ref.id) || !running) return
+    const keep = o.keep(ref.id)
+    const e = createSync<D, C>({
+      app: o.app, stream: `sync/shares/${ref.id}`, local: o.local(ref), keep, api: apiFor(), every: o.every ?? 60_000,
+      // (a viewer sends no whole copy; a change made just as the account became one is turned down: dropped, the data taken again)
+      readOnly: () => refs.get(ref.id)?.role === 'viewer',
+      onRefused: () => o.onRefused?.(ref.id),
+      me: async () => me ?? (me = (await call('GET', '/api/core/me')).body as { id: number; space?: string }),
+    })
+    engines.set(ref.id, e as unknown as Engine)
+    e.on((s) => { statuses.set(ref.id, s); told() })
+    void e.start()
+  }
+  function stopEngine(id: string) {
+    engines.get(id)?.stop()
+    engines.delete(id)
+    statuses.delete(id)
+  }
+
+  async function look() {
+    const list = (await call('GET', base)) as { status: number; body: { shares?: ShareRef[] } }
+    if (list.status >= 400 || !Array.isArray(list.body?.shares)) throw new Error(`GET ${base}: ${list.status}`)
+    const now = new Map(list.body.shares.map((r) => [r.id, { id: r.id, root: r.root, role: r.role }]))
+    const joined = [...now.values()].filter((r) => !refs.has(r.id))
+    const gone = [...refs.values()].filter((r) => !now.has(r.id))
+    const changed = [...now.values()].filter((r) => refs.has(r.id) && refs.get(r.id)!.role !== r.role)
+    for (const r of gone) { stopEngine(r.id); await o.keep(r.id).drop().catch(() => {}) }
+    refs = now
+    await o.list.save({ account, refs: [...now.values()] })
+    // (each time: the app may hold roots of shares no longer anyone's, let go while it wasn't looking)
+    await o.onList?.([...now.values()], { joined, gone, changed })
+    told()
+    for (const r of now.values()) startEngine(r)
+  }
+  /** The list asked again (one at a time; asked meanwhile: once more after) */
+  function refresh(): Promise<void> {
+    if (looking) { again = true; return looking }
+    looking = (async () => {
+      try { do { again = false; await look() } while (again && running) } finally { looking = null }
+    })()
+    return looking
+  }
+  const soon = (ms = 200) => { clearTimeout(timer); timer = window.setTimeout(() => { if (running) void refresh().catch(console.warn) }, ms) }
+
+  return {
+    /** Once the account's own data is in step (its engine started): the shares followed from then on */
+    async start() {
+      if (running) return
+      me = (await call('GET', '/api/core/me')).body as { id: number; space?: string }
+      account = String(me.space ?? me.id)
+      const had = await o.list.load().catch(() => undefined)
+      refs = new Map(had?.account === account ? had.refs.map((r) => [r.id, r]) : [])
+      running = true
+      offs.push(hub.on('server', (kind) => { if (kind === 'shares') soon() }))
+      offs.push(hub.on('reset', () => soon()))
+      await refresh().catch((e) => { console.warn('shares:', e); soon(15_000) })
+      // (the list as it was, if it couldn't be asked: those known go on)
+      for (const r of refs.values()) startEngine(r)
+    },
+    stop() {
+      running = false
+      clearTimeout(timer)
+      offs.splice(0).forEach((f) => f())
+      for (const id of [...engines.keys()]) stopEngine(id)
+      told()
+    },
+    refresh,
+    /**
+     * Changes made here to share `id`'s data. Its engine not running (not started yet, or the server not reached): kept for it, sent once
+     * it runs (a share made here, from this browser's data: kept as from its start, seq 0)
+     */
+    async change(id: string, ...changes: C[]) {
+      const e = engines.get(id)
+      if (e) return e.change(...changes)
+      const keep = o.keep(id)
+      const k: Kept<C> = (await keep.load().catch(() => undefined)) ?? { account, seq: 0, copied: 0, pending: [] }
+      if (!k.account && !account) return // (never connected: nothing to send it to)
+      if (!k.account) k.account = account
+      k.pending.push(...changes.map((body) => ({ id: crypto.randomUUID(), body })))
+      await keep.save(k)
+    },
+    /** A share made here (or left, or deleted here): the list asked again at once */
+    changed: () => soon(0),
+    /** What the account may do in each share, as last known */
+    get refs(): ReadonlyMap<string, ShareRef> { return refs },
+    get running() { return running },
+    /** How each share's sync is going */
+    status: (id: string): SyncStatus => statuses.get(id) ?? 'off',
+    on(fn: () => void) { listeners.add(fn); return () => void listeners.delete(fn) },
+  }
+}
+export type ShareStreams<D, C> = ReturnType<typeof createShareStreams<D, C>>

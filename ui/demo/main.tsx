@@ -5,7 +5,9 @@ import { StrictMode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Bold, Italic, Underline } from 'lucide-react'
 import { toast } from 'sonner'
+import { Avatar, PALETTE } from '../src/components/avatar'
 import { Button } from '../src/components/button'
+import { Drawer } from '../src/components/drawer'
 import { Checkbox } from '../src/components/checkbox'
 import { ChoiceMenu } from '../src/components/choice-menu'
 import { CopyBox } from '../src/components/copy-box'
@@ -47,6 +49,7 @@ function Demo() {
   const [n, setN] = useState(12)
   const [zoom, setZoom] = useState(100)
   const [sort, setSort] = useState<'name' | 'date'>('date')
+  const [drawer, setDrawer] = useState(false)
   return (
     <main className="bg-background text-foreground mx-auto min-h-screen max-w-3xl p-8 font-sans">
       <h1 className="mb-1 flex items-center gap-2 text-xl font-semibold">
@@ -58,6 +61,21 @@ function Demo() {
         <Row label="Button">
           <Button>Default</Button><Button variant="outline">Outline</Button><Button variant="secondary">Secondary</Button>
           <Button variant="ghost">Ghost</Button><Button variant="destructive">Delete</Button><Button variant="link">Link</Button><Button disabled>Disabled</Button>
+        </Row>
+        <Row label="Avatar">
+          {PALETTE.map((c, i) => <Avatar key={c} name={['Mia', 'Leo', '김', 'Otto', 'yuna', 'Q', 'jo', 'Bee', 'Hana', 'zed'][i]} color={c} size={i === 0 ? 44 : 32} />)}
+          <Avatar name="none" size={32} /><Avatar name="g" color="teal" size={18} />
+        </Row>
+        <Row label="Drawer">
+          <Button variant="outline" id="drawer-open" onClick={() => setDrawer(true)}>Open the drawer</Button>
+          <Drawer open={drawer} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)} label="Menu">
+            {() => <div className="p-4 text-sm" id="drawer-body">A side panel. Pull it with a finger; Back closes it.</div>}
+          </Drawer>
+        </Row>
+        <Row label="Tooltips">
+          <Button variant="outline" id="tip-plain" title={'Open all\nOpens every link of this group in a tab group'}>Plain</Button>
+          <Button variant="outline" id="tip-icon" title={'Mia Kim\tmia\nShared with you'} data-tip-icon="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%238b5cf6'/%3E%3C/svg%3E">Icon</Button>
+          <span id="tip-cut" data-tip-cut className="inline-block w-28 truncate text-sm">A name far too long to be shown whole here</span>
         </Row>
         <Row label="Input"><Input placeholder="Name" className="w-48" /><PasswordInput placeholder="Password" className="w-48" text={{ show: 'Show', hide: 'Hide' }} /></Row>
         <Row label="NumberInput"><NumberInput label="Pages" value={n} min={1} max={99} onChange={setN} className="w-28" /></Row>

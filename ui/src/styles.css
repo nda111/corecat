@@ -30,6 +30,9 @@
   --popover: var(--card);
   --popover-foreground: var(--foreground);
   --primary: light-dark(#000000, #ffffff);
+  /* motion.ts's times, for CSS transitions (0 where things are still: see setMotion) */
+  --motion-fast: .16s;
+  --motion-base: .32s;
   --primary-foreground: light-dark(#ffffff, #18171a);
   /* (buttons that are filled: quieter than the colour itself, which is for what's small) */
   --action: light-dark(#1c1b1a, #ebe8e4);
@@ -88,7 +91,12 @@
 ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 200ms; animation-timing-function: var(--ease-out-soft); }
 ::view-transition-image-pair(.words) { overflow: clip; }
 ::view-transition-old(.words), ::view-transition-new(.words) { width: auto; height: 100%; object-fit: none; object-position: left center; }
-@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
+/* (still only where the app follows the system and it asks for less motion: see setMotion in motion.ts; on by default) */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-motion="system"]::view-transition-group(*), :root[data-motion="system"]::view-transition-old(*), :root[data-motion="system"]::view-transition-new(*) { animation: none !important; }
+  :root[data-motion="system"] .still-able { transition: none !important; animation: none !important; }
+  :root[data-motion="system"] { --motion-fast: 0s; --motion-base: 0s; }
+}
 
 @layer base {
   * { @apply border-border outline-ring/50; }
@@ -107,3 +115,48 @@
 .corecat-thumb[data-shown] { opacity: 1; pointer-events: auto; transition-duration: .15s; }
 .corecat-thumb > div { width: 4px; height: 100%; border-radius: 99px; background: color-mix(in srgb, var(--muted-foreground) 40%, transparent); transition: width .2s ease-out, background-color .2s ease-out; }
 .corecat-thumb:hover > div, .corecat-thumb[data-held] > div { width: 6px; background: color-mix(in srgb, var(--primary) 60%, transparent); }
+
+/* Someone's picture (components/avatar.tsx): a pale ground in their colour, the letter in it darker (lighter in the dark), in the
+   middle by its capital height. Without a colour of theirs, the app's. */
+.corecat-avatar {
+  --avatar-ground: color-mix(in oklab, var(--primary) 16%, var(--card)); --avatar-ink: var(--primary);
+  flex: none; display: inline-grid; place-items: center; border-radius: 50%; overflow: hidden; user-select: none;
+  background: var(--avatar-ground); color: var(--avatar-ink); font-weight: 600; line-height: 1;
+}
+.corecat-avatar[data-color] { --avatar-ground: light-dark(oklch(.93 .045 var(--hue)), oklch(.36 .06 var(--hue))); --avatar-ink: light-dark(oklch(.48 .13 var(--hue)), oklch(.88 .08 var(--hue))); }
+.corecat-avatar[data-color="red"] { --hue: 25; } .corecat-avatar[data-color="orange"] { --hue: 55; } .corecat-avatar[data-color="yellow"] { --hue: 90; }
+.corecat-avatar[data-color="lime"] { --hue: 125; } .corecat-avatar[data-color="green"] { --hue: 150; } .corecat-avatar[data-color="teal"] { --hue: 185; }
+.corecat-avatar[data-color="sky"] { --hue: 225; } .corecat-avatar[data-color="blue"] { --hue: 262; } .corecat-avatar[data-color="purple"] { --hue: 300; }
+.corecat-avatar[data-color="pink"] { --hue: 350; }
+.corecat-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.corecat-avatar-letter { display: block; text-box: trim-both cap alphabetic; }
+
+/* The tooltip (components/tooltips.tsx), as tabcat 1.x drew it: the panel's colours (light or dark with the theme), a thin border,
+   a soft shadow; the label bold, details muted below, at most three lines each */
+.corecat-tip {
+  position: fixed; inset: auto; margin: 0; overflow: visible; z-index: 60; pointer-events: none; max-width: 300px; padding: 6px 9px;
+  border-radius: 7px; border: 1px solid var(--border); background: var(--popover); color: var(--popover-foreground);
+  font-size: calc(12px * var(--fs, 1)); line-height: 1.35; box-shadow: 0 4px 14px rgb(0 0 0 / .14);
+}
+.corecat-tip-head { display: flex; align-items: flex-start; gap: 6px; font-weight: 600; overflow-wrap: anywhere; }
+.corecat-tip-icon { display: grid; place-items: center; flex: none; height: 1.35em; }
+.corecat-tip-icon img { width: 16px; height: 16px; display: block; border-radius: 3px; background: light-dark(transparent, #e9e6e2); padding: 1px; box-sizing: content-box; }
+.corecat-tip-small { margin-left: 5px; font-size: .88em; font-weight: 400; opacity: .7; }
+.corecat-tip-sub { color: var(--muted-foreground); margin-top: 2px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* A count on something (components/badge.tsx): a pill in the app's colour */
+.corecat-badge { display: inline-grid; place-items: center; min-width: 14px; height: 14px; padding: 0 4px; border-radius: 999px; overflow: hidden;
+  background: var(--primary); color: var(--primary-foreground); font-size: calc(9px * var(--fs, 1)); font-weight: 600; line-height: 14px;
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Something shown to the eye (a card or row found, moved, or come from elsewhere): a ring in the app's colour that fades. Add the
+   class (again: take it off first) to flash it. */
+.corecat-flash { animation: corecat-flash calc(var(--motion-base) * 4 + .01s) ease-out; }
+@keyframes corecat-flash {
+  0%, 40% { box-shadow: 0 0 0 3px var(--primary); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}
+
+/* A sidebar folded to its icons (components/rail.tsx): its words fade, its icons stay put */
+.corecat-rail [data-rail-label] { transition: opacity var(--motion-fast) ease-out; }
+.corecat-rail[data-rail] [data-rail-label] { opacity: 0; pointer-events: none; }

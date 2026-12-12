@@ -1,5 +1,6 @@
 import { cn } from 'cn'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { stillNow } from '../motion'
 
 type Props = {
   value: string
@@ -28,7 +29,7 @@ export function EditableText({ value, label, tip, suffix, numeric, className, au
   const frame = useRef<HTMLSpanElement>(null)
   // (put in place of plain text, it looks like that at first, and its frame fades in)
   useLayoutEffect(() => {
-    if (!autoFocus || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (!autoFocus || stillNow()) return
     frame.current!.animate([{ borderColor: 'transparent', backgroundColor: 'transparent', boxShadow: '0 0 0 3px transparent' }, {}], { duration: 220, easing: 'ease-out' })
   }, [])
   return (

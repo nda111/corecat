@@ -5,6 +5,7 @@ import { appAt, HUB, type AppName, type ExtraApps } from '../apps'
 import { site } from '../site'
 import type { ApiResult, Asked, Event, HubState, Message, Reason, Reply, Request } from '../wire'
 import { connection, keep, onChanged } from './store'
+import { disconnect, startConnect } from './connect'
 import { serverFetch, whyFailed } from './server'
 
 export { disconnect, finishConnect, look, serverOrigin, startConnect, ConnectError } from './connect'
@@ -34,6 +35,7 @@ class Refused extends Error { constructor(public reason: Reason, message: string
 export function runHub(options: HubOptions = {}) {
   const WAIT = options.wait ?? 10_000
   let app: AppName | null = null, parentOrigin = ''
+  let device = '' // (this page's browser, as its app names it: see op 'device')
   let problem: Reason | null = null
 
   const emit = (e: Told) => { if (parentOrigin) parent.postMessage({ corecat: 'hub', ...e }, parentOrigin) }
@@ -61,7 +63,7 @@ export function runHub(options: HubOptions = {}) {
       this.set('connecting')
       const ws = new WebSocket(`${c.server.replace(/^http/, 'ws')}/api/core/bus`)
       this.ws = ws
-      ws.onopen = () => ws.send(JSON.stringify({ op: 'auth', token: c.token, ...(this.boot && { boot: this.boot, after: this.seq }) }))
+      ws.onopen = () => ws.send(JSON.stringify({ op: 'auth', token: c.token, ...(device && { device }), ...(this.boot && { boot: this.boot, after: this.seq }) }))
       ws.onmessage = (e) => this.heard(JSON.parse(String(e.data)))
       ws.onclose = async (e) => {
         if (this.ws !== ws) return
@@ -194,6 +196,30 @@ export function runHub(options: HubOptions = {}) {
       const got = hear(`here:${who}`, wait ?? 300)
       channel.postMessage({ kind: 'look', app: who, from: me })
       return !!(await got)
+    },
+
+    async device({ device: d }) {
+      if (typeof d !== 'string' || d.length > 64) throw new Refused('refused', "a browser's id: up to 64 characters")
+      if (d === device) return true
+      device = d
+      if (bus.state !== 'none') bus.open() // (on the bus again, as that browser)
+      return true
+    },
+
+    async disconnect() {
+      await disconnect()
+      bus.close(); problem = null; changed()
+      return state()
+    },
+
+    async reconnect({ back }) {
+      const c = connection()
+      if (!c) throw new Refused('not-connected', 'not connected')
+      // (back to the app that asked only: a page of its own origin)
+      let to: URL
+      try { to = new URL(back) } catch { throw new Refused('refused', 'not an address') }
+      if (to.origin !== parentOrigin) throw new Refused('refused', 'back to the app that asked only')
+      return startConnect(c.server, `${location.origin}/connected/`, to.href)
     },
 
     async reply({ ask, body, error }) {

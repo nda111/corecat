@@ -200,7 +200,8 @@ got2 = next_core(w2, 'head')
 check(got2 and got2['msg']['body']['app'] == 'bibcat', "the bibcat-only hub: bibcat's, not tabcat's before it")
 ws_ = dan_b.post('/api/bibcat/sync/shares', json={'root': 'w9', 'body': {'workspaces': [{'id': 'w9'}]}})
 got3 = next_core(w2, 'shares')
-check(ws_.status_code == 200 and got3 and got3['msg']['to'] == '*', f"shares changed: told to every app's hub ({got3 and got3['msg']})")
+check(ws_.status_code == 200 and got3 and got3['msg']['to'] == 'bibcat' and got3['msg']['body'] == {'app': 'bibcat', 'share': ws_.json()['id'], 'head': 0},
+      f"shares changed: told to that app's hub, which share and how far ({got3 and got3['msg']})")
 dan_b.put('/api/core/me/name', json={'name': 'Dan'})
 check(next_core(w1, 'me', 1.5) is None, "what's only for the server's pages (me, admin): not on the bus")
 

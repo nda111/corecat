@@ -1,4 +1,5 @@
 import { still as dragsThere } from './press'
+import { stillNow } from '../motion'
 // Scrolling with some give, from tabcat (web/js/scroll-feel.js; here up and down only): past an end, the wheel or a
 // finger pulls the list a little further (less the further it goes) and it springs back when let go; a fling, a turn
 // of the wheel or a key that runs into an end bounces off it. Used through components/scroll-area.tsx, which draws
@@ -22,7 +23,7 @@ export type ScrollFeel = {
 export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, under = 0 } = {}): ScrollFeel {
   const gone = new AbortController()
   const { signal } = gone
-  const still = matchMedia('(prefers-reduced-motion: reduce)')
+  const still = { get matches() { return stillNow() } }
   let pull = 0, vel = 0, raf = 0, releaseTimer = 0, touching = false, held = false
   const room = () => el.scrollHeight - el.clientHeight
   const atTop = () => el.scrollTop <= 0

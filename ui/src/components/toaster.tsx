@@ -10,6 +10,7 @@ export function Toaster() {
       style={{
         '--normal-bg': 'var(--popover)', '--normal-text': 'var(--popover-foreground)',
         '--normal-border': 'var(--border)', '--border-radius': 'var(--radius)',
+        fontFamily: 'inherit', // (sonner names the system's fonts: the app's own, Archivo and Pretendard, instead)
         pointerEvents: 'auto', // (with a dialog open too, which takes the pointer from all else)
       } as React.CSSProperties}
     />

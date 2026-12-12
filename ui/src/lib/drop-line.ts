@@ -1,3 +1,4 @@
+import { stillNow } from '../motion'
 // The line that shows where what's dragged would go. It doesn't jump from place to place: it fades out at the one and in
 // at the next. (Moved directly, not rendered: it's placed at every frame of a drag.)
 type Place = { left: number; top: number; width?: number; height?: number }
@@ -5,7 +6,7 @@ type Place = { left: number; top: number; width?: number; height?: number }
 /** `look`: the line's classes. `show` it at a place (`key` tells one from another) in `parent`; `hide` it when done. */
 export function dropLine(look: string) {
   let line: HTMLElement | null = null, at: string | null = null
-  const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+  const still = () => stillNow()
   function hide() {
     const old = line
     line = at = null

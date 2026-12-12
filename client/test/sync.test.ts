@@ -1,0 +1,133 @@
+// createSync alone, against a server made up here (no browser): what tabcat 2.0 asked of it (19_sharing.md) — a change before start
+// kept over what was kept, read-only (no whole copy), changes turned down (403), taken again, the account told once (me), a browser's
+// own data meeting an account's (onFirst), begun again after failing, a share's engine pulling for its own share only.
+// Run: node client/test/sync.test.ts
+import { hub } from '../src/app.ts'
+import { createSync } from '../src/sync.ts'
+
+// (Node has no window: what the engine asks of one, at run time)
+const g = globalThis as unknown as Record<string, unknown>
+g.window ??= globalThis
+g.addEventListener ??= () => {}
+g.removeEventListener ??= () => {}
+
+const failed: string[] = []
+const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) failed.push(what) }
+const until = async (f: () => boolean, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return true; await new Promise((r) => setTimeout(r, 20)) } return f() }
+
+type C = { add: string }
+type D = { words: string[] }
+
+/** A server's sync path, in memory: what it was asked, and what it'd answer */
+function server(o: { refuse?: boolean; failFirst?: number; snapshot?: D | null; ops?: C[] } = {}) {
+  const ops = (o.ops ?? []).map((body, i) => ({ seq: i + 1, id: `s${i}`, body }))
+  let snap = o.snapshot ? { seq: 0, body: o.snapshot } : null, fails = o.failFirst ?? 0
+  const asked: string[] = []
+  const api = async (method: string, path: string, body?: unknown) => {
+    asked.push(`${method} ${path.replace(/^\/api\/[^/]+\//, '')}`)
+    if (fails > 0) { fails--; throw new Error('unreachable') }
+    if (path === '/api/core/me') return { status: 200, body: { id: 1 } }
+    const p = path.replace(/^\/api\/toy\/(sync\/shares\/\w+|sync)/, '')
+    if (method === 'GET' && p === '/state') return { status: 200, body: { snapshot: snap, ops, head: ops.length } }
+    if (method === 'GET' && p.startsWith('/ops')) { const after = Number(new URL(`x:${p}`).searchParams.get('after')); return { status: 200, body: { ops: ops.filter((x) => x.seq > after) } } }
+    if (method === 'POST' && p === '/ops') {
+      if (o.refuse) return { status: 403, body: { detail: 'viewers may not change it' } }
+      const got = (body as { ops: { id: string; body: C }[] }).ops
+      for (const x of got) ops.push({ seq: ops.length + 1, id: x.id, body: x.body })
+      return { status: 200, body: { acked: got.map((x) => ({ id: x.id })) } }
+    }
+    if (method === 'PUT' && p === '/snapshot') { if (o.refuse) return { status: 403, body: {} }; snap = { seq: (body as { seq: number }).seq, body: (body as { body: D }).body }; return { status: 200, body: {} } }
+    return { status: 404, body: {} }
+  }
+  return { api, asked, ops, get snap() { return snap } }
+}
+
+/** An app's data: words; and where the engine's Kept is kept */
+function app(start: string[] = [], kept?: object) {
+  let words = [...start]
+  let store = kept
+  return {
+    local: { copy: () => ({ words: [...words] }), replace: (c: D | null) => { words = c ? [...c.words] : [] }, apply: (cs: C[]) => { for (const c of cs) if (!words.includes(c.add)) words.push(c.add) }, empty: () => !words.length },
+    keep: { load: async () => store as never, save: async (k: object) => { store = JSON.parse(JSON.stringify(k)) } },
+    get words() { return words }, get store() { return store as { account: string; pending: { body: C }[] } | undefined },
+  }
+}
+
+// 1. a change made before start: over what was kept, not in its place
+{
+  const srv = server(), a = app(['x'], { account: '1', seq: 0, copied: 0, pending: [{ id: 'p1', body: { add: 'kept-before' } }] })
+  const sync = createSync<D, C>({ app: 'toy', local: a.local, keep: a.keep, api: srv.api, device: 'd1', every: 600_000 })
+  sync.change({ add: 'made-now' })
+  await sync.start()
+  await until(() => srv.ops.length === 2)
+  check(srv.ops.map((x) => x.body.add).join() === 'kept-before,made-now', `a change made before start: sent after what was kept, nothing lost (${srv.ops.map((x) => x.body.add)})`)
+  sync.stop()
+}
+
+// 2. the account told once (me), and read-only: no whole copy sent
+{
+  const srv = server({ ops: [{ add: 'a' }, { add: 'b' }, { add: 'c' }] }), a = app([], { account: '1', seq: 0, copied: 0, pending: [] })
+  let asked = 0
+  const sync = createSync<D, C>({ app: 'toy', local: a.local, keep: a.keep, api: srv.api, device: 'd1', every: 600_000, copyEvery: 2, readOnly: true, me: async () => { asked++; return { id: 1 } } })
+  await sync.start()
+  await until(() => a.words.length === 3)
+  check(asked === 1 && !srv.asked.includes('GET /api/core/me'), 'who the account is: from `me`, not asked of the server again')
+  check(!srv.asked.some((x) => x.startsWith('PUT')) && sync.status === 'synced', `read-only: past copyEvery, no whole copy sent, and synced, not offline (${sync.status})`)
+  sync.stop()
+}
+
+// 3. turned down (403): told, dropped, the server's data taken again
+{
+  const srv = server({ refuse: true, ops: [{ add: 'theirs' }] }), a = app([], { account: '1', seq: 0, copied: 0, pending: [] })
+  const refused: C[][] = []
+  const sync = createSync<D, C>({ app: 'toy', local: a.local, keep: a.keep, api: srv.api, device: 'd1', every: 600_000, onRefused: (cs) => refused.push(cs) })
+  await sync.start()
+  a.local.apply([{ add: 'mine' }]); sync.change({ add: 'mine' })
+  await until(() => refused.length > 0 && sync.status === 'synced')
+  await sync.settled()
+  check(refused.length === 1 && refused[0]![0]!.add === 'mine', 'a change turned down: told (onRefused)')
+  check(!sync.kept.pending.length && a.words.join() === 'theirs' && sync.status === 'synced', `dropped, the server's data taken again over it, synced (${a.words}, ${sync.status})`)
+  sync.stop()
+}
+
+// 4. a browser's own data meeting an account's: onFirst has it before it's replaced, and what it gives back is sent
+{
+  const srv = server({ snapshot: { words: ['on-server'] } }), a = app(['own'])
+  let had: D | null = null
+  const sync = createSync<D, C>({ app: 'toy', local: a.local, keep: a.keep, api: srv.api, device: 'd1', every: 600_000, onFirst: (mine) => { had = mine; return [{ add: 'brought: own' }] } })
+  await sync.start()
+  await until(() => srv.ops.length === 1)
+  check(had !== null && (had as D).words.join() === 'own', "onFirst: the browser's own data, before the account's took its place")
+  await sync.settled()
+  check(a.words.join() === 'on-server,brought: own' && srv.ops[0]!.body.add === 'brought: own', `what it gave back: applied over the account's, and sent (${a.words})`)
+  sync.stop()
+}
+
+// 5. not begun (the server unreachable): tried again by itself
+{
+  const srv = server({ failFirst: 1 }), a = app([], { account: '1', seq: 0, copied: 0, pending: [] })
+  const sync = createSync<D, C>({ app: 'toy', local: a.local, keep: a.keep, api: srv.api, device: 'd1', every: 600_000, me: () => srv.api('GET', '/api/core/me').then((r) => r.body as { id: number }) })
+  await sync.start()
+  const first = sync.status
+  const back = await until(() => sync.status === 'synced', 8000)
+  check(first === 'offline' && back, `not begun: offline, then begun again by itself (${first} -> ${sync.status})`)
+  sync.stop()
+}
+
+// 6. a share's engine: pulls when the server says its share moved on, not another's
+{
+  const srv = server(), a = app([], { account: '1', seq: 0, copied: 0, pending: [] })
+  const sync = createSync<D, C>({ app: 'toy', local: a.local, keep: a.keep, api: srv.api, device: 'd1', every: 600_000, stream: 'sync/shares/s1' })
+  await sync.start()
+  const pulls = () => srv.asked.filter((x) => x.startsWith('GET sync/shares/s1/ops')).length
+  const before = pulls()
+  const tell = (data: unknown) => (hub as unknown as { listeners: { server: Set<(k: string, d: unknown) => void> } }).listeners.server.forEach((f) => f('shares', data))
+  tell({ app: 'toy', share: 's2', head: 9 }); await new Promise((r) => setTimeout(r, 100))
+  const other = pulls() - before
+  tell({ app: 'toy', share: 's1', head: 9 }); await until(() => pulls() > before + other)
+  check(other === 0 && pulls() === before + 1, `told of another share: not pulled; of its own: pulled once (${other}, ${pulls() - before})`)
+  sync.stop()
+}
+
+console.log(failed.length ? `${failed.length} failed` : 'all passed')
+;(globalThis as unknown as { process: { exit: (n: number) => void } }).process.exit(failed.length ? 1 : 0)

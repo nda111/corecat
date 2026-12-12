@@ -12,7 +12,8 @@
     "./themes/*": "./src/themes/*",
     "./motion": "./src/motion.ts",
     "./lib/*": "./src/lib/*.ts",
-    "./components/*": "./src/components/*.tsx"
+    "./components/*": "./src/components/*.tsx",
+    "./share": "./src/share/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -36,7 +37,8 @@
     "motion": "^15.0.1",
     "sonner": "^2.0.8",
     "lucide-react": "^1.88.0",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "@corecat/client": "*"
   },
   "devDependencies": {
     "react": "^19.3.1",
@@ -46,6 +48,7 @@
     "sonner": "^2.0.8",
     "lucide-react": "^1.88.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "@corecat/client": "file:../client"
   }
 }

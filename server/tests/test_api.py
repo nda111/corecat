@@ -569,6 +569,17 @@ info = sa.post(f'/api/tabcat/shares/{s9}/end').json()
 check([x['username'] for x in info['members']] == ['ann'] and sb.get('/api/tabcat/sync/shares').json()['shares'] == [] and sb.get('/api/tabcat/mail').json()['mail'][0]['kind'] == 'removed', 'shared with no one any more: the owner alone, the rest told')
 check([x['id'] for x in sa.get('/api/tabcat/sync/shares').json()['shares']] == [s9], "the owner's still there")
 check(sa.get('/api/tabcat/shares').json()['shares'][-1]['owner'] == {'name': '', 'username': 'ann'}, "each share's owner listed (for the sidebar's tooltip)")
+row = sa.get('/api/tabcat/shares').json()['shares'][-1]
+check(row['name'] == 'Big plans' and 'symbol' in row, f"and its name and symbol, without its data (for the mailbox and tooltips) ({row['name']!r})")
+found = {x['username']: x.get('in') for x in sa.get(f'/api/core/users/search?q=b&share={s9}').json()['users']}
+plain = {x['username']: x.get('in') for x in sa.get('/api/core/users/search?q=b').json()['users']}
+check('ben' in found and found['ben'] is None and plain['ben'] is None, f"searched for a share: ben not in it, said so by nothing ({found})")
+sa.post(f'/api/tabcat/shares/{s9}/invites', json={'username': 'ben', 'role': 'viewer', 'name': 'Big plans'})
+check(sa.get(f'/api/core/users/search?q=ben&share={s9}').json()['users'][0].get('in') == 'invited', 'asked and not answered yet: invited')
+sb.post(f"/api/tabcat/mail/{sb.get('/api/tabcat/mail').json()['mail'][0]['id']}/answer", json={'accept': True})
+check(sa.get(f'/api/core/users/search?q=ben&share={s9}').json()['users'][0].get('in') == 'viewer', 'in it: as what (viewer)')
+check(sb.get(f'/api/core/users/search?q=ann&share=nosuch').json()['users'][0].get('in') is None, "a share one isn't in: nothing said of it")
+sa.delete(f'/api/tabcat/shares/{s9}/members/{sb.get("/api/core/me").json()["id"]}')
 
 # managers: change it, and what the others may do (not the owner, and never to an owner); their own, down only
 s9u = lambda cl: cl.get('/api/tabcat/mail').json()['mail'][0]['id']

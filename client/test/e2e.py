@@ -179,6 +179,13 @@ try:
         until(lambda: t(C, 't.hub.state.bus') == 'open')
         got = t(A, "t.ask('pdfcat', 'open', { url: 'https://a.example/x.pdf' })")
         check(got == {'via': 'server', 'got': {'opened': {'url': 'https://a.example/x.pdf'}, 'by': 'pdfcat'}}, f"pdfcat with no plugin answer: its page answered, through the bus ({got})")
+        # (one browser of the account: a page that said which it is gets what's asked of that device, no other)
+        t(C, "t.hub.setDevice('pc1')")
+        check(until(lambda: t(C, 't.hub.state.bus') == 'open'), '(the bus open again, as that browser)')
+        to = lambda dev: t(A, f"t.family.find('pdfcat').then((p) => p.ask('open', {{ n: 1 }}, 2500, {{ device: '{dev}' }})).then((got) => got, (e) => e.reason)")
+        got = to('pc1')
+        check(isinstance(got, dict) and got.get('by') == 'pdfcat', f"asked of one device (pc1): the page that is that browser answered ({got})")
+        check(to('pc2') == 'timeout', 'asked of another (pc2): not that page')
         got = t(A, "t.ask('pdfcat', 'delete', {})")
         check(got.get('error') == 'refused', f"a type not among pdfcat's caps: refused by the server ({got})")
 
@@ -192,6 +199,24 @@ try:
         got = t(A, "t.ask('bibcat', 'search', { q: 'cat' })")
         check(got == {'via': 'server', 'got': {'works': [{'title': 'Cats'}]}}, f'asked again after: answered ({got})')
 
+        # ---------- another account, from the app's own menu: the server's page asks which, back here; the token before ended ----------
+        admin = ctx.new_page(); admin.goto(f'{SRV}/admin'); admin.wait_for_load_state('networkidle')
+        tokens = lambda: admin.evaluate("fetch('/api/core/admin/tokens').then((r) => r.json()).then((d) => d.tokens.map((t) => t.id))")
+        before = tokens()
+        A.evaluate('t.hub.switchAccount()')
+        A.wait_for_url(f'{SRV}/connect?**')
+        A.locator('#choose .pick-row[aria-pressed=true]').click()  # (the accounts signed in there: which one)
+        A.wait_for_selector('#go', state='visible'); A.click('#go')
+        A.wait_for_url(f'http://tabcat.{SITE}:{STATIC}/app/**', timeout=15000); A.wait_for_function('!!window.t')
+        s = t(A, 't.ready()')
+        after = tokens()
+        check(s['server'] == SRV and s['user']['username'] == 'boss' and len(after) == len(before) and set(after) != set(before),
+              f"switching account from the app: the server's page asked which, back in the app connected; the token before ended ({before} -> {after})")
+        check(until(lambda: t(B, 't.hub.state.server') == SRV), "(the app's other tabs: still connected, with the new one)")
+        r = t(A, "t.hub.call({ op: 'reconnect', back: 'https://evil.example/' }).then(() => 'sent', (e) => e.reason)")
+        check(r == 'refused', f"back to another site after: refused by the hub ({r})")
+        admin.close()
+
         # ---------- the token ended on the server: every app not connected, at once ----------
         admin = ctx.new_page(); admin.goto(f'{SRV}/admin'); admin.wait_for_load_state('networkidle')
         tid = admin.evaluate("fetch('/api/core/admin/tokens').then((r) => r.json()).then((d) => d.tokens[0].id)")
@@ -200,6 +225,21 @@ try:
         check(until(lambda: t(B, 't.hub.state.server') is None, 5) and until(lambda: t(C, 't.hub.state.server') is None, 5), "the app's other tabs too")
         r = t(A, "t.api('GET', '/api/tabcat/tabs')")
         check(r.get('error') == 'not-connected', f'and asking: not connected ({r})')
+
+        # ---------- letting go of the server from the app's own menu ----------
+        A.evaluate('t.hub.connect()'); A.wait_for_url(f'{HUB}/connect/**')
+        A.fill('#server', SRV); A.click('button')
+        A.wait_for_url(f'{SRV}/connect?**')
+        A.locator('#choose .pick-row[aria-pressed=true]').click()
+        A.wait_for_selector('#go', state='visible'); A.click('#go')
+        A.wait_for_url(f'http://tabcat.{SITE}:{STATIC}/app/**', timeout=15000); A.wait_for_function('!!window.t')
+        check(t(A, 't.ready()')['server'] == SRV, '(connected again)')
+        s = t(A, 't.hub.disconnect()')
+        check(s['server'] is None and s['bus'] == 'none', f'disconnected from the app: not connected ({s})')
+        check(until(lambda: t(B, 't.hub.state.server') is None, 5), "the app's other tabs too, at once")
+        admin = ctx.new_page(); admin.goto(f'{SRV}/admin'); admin.wait_for_load_state('networkidle')
+        left = admin.evaluate("fetch('/api/core/admin/tokens').then((r) => r.json()).then((d) => d.tokens.length)")
+        check(left == 0, f'and its token ended on the server ({left} left)')
         browser.close()
 finally:
     server.terminate(); static.terminate()

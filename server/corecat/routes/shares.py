@@ -67,10 +67,17 @@ def install(c):
         snap = db.one('select seq from share_snapshots where share_id = ?', sid)
         return max(r['n'] or 0, snap['seq'] if snap else 0)
 
+    def about(sid) -> dict:
+        """What a 'shares' notice says (on the bus): whose app's share, which, and how far its data is: a page wakes only that one's
+        engine, and only if it's behind (and not every app's pages, as a notice without an app would)."""
+        r = db.one('select app from shares where id = ?', sid)
+        return {'app': r['app'] if r else '', 'share': sid, 'head': share_head(sid) if r else 0}
+
     def end_share(sid, by=None):
         """Gone for everyone: its invites still unanswered with it (answered mail stays, by name); deleted by its
         owner (`by`), the others told by mail."""
         uids = share_users(sid)
+        told = about(sid)  # (as it was: gone after)
         if by:
             for x in uids:
                 if x != by['id']:
@@ -78,7 +85,7 @@ def install(c):
         invited = [r['to_id'] for r in db.q("select to_id from mail where share_id = ? and kind = 'invite' and answer is null", sid)]
         db.run("delete from mail where share_id = ? and kind = 'invite' and answer is null", sid)
         db.run('delete from shares where id = ?', sid)
-        notify(uids, 'shares')
+        notify(uids, 'shares', told)
         notify(invited, 'mail')
 
     def tidy_shares():
@@ -90,7 +97,7 @@ def install(c):
             heir = db.one("select user_id from share_members m where share_id = ? order by " + RANK + ", at limit 1", r['id'])
             if heir:
                 db.run("update share_members set role = 'owner' where share_id = ? and user_id = ?", r['id'], heir['user_id'])
-                notify(share_users(r['id']), 'shares')
+                notify(share_users(r['id']), 'shares', about(r['id']))
         db.run("delete from mail where kind = 'invite' and answer is null and from_id is null")
 
     app.state.tidy_shares = tidy_shares
@@ -132,10 +139,15 @@ def install(c):
                 'invites': [{'mail': r['mail_id'], 'role': r['mail_role'], 'at': r['mail_at'], 'user': person(r)} for r in invites]}
 
     @app.get('/api/core/users/search')
-    def find_users(request: Request, q: str = ''):
+    def find_users(request: Request, q: str = '', share: str = ''):
         """Accounts to invite: those whose username or name has `q` in it, letter by letter for Korean, or its letters
-        in order with others between (Korean by initials too: see hangul.py); the closest first; not oneself."""
+        in order with others between (Korean by initials too: see hangul.py); the closest first; not oneself. With `share` (one
+        the account is in): each says whether they're in it already, and as what (`in`: a role, or 'invited')."""
         u = need_user(request)
+        there = {}
+        if share and share_role(share, u['id']):
+            there = {r['user_id']: r['role'] for r in db.q('select user_id, role from share_members where share_id = ?', share)}
+            there |= {r['to_id']: 'invited' for r in db.q("select to_id from mail where share_id = ? and kind = 'invite' and answer is null", share)}
         q = q.strip()[:60]
         if not q:
             return {'users': []}
@@ -145,7 +157,7 @@ def install(c):
             if scores:
                 found.append((min(scores), r['username'].lower(), r))
         found.sort(key=lambda x: x[:2])
-        return {'users': [{**person(r), 'twofa': False} for _, _, r in found[:30]]}  # (whether they have 2FA: not said to strangers)
+        return {'users': [{**person(r), 'twofa': False, **({'in': there[r['id']]} if r['id'] in there else {})} for _, _, r in found[:30]]}  # (whether they have 2FA: not said to strangers)
 
     async def ids_of(request: Request, most=500) -> list:
         """The mail ids a request names (a list of whole numbers, so many at most; anything else is refused)."""
@@ -198,7 +210,7 @@ def install(c):
                 db.run('insert into shares (id, app, root, created_at, name, symbol) values (?, ?, ?, ?, ?, ?)', sid, name, root, now, str(w.get('name') or '')[:100], str(w.get('symbol') or '')[:40])
                 db.run("insert into share_members (share_id, user_id, role, at) values (?, ?, 'owner', ?)", sid, u['id'], now)
                 db.run('insert into share_snapshots (share_id, seq, at, body) values (?, 0, ?, ?)', sid, now, json.dumps(doc, separators=(',', ':')))
-            notify([u['id']], 'shares')
+            notify([u['id']], 'shares', about(sid))
             return {'id': sid, 'created': True}
 
         @app.get(f'/api/{name}/sync/shares/{{sid}}/state')
@@ -245,7 +257,7 @@ def install(c):
                            sid, seq, oid, u['id'], device, time.time(), json.dumps(o['body'], separators=(',', ':')))
                     acked.append({'id': oid, 'seq': seq})
                     track_name(sid, o['body'])
-            notify(share_users(sid), 'shares')
+            notify(share_users(sid), 'shares', about(sid))
             return {'acked': acked, 'head': share_head(sid)}
 
         @app.put(f'/api/{name}/sync/shares/{{sid}}/snapshot')
@@ -279,7 +291,7 @@ def install(c):
                 else:
                     db.run('delete from share_members where share_id = ? and user_id = ?', sid, u['id'])
             if role != 'owner':
-                notify(share_users(sid) + [u['id']], 'shares')
+                notify(share_users(sid) + [u['id']], 'shares', about(sid))
                 owner_left_mail(sid, u)
             return {'ok': True}
 
@@ -287,13 +299,15 @@ def install(c):
         def list_shares(request: Request):
             """The account's shares: each one's workspace (root), what the account may do, how many are in it, its owner."""
             u = need_user(request)
-            rows = db.q('select s.id, s.root, m.role, (select count(*) from share_members x where x.share_id = s.id) n, '
+            rows = db.q('select s.id, s.root, s.name, s.symbol, m.role, (select count(*) from share_members x where x.share_id = s.id) n, '
                         "(select count(*) from mail x where x.share_id = s.id and x.kind = 'invite' and x.answer is null) asked "
                         'from share_members m join shares s on s.id = m.share_id where m.user_id = ? and s.app = ? order by m.at', u['id'], name)
             def owner(sid):  # (whose it is: named in the sidebar's tooltip for one shared with this account)
                 o = db.one("select u.* from share_members m join users u on u.id = m.user_id where m.share_id = ? and m.role = 'owner'", sid)
                 return {'name': o['name'] or '', 'username': o['username']} if o else None
-            return {'shares': [{'id': r['id'], 'root': r['root'], 'role': r['role'], 'members': r['n'], 'invited': r['asked'], 'owner': owner(r['id'])} for r in rows]}
+            # (its name and symbol as last changed: for the mailbox and tooltips, without its data)
+            return {'shares': [{'id': r['id'], 'root': r['root'], 'name': r['name'] or '', 'symbol': r['symbol'] or '', 'role': r['role'], 'members': r['n'],
+                                'invited': r['asked'], 'owner': owner(r['id'])} for r in rows]}
 
         @app.get(f'/api/{name}/shares/{{sid}}')
         def get_share(sid: str, request: Request):
@@ -326,7 +340,7 @@ def install(c):
             db.run("insert into mail (app, to_id, from_id, from_name, kind, share_id, ws_name, ws_symbol, role, at) values (?, ?, ?, ?, 'invite', ?, ?, ?, ?, ?)",
                    name, to['id'], u['id'], u['username'], sid, ws_name, symbol, role, time.time())
             notify([to['id']], 'mail')
-            notify(share_users(sid), 'shares')
+            notify(share_users(sid), 'shares', about(sid))
             return share_info(sid, u['id'])
 
         @app.delete(f'/api/{name}/shares/{{sid}}/invites/{{mid}}')
@@ -338,7 +352,7 @@ def install(c):
                 raise HTTPException(404, 'no such invite')
             db.run('delete from mail where id = ?', mid)
             notify([r['to_id']], 'mail')
-            notify(share_users(sid), 'shares')
+            notify(share_users(sid), 'shares', about(sid))
             return share_info(sid, u['id'])
 
         @app.put(f'/api/{name}/shares/{{sid}}/members/{{uid}}')
@@ -364,7 +378,7 @@ def install(c):
                 if role == 'owner':
                     db.run("update share_members set role = 'manager' where share_id = ? and user_id = ?", sid, u['id'])
                 db.run('update share_members set role = ? where share_id = ? and user_id = ?', role, sid, uid)
-            notify(share_users(sid), 'shares')
+            notify(share_users(sid), 'shares', about(sid))
             return share_info(sid, u['id'])
 
         @app.delete(f'/api/{name}/shares/{{sid}}/members/{{uid}}')
@@ -382,7 +396,7 @@ def install(c):
                     raise HTTPException(404, 'not in it')
                 others = share_users(sid)
                 db.run('delete from share_members where share_id = ? and user_id = ?', sid, uid)
-            notify(others, 'shares')
+            notify(others, 'shares', about(sid))
             if uid == u['id']:
                 owner_left_mail(sid, u)
                 return {'ok': True}
@@ -401,7 +415,7 @@ def install(c):
                 db.run('delete from share_members where share_id = ? and user_id != ?', sid, u['id'])
             for x in others:
                 tell(x, u, 'removed', sid)
-            notify(others + invited + [u['id']], 'shares')
+            notify(others + invited + [u['id']], 'shares', about(sid))
             notify(invited, 'mail')
             return share_info(sid, u['id'])
 
@@ -452,7 +466,7 @@ def install(c):
                            name, r['from_id'], u['id'], u['username'], r['share_id'], r['ws_name'], r['ws_symbol'], r['role'], 'accepted' if accept else 'declined', mid, now)
             notify([u['id']] + ([r['from_id']] if r['from_id'] else []), 'mail')
             if alive:
-                notify(share_users(r['share_id']) + [u['id']], 'shares')
+                notify(share_users(r['share_id']) + [u['id']], 'shares', about(r['share_id']))
             return mail_item(db.one('select * from mail where id = ?', mid))
 
         @app.post(f'/api/{name}/mail/delete')

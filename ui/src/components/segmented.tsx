@@ -35,7 +35,7 @@ export function Segmented<T extends string>({ label, value, options, className, 
   }, [value, options.length])
   return (
     <div ref={pill} role="radiogroup" aria-label={label} style={style} className={cn('bg-secondary relative flex h-7 shrink-0 items-stretch rounded-full p-0.5', className)}>
-      <span ref={spot} aria-hidden className="bg-card ease-out-soft absolute top-0 left-0 rounded-full shadow-sm transition-[transform,width,height,opacity] duration-300 motion-reduce:transition-none" />
+      <span ref={spot} aria-hidden className="bg-card ease-out-soft absolute top-0 left-0 rounded-full shadow-sm transition-[transform,width,height,opacity] duration-300 still-able" />
       {options.map(({ value: each, label: text, title = text, icon: Icon, kinds }, i) => {
         const button = (
         <button

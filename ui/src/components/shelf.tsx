@@ -1,6 +1,6 @@
 import { animate, AnimatePresence, motion, useIsPresent, useMotionValue } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { fade, transitions } from '../motion'
+import { fade, stillNow, transitions } from '../motion'
 
 /**
  * A line of things over something else, as high as what's in it (one at a time, told apart by its key): another one fades in where
@@ -18,7 +18,7 @@ export function Shelf({ children, onHeight }: { children: ReactElement | false |
     let going: { stop: () => void } | undefined, frame = requestAnimationFrame(() => {
       latest.current?.(to)
       frame = requestAnimationFrame(() => {
-        if (matchMedia('(prefers-reduced-motion: reduce)').matches) shown.set(to)
+        if (stillNow()) shown.set(to)
         else going = animate(shown, to, { ...transitions.panel, duration: 0.28 })
       })
     })

@@ -52,7 +52,8 @@ The CSW Studio apps' shared components and look (React 19, Tailwind 4, Radix, mo
 
 - `components/`: button, input, password-input, number-input, checkbox, radio, select, choice-menu, button-menu, action-menu, context-menu, segmented, slider, color-picker, copy-box, editable-text, dialog, side-panel, shelf, scroll-area, glide-list, sortable-list, selection-frame, zoom-control, toaster, tooltips, spinner, fading, and the sizing helpers (grows, resizes, sizes, widest, cross-fade, changing-text)
 - `lib/`: app (the app's name), press (taps, long presses, drags), swallow (the click after a menu closes from outside), scroll-feel (scrolling with give, and a thin bar of its own), thumb (that bar for a page without React), wheel-zoom and pinch-layout (zooming with the wheel and two fingers), smoothly (another language, fading in), folding, drop-line, keys, pixels, color
-- `motion.ts`: the shared transitions
+- `motion.ts`: the shared transitions, and whether things move: on by default whatever the system says, or as the system says (`setMotion('on' | 'system')`, from the app's settings); every part asks `stillNow()`, motion's own animations `<MotionConfig reducedMotion={useReducedMotion()}>`
+- `components/avatar.tsx`: someone's photo, else their letter in their own colour, soft; `components/tooltips.tsx`: every `title` in one styled tooltip (an icon, beside a side panel, by the pointer, a cut name in full: see its comment)
 - `themes/`: each app's colour
 - `icons/make.py`: an app's icons from one drawing, all the apps' the same size (see its docstring)
 

@@ -33,6 +33,12 @@ export type Request =
   | { corecat: 'app'; id: number; op: 'ask'; to: string; type: string; body?: unknown; via: 'server' | 'browser'; wait?: number; at?: 'page' | 'extension'; device?: string }
   | { corecat: 'app'; id: number; op: 'look'; app: string; wait?: number }
   | { corecat: 'app'; id: number; op: 'reply'; ask: Asked; body?: unknown; error?: string }
+  /** this page's browser, as the app's sync names it: messages for that device (`device` on the bus) come to it */
+  | { corecat: 'app'; id: number; op: 'device'; device: string }
+  /** let go of the connection, for every app at once (the token ended on the server) */
+  | { corecat: 'app'; id: number; op: 'disconnect' }
+  /** connect the same server again, another account maybe (its page asks which): where to send the browser, back to `back` after */
+  | { corecat: 'app'; id: number; op: 'reconnect'; back: string }
 
 /** An ask that came to this app (through the server's bus, or another tab), to be answered with `reply` */
 export type Asked = { via: 'server' | 'browser'; from: string; type: string; id: string; body?: unknown }

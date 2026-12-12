@@ -1,7 +1,7 @@
 import { animate, AnimatePresence, motion, useMotionValue, type HTMLMotionProps, type Transition } from 'motion/react'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { flushSync } from 'react-dom'
-import { transitions } from '../motion'
+import { stillNow, transitions } from '../motion'
 import { useScroller } from './scroll-area'
 
 export type Placed = { key: string; x: number; y: number; width: number; height: number }
@@ -125,7 +125,7 @@ function Item({ placed: { key, x, y, width, height }, fresh, atOnce, glide = tra
       const value = latest.current[name], to = target.current[name]
       value.stop()
       if (value.get() === to) continue
-      if (instantly || matchMedia('(prefers-reduced-motion: reduce)').matches) value.set(to)
+      if (instantly || stillNow()) value.set(to)
       else animate(value, to, how.current as typeof transitions.move)
     }
   }
@@ -150,7 +150,7 @@ function Item({ placed: { key, x, y, width, height }, fresh, atOnce, glide = tra
       // (where it belongs at once, and drawn there as it was seen, bigger or smaller, which it goes from: so what's in it grows along with it)
       settle: (ul, was) => {
         const li = self.current
-        if (!li || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+        if (!li || stillNow()) return
         go(true)
         const { x: tx, y: ty, width: w } = target.current, by = was.width / Math.max(1, w)
         li.style.transformOrigin = '0 0'
