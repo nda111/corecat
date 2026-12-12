@@ -145,5 +145,54 @@ function app(start: string[] = [], kept?: object) {
   sync.stop()
 }
 
+// 8–12. signed out: the account's data leaves this browser, what wasn't sent kept for it alone
+{
+  const say = (state: object) => (hub as unknown as { listeners: { change: Set<(s: object) => void> } }).listeners.change.forEach((f) => f({ server: null, user: null, apps: {}, bus: 'none', problem: null, ...state }))
+  const srv = server({ ops: [{ add: 'a' }] }), a = app([], { account: '1', seq: 0, copied: 0, pending: [] })
+  let offline = false, who = 1
+  const api = (m: string, p: string, b?: unknown) => (offline && m === 'POST' ? Promise.reject(new Error('offline')) : srv.api(m, p, b))
+  const mk = () => createSync<D, C>({ app: 'toy', local: a.local, keep: a.keep, api, device: 'd1', every: 600_000, me: async () => ({ id: who }), onFirst: (mine) => mine.words.map((w) => ({ add: w })) })
+  let sync = mk()
+  await sync.start()
+  await until(() => a.words.join() === 'a')
+  offline = true
+  sync.change({ add: 'unsent' })
+  await new Promise((r) => setTimeout(r, 100))
+  // (the hub there, gone: nothing known, nothing cleared)
+  say({ hub: false })
+  await new Promise((r) => setTimeout(r, 50))
+  check(a.words.includes('a') && a.store?.account === '1', `the hub not reached (offline): the data here stays the account's (${a.words}, ${a.store?.account})`)
+  sync = mk(); await sync.start(); await until(() => a.words.includes('unsent'))
+  say({ hub: true })
+  await until(() => a.store?.account === '')
+  const st = a.store as unknown as { account: string; pending: { body: C }[]; held?: Record<string, { body: C }[]> }
+  check(a.words.length === 0, `signed out: the account's data gone from here (${a.words})`)
+  check(st.account === '' && st.pending.length === 0 && st.held?.['1']?.map((x) => x.body.add).join() === 'unsent', `what wasn't sent: kept for account 1 alone (${JSON.stringify(st.held)})`)
+  // made while signed out: this browser's own, not the account's
+  sync.change({ add: 'mine' })
+  await new Promise((r) => setTimeout(r, 50))
+  check((a.store as unknown as { pending: { body: C }[] }).pending.map((x) => x.body.add).join() === 'mine' && !srv.ops.some((x) => x.body.add === 'mine'), 'a change made signed out: kept as the browser\'s own, not sent')
+  a.local.apply([{ add: 'mine' }])
+  // another account in: account 1's kept changes never go to it
+  offline = false; who = 2
+  const toTwo: string[] = []
+  const api2 = (m: string, p: string, b?: unknown) => { if (m === 'POST' && p.endsWith('/ops')) toTwo.push(...(b as { ops: { body: C }[] }).ops.map((x) => x.body.add)); return srv.api(m, p, b) }
+  sync = createSync<D, C>({ app: 'toy', local: a.local, keep: a.keep, api: api2, device: 'd1', every: 600_000, me: async () => ({ id: 2 }), onFirst: (mine) => mine.words.map((w) => ({ add: w })) })
+  await sync.start()
+  await until(() => toTwo.includes('mine'))
+  const st2 = a.store as unknown as { account: string; held?: Record<string, { body: C }[]> }
+  check(!toTwo.includes('unsent') && st2.held?.['1']?.length === 1, `another account in: account 1's change not sent to it, still kept (${toTwo}, ${JSON.stringify(st2.held)})`)
+  sync.stop()
+  // account 1 back (signed out of 2 first): its kept change sent now, once
+  say({ hub: true }); await sync.forget()
+  who = 1
+  sync = mk(); await sync.start()
+  await until(() => srv.ops.some((x) => x.body.add === 'unsent'))
+  const st3 = a.store as unknown as { account: string; held?: Record<string, unknown[]> }
+  check(srv.ops.filter((x) => x.body.add === 'unsent').length === 1 && !st3.held?.['1'] && st3.account === '1', `account 1 back: its kept change sent once, no longer kept (${JSON.stringify(st3.held)})`)
+  check(a.words.includes('a') && a.words.includes('unsent'), `and its data here again, with that change (${a.words})`)
+  sync.stop()
+}
+
 console.log(failed.length ? `${failed.length} failed` : 'all passed')
 ;(globalThis as unknown as { process: { exit: (n: number) => void } }).process.exit(failed.length ? 1 : 0)

@@ -85,14 +85,17 @@ address; a page in a folder gives it from the root, `'/logo.svg'`):
 
 ## Loading between pages
 
-A wait between pages is shown from the press, on the page being left, never only on the page that comes:
-
-- Going to another page (another app, a server's sign-in, the hub, `hub.connect()`): call `leaving()` from `@corecat/ui/lib/leaving`
-  just before the browser goes (or `leave(url)`, which goes too). The circle covers the page at once; the browser keeps showing it
-  until the next page has drawn itself. Going called off (it failed): call what `leaving()` returned. Back to the page: it's gone.
-- The page that comes has `.corecat-loading` in its own `index.html`, which shows at once (no fade, no wait), so the two look like
-  one. Don't hold its first drawing back (`blocking="render"` on the module script): the circle would wait for the script.
-- `Loading`, drawn later inside the app (data it waits for), shows only after 0.2s, fading in; the first one takes over the page's own.
-- A press that first asks something (is there a server at that address?) keeps its own small spinner while it asks; `leaving()`
-  once the going starts.
-- The server's own pages do the same when they send the browser to another address (`go()` in `server/corecat/pages/pages.js`).
+Done by corecat in every page of an app that builds with `corecatUi()` (vite.js puts `lib/pages.ts` in each `index.html`); the app
+has nothing to add:
+- **Leaving**: as the page starts going to another document (a link, `location.assign`, a reload, `hub.connect()`; the browser's
+  Navigation API tells), the loading circle covers it until the next page draws: at once to another site, after 150ms within the
+  same site (the browser's own fade between the site's pages, `@view-transition` in styles.css, comes first). Not for a `#`, a
+  router's own move or a download. Still there after 20s (the going called off, a 204): taken away. Where the Navigation API isn't,
+  only where the app calls `leaving()` (`lib/leaving.ts`) itself, which stays usable (a press that first asks something: its own
+  small spinner while it asks).
+- **Coming**: a page drawn whole at once fades in as it's first drawn; a page whose first drawing is its circle (`.corecat-loading`
+  in `index.html`, shown at once) has what takes the circle's place fade in once it's gone (the first `Loading` drawn takes over from
+  it). Not after the browser's fade between the site's pages, nor where motion is off. Don't hold a circle page's first drawing back
+  (`blocking="render"`).
+- `Loading` drawn later inside the app (data it waits for) shows only after 0.2s, fading in. `corecat-arrive` fades in one box of
+  the app's own as it's first drawn, if it wants one more.

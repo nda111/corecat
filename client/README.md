@@ -82,3 +82,11 @@ for that app, and may use the account's API of that app.
 ## Testing
 
 From corecat's folder: `npm run test:client` (builds `client/test`, then `client/test/e2e.py` in Chromium against a corecat server).
+
+## Signing out
+
+When the hub says the browser is signed out (the hub answered, and no server), `createSync` forgets: the changes not sent yet are
+kept under the account's id (`Kept.held`) and sent when that account signs in again (never to another), the account's data is
+cleared from the page (`Local.clear`, default `replace(null)`), and what's made after is the browser's own (`onFirst` at the next
+sign-in). The hub not reached (offline) isn't a sign-out. `sync.forget()` does it at once, for an app that stops its engine itself;
+`createShareStreams(...).forget()` the same for the shares. The app clears its other copies (undo history, caches).

@@ -32,6 +32,8 @@ import { createDrag } from '../src/lib/drag'
 import { useList, useListBox, type ListTo } from '../src/lib/list'
 import { createSelection } from '../src/lib/selection'
 import { scrollFeel } from '../src/lib/scroll-feel'
+import { leave } from '../src/lib/leaving'
+import '../src/lib/arrive'
 
 const params = new URLSearchParams(location.search)
 const app = params.get('app')
@@ -165,8 +167,8 @@ function Loadings() {
   return (
     <div className="flex items-start gap-3">
       <div id="loading-fill" className="relative flex h-56 w-64 rounded-md border">
-        <AnimatePresence>{busy ? <Loading key="l" label="Opening the workspace…" /> : null}</AnimatePresence>
-        {!busy && <div className="bg-muted m-4 flex-1 rounded" />}
+        {/* (a page's main content: the circle gone at once, what it waited for fading in) */}
+        {busy ? <Loading label="Opening the workspace…" /> : <div id="fill-content" className="corecat-arrive bg-muted m-4 flex-1 rounded" />}
       </div>
       <div id="loading-cover" className="relative flex h-56 w-64 flex-col gap-2 rounded-md border p-3">
         {/* (what's there already, under the cover: a few bars standing for it) */}
@@ -174,6 +176,8 @@ function Loadings() {
         <AnimatePresence>{busy ? <Loading key="l" cover /> : null}</AnimatePresence>
       </div>
       <Button variant="outline" onClick={() => setBusy((b) => !b)}>{busy ? 'Done' : 'Again'}</Button>
+      {/* (to another page: the circle over this one at once, then a slow page, as a server far away would be) */}
+      <Button id="leave" variant="outline" onClick={() => leave(`${location.pathname}?left=${Date.now()}`)}>Leave the page</Button>
     </div>
   )
 }

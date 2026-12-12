@@ -11,11 +11,20 @@
 //   await sync.start()             once connected (hub.ready()); it follows the connection from then on
 //   sync.change(c)                 a change made here
 //   sync.on((status) => ...)       'off' | 'synced' | 'sending' | 'offline'
+//
+// Signed out (the hub let go of the server): the account's data leaves this browser (`local.clear`), what wasn't sent yet kept aside
+// under the account's name (`held`), and sent when that account is back, never to another. What's made after is this browser's own,
+// as before it was ever connected (the next account is asked about it: `onFirst`). `forget()` does it at once (an app that stops the
+// engine itself as the hub lets go).
 import { hub } from './app'
 
 export type Op<C> = { id: string; body: C }
 /** What's kept here between visits: whose data it is, how far it's caught up, what's not sent yet */
-export type Kept<C> = { account: string; seq: number; copied: number; pending: Op<C>[] }
+export type Kept<C> = {
+  account: string; seq: number; copied: number; pending: Op<C>[]
+  /** changes an account made here and that weren't sent when it was signed out (or switched from): sent when it's back, never to another */
+  held?: Record<string, Op<C>[]>
+}
 export type SyncStatus = 'off' | 'synced' | 'sending' | 'offline'
 
 /** The app's data, as the engine needs it */
@@ -28,6 +37,9 @@ export type Local<D, C> = {
   apply(changes: C[]): void | Promise<void>
   /** nothing here yet (a browser that has never been used) */
   empty(): boolean
+  /** signed out: the account's data taken out of this browser, what's left as a browser never connected has it (default:
+   *  `replace(null)`) */
+  clear?(): void | Promise<void>
 }
 
 /** Where `Kept` is kept (the app's IndexedDB, say) */
@@ -187,15 +199,22 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
     const account = String(me.space ?? me.id)
     await loaded
     if (kept.account === account) return
-    const fresh = !kept.account // (made here before this browser was ever connected)
+    const fresh = !kept.account // (made here before this browser was ever connected, or since an account was signed out)
     const before = fresh ? kept.pending : [] // (changes made here before: kept on, over whatever the account has)
-    kept = { account, seq: 0, copied: 0, pending: [] }
+    const held = { ...kept.held }
+    // (another account's, not sent: kept for it, as at a sign-out)
+    if (!fresh && kept.pending.length) held[kept.account] = [...(held[kept.account] ?? []), ...kept.pending]
+    // (this account's, not sent when it was signed out here: sent now, over what the server has)
+    const back = held[account] ?? []
+    delete held[account]
+    kept = { account, seq: 0, copied: 0, pending: back, ...(Object.keys(held).length && { held }) }
     const there = await api<State<D, C>>('GET', '/state')
     const theirs = !!there.snapshot || there.ops.length > 0
     const mine = fresh && !o.local.empty()
     if (!theirs && mine) {
       try { await api('PUT', '/snapshot', { seq: 0, first: true, body: o.local.copy() }) }
       catch (e) { if (e instanceof SyncError && e.status === 409) take(await api<State<D, C>>('GET', '/state')); else throw e } // (another browser started it first)
+      if (back.length) run(() => o.local.apply(back.map((p) => p.body)))
     } else {
       const held = mine && o.onFirst ? o.local.copy() : null
       take(there)
@@ -212,7 +231,9 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
   async function start() {
     if (running) return
     clearTimeout(retry)
-    if (!hub.state.server && !o.api) return set('off')
+    // (not connected. The hub there and saying so: signed out (while the page was away, say), the data here no account's any more.
+    // The hub not reached (offline): nothing's known, what's here stays)
+    if (!hub.state.server && !o.api) { if (hub.state.hub) await forget(); return set('off') }
     running = true
     set('sending')
     try { await begin(); tries = 0 } catch (e) {
@@ -233,7 +254,7 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
     }))
     offs.push(hub.on('reset', () => void pull().catch(() => {})))
     offs.push(hub.on('change', (s) => {
-      if (!s.server) return stop()
+      if (!s.server) { stop(); if (s.hub) void forget(); return } // (the hub saying so: signed out; the hub gone: nothing known)
       if (s.user && s.user.id !== who) return void restart()
       if (s.bus === 'open') { void pull().catch(() => {}); void push() } // (the server back: what waited here goes now, not at the next try)
     }))
@@ -254,6 +275,19 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
 
   async function restart() { stop(); await start() }
 
+  /** Signed out: what wasn't sent kept for the account, the data here cleared, as a browser never connected (nothing if it's no one's) */
+  async function forget() {
+    await loaded
+    if (!kept.account) return
+    const held = { ...kept.held }
+    if (kept.pending.length) held[kept.account] = [...(held[kept.account] ?? []), ...kept.pending]
+    kept = { account: '', seq: 0, copied: 0, pending: [], ...(Object.keys(held).length && { held }) }
+    who = 0
+    await save()
+    run(() => (o.local.clear ? o.local.clear() : o.local.replace(null)))
+    await applying
+  }
+
   /** The server's data taken again, in place of what's here (what's not sent yet over it) */
   async function retake() {
     take(await api<State<D, C>>('GET', '/state'))
@@ -263,7 +297,7 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
   }
 
   return {
-    start, stop,
+    start, stop, forget,
     /** Changes made here (in this order), to be sent */
     change(...changes: C[]) {
       kept.pending.push(...changes.map((body) => ({ id: crypto.randomUUID(), body })))

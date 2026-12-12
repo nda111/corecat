@@ -88,6 +88,8 @@
   /* (only what's filled and so seen to be another size: the browser takes a picture of each, and that's waited for) */
   .changes-smoothly [data-morphs] { view-transition-name: match-element; view-transition-class: words; }
 }
+/* going to another of the same site's pages: the browser fades one into the other (lib/pages.ts: the circle only if it's slow) */
+@view-transition { navigation: auto; }
 ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 200ms; animation-timing-function: var(--ease-out-soft); }
 ::view-transition-image-pair(.words) { overflow: clip; }
 ::view-transition-old(.words), ::view-transition-new(.words) { width: auto; height: 100%; object-fit: none; object-position: left center; }
@@ -95,6 +97,7 @@
 @media (prefers-reduced-motion: reduce) {
   :root[data-motion="system"]::view-transition-group(*), :root[data-motion="system"]::view-transition-old(*), :root[data-motion="system"]::view-transition-new(*) { animation: none !important; }
   :root[data-motion="system"] .still-able { transition: none !important; animation: none !important; }
+  :root[data-motion="system"] .corecat-arrive { animation: none; }
   :root[data-motion="system"] { --motion-fast: 0s; --motion-base: 0s; }
 }
 
@@ -197,6 +200,11 @@
 .corecat-loading-leaving { position: fixed; inset: 0; z-index: 2147483000; height: auto; min-height: 0; padding: 0; background: var(--background);
   animation: corecat-loading-in .12s ease-out both; }
 @keyframes corecat-loading-in { from { opacity: 0; } }
+/* a page's main content as it first comes (lib/arrive.ts): fading in, not there at once; not where the browser's fade between the
+   site's pages brought it (that one's enough) */
+.corecat-arrive { animation: corecat-arrive .36s var(--ease-out-soft, ease-out) both; }
+:root[data-arrived="faded"] .corecat-arrive { animation: none; }
+@keyframes corecat-arrive { from { opacity: 0; } }
 @keyframes corecat-turn { to { rotate: 360deg; } }
 
 /* the things themselves, carried (lib/drag.ts `carry`): hidden where they are, a see-through copy of each under the pointer */

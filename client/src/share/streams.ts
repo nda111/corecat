@@ -8,6 +8,9 @@
 //
 // A viewer's changes are refused by the server (403); they shouldn't be made (the app's to stop), but one made just as the account became
 // a viewer is dropped by its engine and the share's data taken again from the server in its place (`onRefused` tells the app).
+//
+// Signed out (the hub let go of the server): as the account's engine, each share's changes not sent yet kept for the account, its
+// place here no one's, the list forgotten (`forget()`; done by itself as the hub says so).
 import { hub } from '../app'
 import { createSync, type Keep, type Kept, type Local, type SyncStatus } from '../sync'
 import type { Call, ShareRef } from './api'
@@ -102,7 +105,31 @@ export function createShareStreams<D, C>(o: ShareStreamsOptions<D, C>) {
   }
   const soon = (ms = 200) => { clearTimeout(timer); timer = window.setTimeout(() => { if (running) void refresh().catch(console.warn) }, ms) }
 
+  /** Signed out: every share's engine stopped, what each hadn't sent kept for the account (sent when it's back), the list forgotten */
+  async function forget() {
+    const was = account
+    running = false
+    clearTimeout(timer)
+    offs.splice(0).forEach((f) => f())
+    for (const [id, e] of [...engines]) { await e.forget(); stopEngine(id) }
+    // (those whose engines weren't running: their keep, as an engine's forget leaves it)
+    for (const id of refs.keys()) {
+      const keep = o.keep(id)
+      const k = await keep.load().catch(() => undefined)
+      if (!k?.account) continue
+      const held = { ...k.held }
+      if (k.pending.length) held[k.account] = [...(held[k.account] ?? []), ...k.pending]
+      await keep.save({ account: '', seq: 0, copied: 0, pending: [], ...(Object.keys(held).length && { held }) })
+    }
+    refs = new Map()
+    account = ''
+    me = null
+    if (was) await o.list.save({ account: '', refs: [] })
+    told()
+  }
+
   return {
+    forget,
     /** Once the account's own data is in step (its engine started): the shares followed from then on */
     async start() {
       if (running) return
@@ -113,6 +140,7 @@ export function createShareStreams<D, C>(o: ShareStreamsOptions<D, C>) {
       running = true
       offs.push(hub.on('server', (kind) => { if (kind === 'shares') soon() }))
       offs.push(hub.on('reset', () => soon()))
+      offs.push(hub.on('change', (s) => { if (!s.server && s.hub) void forget() }))
       await refresh().catch((e) => { console.warn('shares:', e); soon(15_000) })
       // (the list as it was, if it couldn't be asked: those known go on)
       for (const r of refs.values()) startEngine(r)
