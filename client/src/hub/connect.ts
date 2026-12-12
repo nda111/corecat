@@ -39,14 +39,17 @@ export async function startConnect(server: string, returnTo: string, back: strin
 }
 
 export class ConnectError extends Error {
-  constructor(public reason: 'denied' | 'state' | 'expired' | 'server', message: string) { super(message) }
+  /** `back`: where the connecting was started from, when it's known to be this browser's (turned down on the server: to go back there) */
+  constructor(public reason: 'denied' | 'state' | 'expired' | 'server', message: string, public back?: string) { super(message) }
 }
 
 /** Back from the server's sign-in (`search`: /connected's ?code=...&state=...): the code for a token, kept. Where to go next: `back`. */
 export async function finishConnect(search: string): Promise<{ back: string; connection: Connection }> {
   const q = new URLSearchParams(search), p = pending()
   keepPending(null)
-  if (q.get('error') === 'access_denied') throw new ConnectError('denied', 'turned down on the server')
+  // (turned down: back where it was started from, if it was this browser's connecting (its state), so the page can go back there)
+  if (q.get('error') === 'access_denied')
+    throw new ConnectError('denied', 'turned down on the server', p && p.state === q.get('state') ? p.back : undefined)
   if (!p || p.state !== q.get('state')) throw new ConnectError('state', 'not the connection this browser started')
   if (Date.now() - p.at > 10 * 60_000) throw new ConnectError('expired', 'started too long ago: start again')
   const r = await serverFetch(`${p.server}/api/core/token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: q.get('code'), verifier: p.verifier }) })
