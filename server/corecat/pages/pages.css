@@ -51,7 +51,7 @@ p { margin: 0 0 14px; }
 .small { font-size: 12.5px; }
 label { display: block; font-weight: 600; margin: 0 0 12px; }
 label .muted { font-weight: 400; }
-input[type=text], input[type=password], input[type=number], select {
+input[type=text], input[type=password], select {
   display: block; width: 100%; margin-top: 5px; font: inherit; color: inherit; background: var(--panel-2);
   border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; transition: border-color .16s ease;
 }
@@ -158,23 +158,29 @@ input[type=checkbox]::before, input[type=radio]::before {
 }
 input[type=radio]::before { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); mask: none; }
 input:checked::before { transform: scale(1); }
-/* number fields: − / + beside the value, as the dashboard's (see stepper in pages.js) */
+/* number fields, as corecat's NumberInput: typed, up and down arrows stacked on the right (see stepper in pages.js) */
 .stepper {
-  display: flex; align-items: stretch; margin-top: 5px; border: 1px solid var(--border); border-radius: 8px;
+  position: relative; display: flex; align-items: stretch; margin-top: 5px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--panel-2); overflow: hidden; transition: border-color .16s ease;
 }
 .stepper:hover { border-color: color-mix(in srgb, var(--border), var(--text) 18%); }
 .stepper:focus-within { border-color: var(--accent); }
-.stepper input { flex: 1; min-width: 0; margin: 0; border: 0; border-radius: 0; background: transparent; font-variant-numeric: tabular-nums; appearance: textfield; }
-.stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.stepper input { flex: 1; min-width: 0; margin: 0; border: 0; border-radius: 0; background: transparent; font-variant-numeric: tabular-nums; }
+.step-arrows { flex: none; display: flex; flex-direction: column; width: 26px; border-left: 1px solid var(--border); }
 .step-btn {
-  flex: none; display: grid; place-items: center; width: 34px; padding: 0; border: 0; border-left: 1px solid var(--border);
-  background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; transition: background-color .16s ease, color .16s ease;
+  flex: 1; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer;
+  transition: background-color .15s ease, color .15s ease;
 }
+.step-btn + .step-btn { border-top: 1px solid var(--border); }
 .step-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.step-btn span { transition: transform .18s cubic-bezier(.34, 1.32, .64, 1); }
-.step-btn:active:not(:disabled) span { transform: scale(.78); transition-duration: .06s; }
 .step-btn:disabled { opacity: .35; cursor: default; }
+/* a number rolling (pages.js rollText, rollInput): the old one out, the new one in, in one cell; over a field, the
+   field's own text hidden meanwhile */
+.roll, .roll-over { display: inline-grid; overflow: hidden; vertical-align: bottom; font-variant-numeric: tabular-nums; }
+.roll > span, .roll-over > span { grid-area: 1 / 1; white-space: pre; }
+.roll-over { position: absolute; align-items: center; pointer-events: none; box-sizing: border-box; }
+.rolling > input { color: transparent; }
+.rolling > .step-zero { opacity: 0 !important; }
 /* a user's role: two choices side by side, the one they have filled in */
 .seg { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; width: max-content; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 /* (its own width, not the narrowest the table would give it: its two halves alike, each the longer word's, the
@@ -535,9 +541,8 @@ th > span { display: inline-block; } /* (a column head, to slide as its column m
 /* the record's pages: ‹ [n] / N › under it */
 .ev-pager { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .ev-pager .btn { min-width: 32px; justify-content: center; font-size: 15px; line-height: 1; }
-.ev-page { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
-.ev-page input { margin: 0; padding: 4px 6px; text-align: center; appearance: textfield; font-variant-numeric: tabular-nums; }
-.ev-page input::-webkit-inner-spin-button, .ev-page input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.ev-page { position: relative; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.ev-page input { margin: 0; padding: 4px 6px; text-align: center; font-variant-numeric: tabular-nums; }
 .event { display: grid; grid-template-columns: 150px minmax(120px, 1fr) minmax(100px, .8fr) minmax(140px, 1fr); gap: 12px; align-items: start; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; } /* (each column from the top of the row, however many lines one takes) */
 .event:last-child { border-bottom: 0; }
 .event.bad .ev-what { color: var(--danger); }

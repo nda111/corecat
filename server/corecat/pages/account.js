@@ -1,5 +1,5 @@
 // Your account: who you are, your password, signing out (here or on your other devices)
-import { turnRows, $, api, appear, tint, date, deviceName, eventBad, eventDetail, eventLabel, eventMark, eventTime, eventWords, groupEvents, withDays, flip, fold, h, live, modal, reveal, say, t, toast } from './pages.js';
+import { pageField, rollText, turnRows, $, api, appear, tint, date, deviceName, eventBad, eventDetail, eventLabel, eventMark, eventTime, eventWords, groupEvents, withDays, flip, fold, h, live, modal, reveal, say, t, toast } from './pages.js';
 
 const me = await api('me');
 $('#who').textContent = t('signedInAs', { name: me.username });
@@ -300,12 +300,9 @@ async function myEvents(to = null) {
 // the pages: shown once there are more than five
 function pagerShows(page, pages) {
   const input = $('#my-ev-page');
-  if (document.activeElement !== input) input.value = page;
   input.max = pages;
-  if ($('#my-ev-pages').textContent !== String(pages)) {
-    $('#my-ev-pages').textContent = pages;
-    if (!$('#my-ev-pager').hidden) $('#my-ev-pages').animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.22, 1, .36, 1)' });
-  }
+  pageField(input, page, pages);
+  if ($('#my-ev-pager').hidden) $('#my-ev-pages').textContent = $('#my-ev-pages').dataset.n = pages; else rollText($('#my-ev-pages'), pages);
   input.style.width = `${String(pages).length + 3.2}ch`;
   $('#my-ev-prev').disabled = page <= 1;
   $('#my-ev-next').disabled = page >= pages;
@@ -324,6 +321,7 @@ const goMyPage = () => {
 $('#my-ev-page').addEventListener('change', goMyPage);
 $('#my-ev-page').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); goMyPage(); e.target.select(); } });
 $('#my-ev-page').addEventListener('focus', (e) => e.target.select());
+$('#my-ev-page').addEventListener('keydown', (e) => { const k = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (k) { e.preventDefault(); const to = myPage + k; if (to >= 1 && to <= (+e.target.max || 1)) myEvents(to); } });
 await myEvents();
 $('#others').addEventListener('click', async () => {
   await api('me/logout-others', { method: 'POST' });

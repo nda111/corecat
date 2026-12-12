@@ -1,5 +1,5 @@
 // The admin page: users, sign-up and invitations, security, the server and its apps
-import { turnRows, appear, freshen, live, tint, $, api, bytes, date, deviceName, eventBad, eventDetail, eventLabel, eventMark, eventTime, eventWords, groupEvents, withDays, flip, fold, h, modal, randomPassword, reveal as showPage, say, stepper, t, toast } from './pages.js';
+import { pageField, rollInput, rollText, turnRows, appear, freshen, live, tint, $, api, bytes, date, deviceName, eventBad, eventDetail, eventLabel, eventMark, eventTime, eventWords, groupEvents, withDays, flip, fold, h, modal, randomPassword, reveal as showPage, say, stepper, t, toast } from './pages.js';
 
 const me = await api('me');
 const newPasswords = new Map(); // (a user's new password, shown in place of its button until the page loads again)
@@ -269,9 +269,10 @@ async function settings() {
   for (const [k, sel] of Object.entries(NUMBERS)) {
     const input = $(sel);
     if (input.value === String(s[k]) || document.activeElement === input || saving.has(k) || steppers[k].pending()) continue;
+    const was = input.value;
     input.value = s[k];
     steppers[k].sync();
-    if (shown) freshen(input.parentElement.classList.contains('zero') ? input.parentElement.querySelector('.step-zero') : input);
+    if (shown) rollInput(input, was, (v) => (+v === 0 && input.parentElement.querySelector('.step-zero') ? [input.parentElement.querySelector('.step-zero').textContent, 'muted'] : [v, '']));
   }
 }
 // (saved: said a while where it's kept room for, then it fades)
@@ -506,12 +507,9 @@ async function events(to = null) {
   $('#ev-cols').hidden = !r.events.length; // (the column heads: over rows only)
   // the pages: shown once there's more than one
   const input = $('#ev-page');
-  if (document.activeElement !== input) input.value = page;
   input.max = pages;
-  if ($('#ev-pages').textContent !== String(pages)) {
-    $('#ev-pages').textContent = pages;
-    if (!$('#ev-pager').hidden) $('#ev-pages').animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: GLIDE });
-  }
+  pageField(input, page, pages);
+  if ($('#ev-pager').hidden) $('#ev-pages').textContent = $('#ev-pages').dataset.n = pages; else rollText($('#ev-pages'), pages);
   input.style.width = `${String(pages).length + 3.2}ch`;
   $('#ev-prev').disabled = page <= 1;
   $('#ev-next').disabled = page >= pages;
@@ -540,6 +538,7 @@ const goPage = () => {
 $('#ev-page').addEventListener('change', goPage);
 $('#ev-page').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); goPage(); e.target.select(); } });
 $('#ev-page').addEventListener('focus', (e) => e.target.select());
+$('#ev-page').addEventListener('keydown', (e) => { const k = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (k) { e.preventDefault(); const to = evPage + k; if (to >= 1 && to <= (+e.target.max || 1)) events(to); } });
 $('#ev-user').addEventListener('change', (e) => {
   // (the chosen one fades in over the field, as the record below changes to it)
   e.target.animate([{ color: 'transparent' }, { color: getComputedStyle(e.target).color }], { duration: 220, easing: 'ease-out' });

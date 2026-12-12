@@ -367,43 +367,136 @@ export function modal({ title, text = '', ok, danger = false, input = null, pass
   });
 }
 
-// Number fields: − / + beside the value; the wheel over it steps it too; a step slides the new value in from
-// the side it came. Changes are announced as a 'change' (once a burst of steps settles). `zero`: what 0 means,
-// said in its place (as the apps' "Off").
+// A number that changes by a step rolls, as corecat's RollingNumber: a bigger one comes in from above, pushing the
+// last one down; a smaller one from below. Still when the system asks for less motion. (Typed numbers don't roll.)
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ROLL = { duration: 260, easing: 'cubic-bezier(.22, 1, .36, 1)' };
+const isNum = (v) => v !== '' && v != null && Number.isFinite(+v);
+function rollIn(box, from, to, way, cls = '') {
+  const old = h('span', { class: cls.split(' ')[0] || '' }, String(from)), now = h('span', { class: cls.split(' ')[1] || '' }, String(to));
+  box.replaceChildren(old, now);
+  const off = way >= 0 ? '100%' : '-100%', on = way >= 0 ? '-100%' : '100%';
+  old.animate([{ transform: 'none', opacity: 1 }, { transform: `translateY(${off})`, opacity: 0 }], { ...ROLL, fill: 'forwards' });
+  return now.animate([{ transform: `translateY(${on})`, opacity: 0 }, { transform: 'none', opacity: 1 }], ROLL).finished.catch(() => {});
+}
+// A number shown as text (a count, the pages' total): set, rolling from the one it was
+export function rollText(el, to) {
+  const from = el.dataset.n ?? el.textContent;
+  to = String(to);
+  if (from === to) return;
+  el.dataset.n = to;
+  if (still() || !el.isConnected || !isNum(from) || !isNum(to)) { el.textContent = to; return; }
+  el.classList.add('roll');
+  el.setAttribute('aria-label', to);
+  rollIn(el, from, to, Math.sign(+to - +from)).then(() => { if (el.dataset.n === to) { el.classList.remove('roll'); el.removeAttribute('aria-label'); el.textContent = to; } });
+}
+// A field whose value was just stepped (from `from`): its text rolls in, over the field's own (hidden meanwhile). Its
+// parent holds it (position: relative). `shown`: the text for a value (the stepper's "Off" for 0)
+export function rollInput(input, from, shown = (v) => [v, '']) {
+  const to = input.value;
+  if (from === to || still() || !isNum(from) || !isNum(to)) return;
+  let over = input._roll;
+  if (!over) over = input._roll = h('span', { class: 'roll-over', 'aria-hidden': 'true' });
+  const cs = getComputedStyle(input);
+  Object.assign(over.style, { left: `${input.offsetLeft}px`, top: `${input.offsetTop}px`, width: `${input.offsetWidth}px`, height: `${input.offsetHeight}px`,
+    padding: cs.padding, font: cs.font, justifyItems: { center: 'center', right: 'end', end: 'end' }[cs.textAlign] || 'start' });
+  input.after(over);
+  input.parentElement.classList.add('rolling');
+  const [a, ac] = shown(from), [b, bc] = shown(to);
+  const turn = (input._turn = (input._turn || 0) + 1);
+  rollIn(over, a, b, Math.sign(+to - +from), `${ac} ${bc}`);
+  setTimeout(() => { if (input._turn === turn) { input.parentElement.classList.remove('rolling'); over.remove(); } }, 400);
+}
+// A record's page field (‹ the page / pages ›): shows `page`, rolling when it stepped (by ‹ ›, or ↑↓ in it); a number
+// being typed in it is left alone
+export function pageField(input, page, pages) {
+  const was = input.value;
+  if (document.activeElement !== input || was === input.dataset.page) {
+    input.value = page;
+    rollInput(input, was);
+  }
+  input.dataset.page = String(page);
+  input.setAttribute('aria-valuenow', page);
+  input.setAttribute('aria-valuemin', 1);
+  input.setAttribute('aria-valuemax', pages);
+}
+const chevron = (d) => `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+
+// A number field, as corecat's NumberInput (look "arrows"): typed, or stepped by its up and down arrows (held: on and
+// on) or the keys (↑↓, Page Up and Down: by 10); stepped, it rolls (see rollInput), typed it doesn't. Changes are
+// announced as a 'change' (once a burst of steps settles; typed: on leaving the field, kept within its min and max).
+// `zero`: what 0 means, said in its place (as the apps' "Off").
 // (`delay`: how long after the last step it's saved; `pending()`: a step not saved yet)
 export function stepper(input, { zero = null, delay = 400 } = {}) {
   const wrap = h('div', { class: 'stepper' });
   input.replaceWith(wrap);
+  // (a text field, as NumberInput's: the browser's own number field steps by itself, without the roll)
+  input.type = 'text';
+  input.inputMode = 'numeric';
+  input.setAttribute('role', 'spinbutton');
+  input.autocomplete = 'off';
+  // (named by the label it's in, as before)
   const zeroLabel = zero ? h('span', { class: 'step-zero' }, zero) : null;
-  let timer = null;
+  const lo = () => (input.min !== '' ? +input.min : -Infinity), hi = () => (input.max !== '' ? +input.max : Infinity);
+  const fit = (v) => Math.max(lo(), Math.min(hi(), Math.round(v)));
+  let timer = null, good = input.value;
   const changed = () => { clearTimeout(timer); timer = setTimeout(() => { timer = null; input.dispatchEvent(new Event('change', { bubbles: true })); }, delay); };
   const sync = () => {
-    down.disabled = input.min !== '' && +input.value <= +input.min;
-    up.disabled = input.max !== '' && +input.value >= +input.max;
-    if (zero) wrap.classList.toggle('zero', input.value !== '' && +input.value === 0);
+    const v = +input.value, known = isNum(input.value);
+    if (known) good = input.value;
+    down.disabled = known && v <= lo();
+    up.disabled = known && v >= hi();
+    if (known) input.setAttribute('aria-valuenow', v); else input.removeAttribute('aria-valuenow');
+    if (Number.isFinite(lo())) input.setAttribute('aria-valuemin', lo());
+    if (Number.isFinite(hi())) input.setAttribute('aria-valuemax', hi());
+    if (zero) wrap.classList.toggle('zero', known && v === 0);
   };
-  const step = (dir) => {
+  const shown = (v) => (zero && +v === 0 && document.activeElement !== input ? [zero, 'muted'] : [v, '']);
+  const step = (k) => {
     const before = input.value;
-    if (dir > 0) input.stepUp(); else input.stepDown();
-    if (input.value === before) return;
+    const next = String(fit((isNum(before) ? +before : Math.max(0, lo())) + k));
+    if (next === before) return false;
+    input.value = next;
     sync();
-    const shows = wrap.classList.contains('zero') && document.activeElement !== input ? zeroLabel : input;
-    shows.animate([{ transform: `translateY(${dir * -7}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.34, 1.32, .64, 1)' });
+    rollInput(input, before, shown);
     changed();
+    return true;
   };
-  const button = (dir, label) => h('button', { type: 'button', class: 'step-btn', tabindex: '-1', 'aria-hidden': 'true',
-    onpointerdown: (e) => { e.preventDefault(); step(dir); } }, h('span', {}, label));
-  const down = button(-1, '−'), up = button(1, '+');
-  let acc = 0;
-  wrap.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    acc += e.deltaY;
-    if (Math.abs(acc) < 40) return;
-    step(acc < 0 ? 1 : -1);
-    acc = 0;
-  }, { passive: false });
-  input.addEventListener('input', sync);
-  wrap.append(input, ...(zeroLabel ? [zeroLabel] : []), down, up);
+  let hold = null;
+  const stop = () => clearTimeout(hold);
+  const button = (k, path) => {
+    const b = h('button', { type: 'button', class: 'step-btn', tabindex: '-1', 'aria-hidden': 'true' });
+    b.innerHTML = chevron(path);
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      stop();
+      if (!step(k)) return;
+      const again = (wait) => { hold = setTimeout(() => { if (step(k)) again(60); }, wait); };
+      again(400);
+      window.addEventListener('pointerup', stop, { once: true });
+      window.addEventListener('pointercancel', stop, { once: true });
+    });
+    return b;
+  };
+  const up = button(1, 'M6 15l6-6 6 6'), down = button(-1, 'M6 9l6 6 6-6');
+  input.addEventListener('keydown', (e) => {
+    const k = { ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key];
+    if (k) { e.preventDefault(); step(k); }
+  });
+  // (typed: digits only; left (or Enter): within its min and max, or back to the last good one when it isn't a number)
+  input.addEventListener('input', () => {
+    const clean = input.value.replace(lo() >= 0 ? /[^\d]/g : /[^\d-]/g, '');
+    if (clean !== input.value) input.value = clean;
+    sync();
+  });
+  input.addEventListener('change', (e) => {
+    if (timer) return; // (ours, a burst of steps settling: already within)
+    const fixed = isNum(input.value) ? String(fit(+input.value)) : good;
+    if (fixed !== input.value) { input.value = fixed; sync(); }
+  }, true);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === input) input.blur(); });
+  wrap.append(input, ...(zeroLabel ? [zeroLabel] : []), h('span', { class: 'step-arrows' }, up, down));
   sync();
   return { sync, pending: () => timer != null };
 }
