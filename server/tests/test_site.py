@@ -103,6 +103,17 @@ r = at(on, 'pdfcat.example.com', '/')
 check(r.status_code == 404 and b"can't be opened at this address" in r.content and b'pdfcat.ghyeok.com' in r.content,
       "an app of the site whose plugin has no pages: said so, and where it opens")
 
+# an app whose pages may be framed anywhere (pdfcat's viewer, in a PDF's own tab, file: ones too): no frame-ancestors for them; the
+# hub's and the other apps' as they were, its API as ever
+pdfcat.web, pdfcat.framed = build({'index.html': '<!doctype html><title>pdfcat</title>'}), True
+framed = server(site_hub=HUB + '/', site_apps=(f'tabcat={TAB}', f'pdfcat={PDF}'), hub_web=str(HUB_WEB), public_url=SERVER)
+r = at(framed, 'pdfcat.example.com', '/')
+check(r.status_code == 200 and b'<title>pdfcat</title>' in r.content and 'content-security-policy' not in r.headers and 'x-frame-options' not in r.headers
+      and r.headers.get('x-content-type-options') == 'nosniff', "an app framed anywhere (App(framed=True)): its pages with no frame-ancestors")
+check(at(framed, 'tabcat.example.com', '/').headers.get('content-security-policy') == "frame-ancestors 'self'"
+      and at(framed, 'pdfcat.example.com', '/api/core/server').status_code == 404 and at(framed, 'hub.example.com', '/hub/').headers.get('content-security-policy') == f"frame-ancestors 'self' {TAB} {PDF}", "the others' as they were")
+pdfcat.web, pdfcat.framed = None, False
+
 described = {'hub': HUB, 'apps': {'tabcat': TAB, 'pdfcat': PDF}, 'server': SERVER}
 for host in ('hub.example.com', 'tabcat.example.com', 'pdfcat.example.com', 'cats.example.com', '127.0.0.1:8000'):
     r = at(on, host, '/_corecat/site.json')

@@ -4,6 +4,13 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.2.2 (2026-12-13)
+
+**corecat-server**
+- An app's plugin may say its pages can be framed by any page, a `file:` one too (`App(..., framed=True)`): at the server's own
+  site they're then sent with no `frame-ancestors`. pdfcat's extension shows its viewer in a PDF's own tab this way, which the
+  site refused before ("refused to connect"). The hub's pages, other apps' and the API are as they were.
+
 ## 1.2.1 (2026-12-13)
 
 **@corecat/ui**

@@ -115,10 +115,14 @@ def install(app, config, plugins, server_url):
         return {'hub': site.hub, 'apps': dict(site.apps), 'server': server_url() or None}
 
     def headers(who: str) -> dict:
-        # (the hub's pages framed by the apps of this site only (its iframe in each); an app's by none but itself)
+        # (the hub's pages framed by the apps of this site only (its iframe in each); an app's by none but itself, unless the app says
+        # its pages may be framed anywhere (App(framed=True)): then no frame-ancestors at all, as a CSP `*` doesn't take a file: page)
+        out = {'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin'}
+        a = plugins.apps.get(who) if who != 'hub' else None
+        if a is not None and a.framed:
+            return out
         frames = ' '.join(["'self'", *site.apps.values()]) if who == 'hub' else "'self'"
-        return {'Content-Security-Policy': f'frame-ancestors {frames}', 'X-Content-Type-Options': 'nosniff',
-                'Referrer-Policy': 'strict-origin-when-cross-origin'}
+        return {'Content-Security-Policy': f'frame-ancestors {frames}', **out}
 
     async def pages(scope, receive, send):
         """A request at the hub's or an app's address: a file of its build, site.json, or 'not here'."""
