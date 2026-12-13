@@ -338,6 +338,49 @@ $('#pw-form').addEventListener('submit', async (e) => {
     say($('#pw-msg'), t('changed'), 'ok');
   } catch (err) { say($('#pw-msg'), err.message, 'error'); }
 });
+// ---------- the vault password: changed here (the vault's key locked anew in this page, with the new one: nothing locked is
+// touched), or, forgotten, started anew. The server keeps no secret of it, and can't tell a wrong one: this page does ----------
+let vaultNow = null;
+const vaultTyped = () => ['#vault-old', '#vault-new', '#vault-again', '#vault-signin'].some((s) => $(s).value);
+async function vaultView() {
+  ({ vault: vaultNow } = await api('vault'));
+  $('#vault-note').textContent = t(vaultNow ? 'vaultSome' : 'vaultNone');
+  $('#vault-form').hidden = !vaultNow;
+}
+await vaultView();
+$('#vault-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const [old, now, again, password] = ['#vault-old', '#vault-new', '#vault-again', '#vault-signin'].map((s) => $(s).value);
+  if (!old || !now || !password) return say($('#vault-msg'), t('vaultEmpty'), 'error');
+  if (now !== again) return say($('#vault-msg'), t('vaultMismatch'), 'error');
+  const go = $('#vault-go'), label = go.textContent;
+  go.disabled = true; go.textContent = t('vaultChanging'); // (a second or two: the vault password is stretched, twice)
+  try {
+    const { changePassword, VaultError } = await import('./vault.js');
+    let next;
+    try { next = await changePassword(vaultNow, old, now); } catch (err) { return say($('#vault-msg'), err instanceof VaultError ? t('vaultWrong') : t('errGeneric', { detail: err.message }), 'error'); }
+    try {
+      await api('vault/change', { method: 'POST', body: { password, from: vaultNow.salt, vault: next } });
+      vaultNow = next;
+      e.target.reset();
+      say($('#vault-msg'), t('vaultChanged'), 'ok');
+    } catch (err) {
+      // (changed elsewhere meanwhile: the one there now, to start from; none: started anew there)
+      if (err.status === 409) { $('#vault-old').value = ''; await vaultView(); return say($('#vault-msg'), t('vaultMeanwhile'), 'error'); }
+      say($('#vault-msg'), err.status === 403 ? t('vaultSignInWrong') : err.message, 'error');
+    }
+  } finally { go.disabled = false; go.textContent = label; }
+});
+$('#vault-forgot').addEventListener('click', async () => {
+  const password = await modal({ title: t('vaultResetTitle'), text: t('vaultResetText'), password: true, ok: t('vaultResetGo'), danger: true });
+  if (!password) return;
+  try {
+    await api('vault/reset', { method: 'POST', body: { password } });
+    $('#vault-form').reset(); say($('#vault-msg'), '');
+    await vaultView();
+    toast(t('vaultResetDone'));
+  } catch (err) { say($('#vault-msg'), err.status === 403 ? t('vaultSignInWrong') : err.message, 'error'); }
+});
 // deleting this account: typed out first, as the dialog says (the last admin can't: the server says so)
 // (the server's only admin: no Delete button, a red word why in its place; made so, or no longer, elsewhere: the
 // one fades out as the other comes)
@@ -375,10 +418,13 @@ async function refreshMe() {
     box.animate([{ height: `${from}px` }, { height: `${box.offsetHeight}px` }], { duration: 300, easing: 'cubic-bezier(.22, 1, .36, 1)' }).finished.finally(() => { box.style.overflow = ''; });
     for (const el of box.children) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 60, fill: 'backwards' });
   }
-  await Promise.all([devices(true), myEvents()]);
+  // (the vault made, changed or started anew elsewhere: shown, unless it's being typed here)
+  await Promise.all([devices(true), myEvents(), vaultTyped() ? null : vaultView()]);
 }
 live({ me: refreshMe });
 reveal(); // (shown now its name's in: see reveal)
+// (come from an app's link to its vault password: there, once the page is drawn)
+if (location.hash === '#vault') requestAnimationFrame(() => { $('#vault').scrollIntoView({ block: 'center' }); if (vaultNow) $('#vault-old').focus({ preventScroll: true }); });
 
 // Something in the record that wasn't you: straight to what to do about it. The password: its form, the current one
 // to type (the form glides into view, lit a moment); other devices: signed out as from their own button (asked first)

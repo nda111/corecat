@@ -110,8 +110,10 @@ def install(c):
 
     # The account's vault: what its apps lock in the browser with a password of the account's own (not its sign-in password), so this
     # server can't read it (@corecat/client/vault). One for every app of the account. Kept here: its salt and its check (a known text
-    # locked with the key, for the browser to tell a right password), no secret. Made once, never changed here. Its vault password
-    # forgotten, the account may start anew (reset, with its own sign-in password): what was locked with the old one stays locked for good
+    # locked with the key, for the browser to tell a right password) and (v 2) the vault's own key, locked with what the vault password
+    # gives: nothing that opens without it. Made once. Its vault password changed on the account page (the key locked anew in the
+    # browser, sent with the account's sign-in password); forgotten, the account may start anew (reset, with its sign-in password):
+    # what was locked with the old one stays locked for good
     B64 = re.compile(r'^[A-Za-z0-9+/]+={0,2}$')
 
     def vault_of(u):
@@ -121,14 +123,22 @@ def install(c):
     def get_vault(request: Request):
         return {'vault': vault_of(need_user(request))}
 
+    def sealed(x):
+        return isinstance(x, dict) and set(x) == {'iv', 'data'} and all(isinstance(x[k], str) and 0 < len(x[k]) <= 256 and B64.match(x[k]) for k in x)
+
+    def a_vault(v, versions=(1, 2)):
+        """A vault's setup as it should be (v 1: corecat 1.1.0's, salt and check; v 2: and the key locked), nothing else in it."""
+        if not isinstance(v, dict) or v.get('v') not in versions:
+            return False
+        fields = {'v', 'salt', 'check'} | ({'key'} if v['v'] == 2 else set())
+        return (set(v) == fields and isinstance(v['salt'], str) and 0 < len(v['salt']) <= 64 and bool(B64.match(v['salt']))
+                and sealed(v['check']) and (v['v'] == 1 or sealed(v['key'])))
+
     @app.put('/api/core/vault')
     async def make_vault(request: Request):
         u = need_user(request)
         v = (await body(request)).get('vault')
-        check = v.get('check') if isinstance(v, dict) else None
-        ok = (isinstance(v, dict) and set(v) == {'v', 'salt', 'check'} and v['v'] == 1 and isinstance(v['salt'], str) and len(v['salt']) <= 64 and B64.match(v['salt'])
-              and isinstance(check, dict) and set(check) == {'iv', 'data'} and all(isinstance(check[k], str) and 0 < len(check[k]) <= 256 and B64.match(check[k]) for k in check))
-        if not ok:
+        if not a_vault(v):
             raise HTTPException(400, 'not a vault')
         with db.lock:
             # (one already, made in another browser meanwhile: that one stays, and is given back)
@@ -137,6 +147,27 @@ def install(c):
                 return JSONResponse({'detail': 'there is one already', 'vault': json.loads(have)}, 409)
             db.run('update users set vault = ? where id = ?', json.dumps(v, separators=(',', ':')), u['id'])
         log('vault_made', request, user=u)
+        return {'vault': v}
+
+    @app.post('/api/core/vault/change')
+    async def change_vault(request: Request):
+        # (the vault password changed, in the browser: the vault's key locked anew with the new one. The account's sign-in password
+        # first, as a session left open mustn't swap the vault for one only someone else knows. `from`: the salt it was made from)
+        u = await with_password(request)
+        b = await body(request)
+        v = b.get('vault')
+        if not a_vault(v, versions=(2,)):
+            raise HTTPException(400, 'not a vault')
+        with db.lock:
+            have = db.one('select vault from users where id = ?', u['id'])['vault']
+            there = json.loads(have) if have else None
+            # (none, or changed elsewhere meanwhile: the one there given back, for the page to start from)
+            if not there or there.get('salt') != b.get('from'):
+                return JSONResponse({'detail': 'the vault changed meanwhile', 'vault': there}, 409)
+            if v['check'] != there['check']:
+                raise HTTPException(400, 'not the same vault')  # (the same key, locked anew: its check is the same)
+            db.run('update users set vault = ? where id = ?', json.dumps(v, separators=(',', ':')), u['id'])
+        log('vault_changed', request, user=u)
         return {'vault': v}
 
     @app.post('/api/core/vault/reset')

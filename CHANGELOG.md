@@ -4,6 +4,20 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.2.0 (2026-12-13)
+
+**corecat-server**
+- The vault password can be changed on the account page, where the account's other security settings are. You type the current
+  vault password, the new one twice, and your sign-in password. Nothing locked has to be locked again, in any app. "Forgot your vault
+  password?" starts the vault anew there, for every app. Both are in the security activity.
+- `POST /api/core/vault/change` (the account's sign-in password, and the salt the change was made from: a 409 if it changed
+  meanwhile). Only from the account page, not with a hub's token. `PUT` takes the new vaults as well as 1.1.0's.
+
+**@corecat/client**
+- A vault now has a key of its own, kept locked with what the vault password gives, so the password can change without the key
+  (`changePassword`). Vaults made by 1.1.0 still open, and changing their password keeps what they locked.
+- `accountPage('vault')`: the address of the account page on the account's server, for an app's account dialog to link to.
+
 ## 1.1.0 (2026-12-13)
 
 **corecat-server**

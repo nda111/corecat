@@ -78,6 +78,7 @@ t = TestClient(app, client=('192.0.2.13', 1), headers={'Origin': HUB, 'Sec-Fetch
 check(t.get('/api/core/me').json()['username'] == 'ann', 'its account: /api/core/me')
 check(t.get('/api/core/vault').json() == {'vault': None} and t.put('/api/core/vault', json={'vault': {'v': 1, 'salt': 'YWJj', 'check': {'iv': 'YWJj', 'data': 'YWJj'}}}).status_code == 200
       and t.get('/api/core/vault').json()['vault']['salt'] == 'YWJj', "the account's vault (salt and check): read, and made once, with the token")
+check(t.post('/api/core/vault/change', json={'password': 'x', 'from': 'YWJj', 'vault': {}}).status_code == 403, "but its vault password changed only on the account page, not with a token")
 r = t.post('/api/tabcat/sync/ops', json={'device': 'hub', 'ops': [{'id': 'h1', 'body': {'x': 1}}]})
 check(r.status_code == 200 and a.get('/api/tabcat/sync/state').json()['head'] == 1, "an app's API, from another site, with it: the account's data, the same as its browsers'")
 check(t.get('/api/bibcat/files').status_code == 200 and t.put('/api/tabcat/tabs', json={'device': 'hubtab', 'name': 'hub', 'windows': [{'tabs': [{'url': 'https://a.example/'}]}]}).status_code == 200,

@@ -45,6 +45,21 @@
         <div class="row end"><button type="submit" class="btn primary" data-t="change">Change</button></div>
       </form>
       <hr>
+      <!-- the vault password: one for every app, what they lock with it locked in the browser (this server can't read it); changed here
+           (the vault's key locked anew in this page, nothing locked touched), or started anew if forgotten -->
+      <section id="vault">
+        <h2 data-t="vaultTitle">Vault password</h2>
+        <p class="muted small" id="vault-note"></p>
+        <form id="vault-form" novalidate hidden>
+          <label><span data-t="vaultOld">Current vault password</span><input type="password" id="vault-old" autocomplete="off"></label>
+          <label><span data-t="vaultNew">New vault password</span><input type="password" id="vault-new" autocomplete="off"></label>
+          <label><span data-t="vaultAgain">New vault password again</span><input type="password" id="vault-again" autocomplete="off"></label>
+          <label><span data-t="vaultSignIn">Your sign-in password</span><input type="password" id="vault-signin" autocomplete="current-password"></label>
+          <p class="msg" id="vault-msg"></p>
+          <div class="row end"><button type="button" class="link-btn" id="vault-forgot" data-t="vaultForgot">Forgot your vault password?</button><span class="grow"></span><button type="submit" class="btn primary" id="vault-go" data-t="change">Change</button></div>
+        </form>
+      </section>
+      <hr>
       <!-- two-step sign-in (optional): the authenticator app's code after the password -->
       <h2 data-t="twofa">Two-step sign-in</h2>
       <div id="twofa"></div>

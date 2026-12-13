@@ -212,8 +212,20 @@ check(other.get('/api/core/vault').json() == {'vault': None}, "another account's
 other.put('/api/core/vault', json={'vault': VAULT})
 check(other.post('/api/core/vault/reset', json={'password': 'wrong one'}).status_code == 403 and other.get('/api/core/vault').json()['vault'] == VAULT, "forgotten, started anew: not without the account's own password")
 check(other.post('/api/core/vault/reset', json={'password': 'vaultless1'}).json() == {'vault': None} and other.get('/api/core/vault').json() == {'vault': None}, 'with it: gone')
-check(other.put('/api/core/vault', json={'vault': {**VAULT, 'salt': 'bmV3'}}).status_code == 200 and other.get('/api/core/vault').json()['vault']['salt'] == 'bmV3', 'and made anew')
+V2 = {**VAULT, 'v': 2, 'salt': 'bmV3', 'key': {'iv': 'aXZpdml2aXZpdml2', 'data': 'bG9ja2VkIGtleQ=='}}
+check(other.put('/api/core/vault', json={'vault': V2}).status_code == 200 and other.get('/api/core/vault').json()['vault'] == V2, 'and made anew (a vault of 1.2.0: its key locked in it too)')
+check(other.put('/api/core/vault', json={'vault': {**V2, 'v': 1}}).status_code in (400, 409) and c.put('/api/core/vault', json={'vault': {**VAULT, 'v': 2}}).status_code == 400, 'a v 1 with a key, a v 2 without: not vaults')
 check(any(e['kind'] == 'vault_reset' for e in other.get('/api/core/me/events?limit=100').json()['events']), 'its starting anew: in the security record')
+# (its vault password changed, on the account page: the key locked anew in the browser, sent with the sign-in password)
+MOVED = {**V2, 'salt': 'bW92ZWQ=', 'key': {'iv': 'bmV3aXZuZXdpdg==', 'data': 'a2V5IGFnYWlu'}}
+ch = lambda **kw: other.post('/api/core/vault/change', json={'password': 'vaultless1', 'from': 'bmV3', 'vault': MOVED, **kw})
+check(ch(password='wrong one').status_code == 403 and other.get('/api/core/vault').json()['vault'] == V2, "changing it: not without the account's own sign-in password")
+r = ch(**{'from': 'b2xk'})
+check(r.status_code == 409 and r.json()['vault'] == V2, 'changed elsewhere meanwhile (another salt): refused, the one there given back')
+check(ch(vault={**MOVED, 'v': 1}).status_code == 400 and ch(vault={**MOVED, 'check': {'iv': 'eA==', 'data': 'eQ=='}}).status_code == 400, 'only to a v 2, of the same key (its check the same)')
+check(ch().json() == {'vault': MOVED} and other.get('/api/core/vault').json()['vault'] == MOVED, 'changed')
+check(ch().status_code == 409, 'and again from the old one: changed meanwhile')
+check(any(e['kind'] == 'vault_changed' for e in other.get('/api/core/me/events?limit=100').json()['events']), 'its change: in the security record')
 check(any(e['kind'] == 'vault_made' for e in c.get('/api/core/me/events?limit=100').json()['events']), 'its making: in the security record')
 
 

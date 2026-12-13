@@ -147,7 +147,7 @@ def make(app, config, db, plugins) -> SimpleNamespace:
     EVENT_KINDS = {
         'signin': ('login_ok', 'login_fail', 'login_locked', 'login_refused', 'twofa_fail', 'recovery_used', 'logout', 'logout_others', 'session_ended', 'rate_limited',
                    'connected', 'disconnected'),
-        'account': ('signup', 'password_changed', 'password_wrong', 'account_deleted', 'twofa_on', 'twofa_off', 'recovery_new', 'vault_made', 'vault_reset'),
+        'account': ('signup', 'password_changed', 'password_wrong', 'account_deleted', 'twofa_on', 'twofa_off', 'recovery_new', 'vault_made', 'vault_reset', 'vault_changed'),
         'admin': ('setup', 'user_added', 'role_changed', 'suspended', 'unsuspended', 'twofa_reset', 'password_reset', 'user_deleted', 'settings_changed',
                   'logout_all', 'invite_created', 'invite_deleted', 'db_moved', 'server_updated', 'tailscale_serve',
                   'backup_made', 'backup_deleted', 'backup_restored'),

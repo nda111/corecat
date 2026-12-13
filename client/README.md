@@ -59,7 +59,8 @@ Before something that could lose the account's data (a browser's put in its plac
 `onFirst(mine)` is a browser's own data meeting an account's. Shared workspaces and the mailbox: `@corecat/client/share`; data kept aside
 in this browser at a first connect: `@corecat/client/aside`. What an app locks in the browser before it goes to the server, with the
 account's vault password (one for every app; the server's core keeps only its salt and check): `@corecat/client/vault` (the dialog
-asking it: `@corecat/ui/components/vault-dialog`).
+asking it: `@corecat/ui/components/vault-dialog`). The vault password is changed, or the vault started anew, on the server's account
+page; an app links there with `accountPage('vault')` rather than having a form of its own.
 
 It's told at once when the data moves on elsewhere (the server's `head`, on the bus), sends what waited as soon as the server's back,
 sends a whole copy now and then (`copyEvery`), and a browser that had data of its own before it was ever connected starts the
