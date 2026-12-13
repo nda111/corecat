@@ -62,7 +62,7 @@ function Item({ id, label, held, quiet, onHold, onStep, children }: { id: string
           e.preventDefault()
           onStep(way)
         }}
-        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring grid h-8 w-6 shrink-0 cursor-grab touch-none place-items-center rounded-sm transition-colors outline-none focus-visible:ring-2 active:cursor-grabbing"
+        className="text-muted-foreground hover:text-foreground grid h-8 w-6 shrink-0 cursor-grab touch-none place-items-center rounded-sm transition-colors outline-none active:cursor-grabbing"
       >
         <GripVertical className="size-4" />
       </button>

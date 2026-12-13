@@ -4,6 +4,16 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.3.3 (2026-12-13)
+
+**@corecat/ui**
+- No thick ring, outline or coloured border shows on what has the focus, in corecat's parts or an app's:
+  - corecat's parts no longer draw one;
+  - styles.css keeps an app's own away too: its Tailwind focus rings and outlines, `border-ring`, and the browser's own outline.
+  - An app's plain CSS that draws a shadow in `var(--ring)` on focus gets the usual border's grey; the app should take that rule away
+    (tabcat's three).
+- The keyboard's place in a menu is still its background. In a list, it's what's picked (the ring round the list's cursor is gone).
+
 ## 1.3.2 (2026-12-13)
 
 **@corecat/ui**

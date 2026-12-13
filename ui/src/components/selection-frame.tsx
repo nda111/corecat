@@ -99,7 +99,7 @@ export function SelectionFrame({ value, onChange, min = { width: 0.05, height: 0
       </div>
       <div
         ref={group} role="group" tabIndex={0} aria-label={label} onKeyDown={keys} onPointerDown={(e) => drag(e, whole ? 'new' : 'move')}
-        className={cn('border-primary focus-visible:ring-primary/30 absolute border-[1.5px] outline-none focus-visible:ring-4', whole ? 'cursor-crosshair' : 'cursor-move', gliding)}
+        className={cn('border-primary absolute border-[1.5px] outline-none', whole ? 'cursor-crosshair' : 'cursor-move', gliding)}
         style={place}
       >
         {SIDES.map(([h, v], i) => (

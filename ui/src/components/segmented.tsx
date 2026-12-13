@@ -49,7 +49,7 @@ export function Segmented<T extends string>({ label, value, options, className, 
             onChange(options[next]!.value)
             e.currentTarget.parentElement!.querySelectorAll<HTMLElement>('[role=radio]')[next]!.focus()
           }}
-          className={cn('focus-visible:ring-ring relative grid min-h-6 w-8 place-items-center rounded-full transition-colors duration-200 outline-none focus-visible:ring-2', each === value ? 'text-primary' : 'text-muted-foreground hover:text-foreground')}
+          className={cn('relative grid min-h-6 w-8 place-items-center rounded-full transition-colors duration-200 outline-none', each === value ? 'text-primary' : 'text-muted-foreground hover:text-foreground')}
         >
           <Icon className="relative size-3.5" />
           {kinds && <span aria-hidden className="absolute right-1 bottom-1 border-[2.5px] border-transparent border-r-current border-b-current opacity-60" />}
@@ -128,7 +128,7 @@ function Pulled({ kinds: { label, across, value, options, onChoose }, on, onChan
                 setOpen(false)
               }}
               className={cn(
-                'focus-visible:ring-ring/50 hover:bg-accent flex h-9 items-center gap-2.5 rounded-md text-sm transition-colors duration-150 outline-none focus-visible:ring-3', across > 1 ? 'w-9 justify-center' : 'px-2.5',
+                'hover:bg-accent flex h-9 items-center gap-2.5 rounded-md text-sm transition-colors duration-150 outline-none', across > 1 ? 'w-9 justify-center' : 'px-2.5',
                 value === each && 'bg-selected text-primary hover:bg-selected', under === each && (value === each ? 'ring-primary/50 ring-2' : 'bg-accent'),
               )}
             >

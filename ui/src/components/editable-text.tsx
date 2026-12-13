@@ -36,7 +36,7 @@ export function EditableText({ value, label, tip, suffix, numeric, className, au
     <span
       ref={frame} title={tip}
       className={cn(
-        'ease-out-soft hover:border-input hover:bg-card focus-within:border-ring! focus-within:bg-card focus-within:ring-ring/25 inline-flex items-center rounded-md border border-transparent px-1.5 py-0.5 ring-3 ring-transparent transition-[color,background-color,border-color,box-shadow] duration-200',
+        'ease-out-soft hover:border-input hover:bg-card focus-within:bg-card inline-flex items-center rounded-md border border-transparent px-1.5 py-0.5 ring-3 ring-transparent transition-[color,background-color,border-color,box-shadow] duration-200',
         className,
       )}
     >

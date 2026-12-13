@@ -36,7 +36,7 @@ type Props<T extends string | null> = {
   className?: string
 }
 
-const chip = 'ease-out-soft focus-visible:ring-ring relative grid size-5 place-items-center overflow-hidden rounded-full ring-1 ring-black/15 transition-transform duration-150 outline-none hover:scale-120 focus-visible:ring-2'
+const chip = 'ease-out-soft relative grid size-5 place-items-center overflow-hidden rounded-full ring-1 ring-black/15 transition-transform duration-150 outline-none hover:scale-120'
 
 /** A colour: a spot of it opens a palette; in its corner, the one to begin with and a rainbow, behind which any other is mixed */
 export function ColorPicker<T extends string | null>({ value, onChange, preset, onLive, label, text, icon: Icon, className }: Props<T>) {
@@ -59,7 +59,7 @@ export function ColorPicker<T extends string | null>({ value, onChange, preset, 
       <Popover.Trigger asChild>
         <button
           type="button" data-color={value ?? 'none'} aria-label={`${label}: ${value ?? preset.label}`} title={label}
-          className={cn('border-input ease-out-soft focus-visible:ring-ring/50 hover:border-primary/60 flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-md border px-1.5 transition-[border-color,scale] duration-200 outline-none hover:scale-105 focus-visible:ring-3', className)}
+          className={cn('border-input ease-out-soft hover:border-primary/60 flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-md border px-1.5 transition-[border-color,scale] duration-200 outline-none hover:scale-105', className)}
         >
           {Icon && <Icon className="size-3.5" />}
           <span className="grid size-4.5 place-items-center rounded-full ring-1 ring-black/15 transition-colors duration-200" style={spot}>{shown ? null : none}</span>
@@ -87,10 +87,10 @@ export function ColorPicker<T extends string | null>({ value, onChange, preset, 
               ) : (
                 <>
                   <div className="mb-2.5 flex gap-1.5 border-b pb-2.5">
-                    <button type="button" aria-label={preset.label} aria-pressed={value === preset.color} onClick={() => choose(preset.color)} className="hover:bg-accent focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-xs transition-colors duration-200 outline-none focus-visible:ring-3">
+                    <button type="button" aria-label={preset.label} aria-pressed={value === preset.color} onClick={() => choose(preset.color)} className="hover:bg-accent flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-xs transition-colors duration-200 outline-none">
                       <span className={chip} style={{ background: preset.color ?? 'transparent' }}>{preset.color ? value === preset.color && <Mark /> : none}</span> <span className="truncate">{preset.label}</span>
                     </button>
-                    <button type="button" aria-label={text.custom} onClick={() => setMixing(true)} className="hover:bg-accent focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-xs transition-colors duration-200 outline-none focus-visible:ring-3">
+                    <button type="button" aria-label={text.custom} onClick={() => setMixing(true)} className="hover:bg-accent flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-xs transition-colors duration-200 outline-none">
                       <span className={chip} style={{ background: RAINBOW }} /> <span className="truncate">{text.custom}</span>
                     </button>
                   </div>
@@ -187,7 +187,7 @@ function Mixer({ value, text, onLive, onChange, onBack }: { value: string; text:
         const box = e.currentTarget.getBoundingClientRect()
         drag(e, (_, y) => ({ [part]: Math.max(0, Math.min(1, 1 - (y - box.top) / box.height)) }))
       }}
-      className="focus-visible:ring-ring/50 relative w-5 cursor-ns-resize touch-none rounded-full ring-1 ring-black/15 outline-none focus-visible:ring-3" style={{ background: `linear-gradient(to top, ${from}, ${full})` }}
+      className="relative w-5 cursor-ns-resize touch-none rounded-full ring-1 ring-black/15 outline-none" style={{ background: `linear-gradient(to top, ${from}, ${full})` }}
     >
       <Knob style={{ left: '50%', top: `${(1 - hsv[part]) * 100}%`, background: color }} />
     </div>
@@ -204,7 +204,7 @@ function Mixer({ value, text, onLive, onChange, onBack }: { value: string; text:
             // (from the top, clockwise)
             drag(e, (x, y) => ({ h: ((Math.atan2(x - box.left - box.width / 2, box.top + box.height / 2 - y) * 180) / Math.PI + 360) % 360 }))
           }}
-          className="focus-visible:ring-ring/50 relative size-36 shrink-0 cursor-crosshair touch-none rounded-full ring-1 ring-black/15 outline-none focus-visible:ring-3" style={{ background: RAINBOW }}
+          className="relative size-36 shrink-0 cursor-crosshair touch-none rounded-full ring-1 ring-black/15 outline-none" style={{ background: RAINBOW }}
         >
           <span aria-hidden className="border-popover absolute inset-7 rounded-full border-4" style={{ background: color }} />
           <Knob style={{ left: `${50 + 40 * Math.sin(a)}%`, top: `${50 - 40 * Math.cos(a)}%`, background: fromHsv({ h: hsv.h, s: 1, v: 1 }) }} />

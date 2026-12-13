@@ -105,7 +105,6 @@
 .ws-share svg { flex: none; width: 17px; height: 17px; }
 @media (hover: hover) { :root:not([data-touch]) .ws-share:hover { background: var(--accent); } }
 .ws-share:active { scale: .94; }
-.ws-share:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .ws-share-n { font-size: calc(12px * var(--fs, 1)); font-weight: 700; font-variant-numeric: tabular-nums; }
 /* what the account may do in one shared with it */
 .ws-readonly { align-self: center; flex: none; line-height: 1.4; display: inline-flex; margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: calc(11.5px * var(--fs, 1)); font-weight: 600;

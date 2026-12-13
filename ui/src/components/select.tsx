@@ -29,7 +29,7 @@ export function Select<T extends string>({ label, value, options, onChange, clas
     <ChoiceMenu label={label} value={value} options={options} side="bottom" onChange={onChange}>
       <button
         type="button" aria-label={label}
-        className={cn('group/select border-input bg-card hover:border-primary/45 hover:bg-selected/40 data-[state=open]:border-primary data-[state=open]:bg-selected/60 data-[state=open]:text-primary focus-visible:ring-ring/50 inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border pr-1.5 pl-2.5 text-xs font-medium shadow-xs transition-colors duration-200 outline-none focus-visible:ring-3', className)}
+        className={cn('group/select border-input bg-card hover:border-primary/45 hover:bg-selected/40 data-[state=open]:border-primary data-[state=open]:bg-selected/60 data-[state=open]:text-primary inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border pr-1.5 pl-2.5 text-xs font-medium shadow-xs transition-colors duration-200 outline-none', className)}
       >
         {(() => {
           const now = options.find((o) => o.value === value)

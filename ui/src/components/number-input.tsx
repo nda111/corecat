@@ -51,7 +51,7 @@ export function NumberInput({ value, min = -Infinity, max = Infinity, step = 1, 
         <button type="button" tabIndex={-1} aria-label={less} title={less} disabled={disabled || value <= min} className={button} onPointerDown={press(-1)}><Minus className="size-3.5" /></button>
         <span
           {...aria} tabIndex={disabled ? -1 : 0} onKeyDown={keys}
-          className="focus-visible:ring-ring/50 min-w-[2ch] rounded-sm px-0.5 text-center text-sm outline-none focus-visible:ring-[3px]"
+          className="min-w-[2ch] rounded-sm px-0.5 text-center text-sm outline-none"
         >
           <RollingNumber value={value} />
         </span>
@@ -62,7 +62,7 @@ export function NumberInput({ value, min = -Infinity, max = Infinity, step = 1, 
 
   const arrow = 'text-muted-foreground hover:bg-accent hover:text-foreground grid flex-1 place-items-center px-1 transition-colors duration-150 disabled:pointer-events-none'
   return (
-    <span data-number-input="arrows" className={cn('border-input focus-within:border-ring focus-within:ring-ring/50 inline-flex h-8 items-stretch overflow-hidden rounded-md border bg-transparent shadow-xs transition-[color,box-shadow] focus-within:ring-[3px] dark:bg-input/30', disabled && 'opacity-50', className)}>
+    <span data-number-input="arrows" className={cn('border-input inline-flex h-8 items-stretch overflow-hidden rounded-md border bg-transparent shadow-xs transition-[color,box-shadow] dark:bg-input/30', disabled && 'opacity-50', className)}>
       <span className="relative flex min-w-0 flex-1">
         <input
           {...rest} {...aria} type="text" inputMode="decimal" disabled={disabled}

@@ -84,6 +84,12 @@ address; a page in a folder gives it from the root, `'/logo.svg'`):
 <script>document.documentElement.style.setProperty('--app-logo', 'url("' + new URL('icons/logo.svg', document.baseURI) + '")')</script>
 ```
 
+## Focus
+
+Nothing draws a ring, an outline or a coloured border round what has the focus, in any app (styles.css takes them away, an app's
+Tailwind `focus-visible:ring-…`, `focus:outline-…` and `border-ring` too). Don't add one; a menu shows where the keyboard is by its
+item's background.
+
 ## Loading between pages
 
 Done by corecat in every page of an app that builds with `corecatUi()` (vite.js puts `lib/pages.ts` in each `index.html`); the app

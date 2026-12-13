@@ -239,8 +239,16 @@
 [data-pick][data-picked] { background-color: var(--selected); }
 /* (picked and let go, it fades; layered, so an app's own transition classes on a thing still win) */
 @layer components { [data-pick] { transition: background-color var(--motion-fast) ease-out, box-shadow var(--motion-fast) ease-out; } }
-[data-list]:focus-visible { outline: none; }
-[data-list]:focus-visible [data-cursor] { box-shadow: inset 0 0 0 2px var(--ring); }
+/* No ring, outline or coloured border for what has the focus: not corecat's parts, nor an app's (its focus-visible:ring-…,
+   focus:outline, focus-within:ring, border-ring, the browser's own outline, its CSS's var(--ring)), in every app that takes this
+   file. Unlayered and !important, so an app's Tailwind utility can't bring it back:
+   - outlines: none;
+   - Tailwind's rings: their shadow emptied (on what's focused and what has the focus in it: those variables aren't inherited);
+   - the ring's colour, on what's focused, is the usual border's: a border said to be --ring's stays as it was, and a shadow drawn in
+     var(--ring) is the border's grey (an app's own box-shadow on focus is the app's to take away).
+   The keyboard's place in a menu is still shown by its background; in a list, by what's picked. */
+:focus, :focus-visible { outline: none !important; --ring: var(--input) !important; --color-ring: var(--input) !important; }
+:focus, :focus-visible, :focus-within { --tw-ring-shadow: 0 0 #0000 !important; --tw-ring-offset-shadow: 0 0 #0000 !important; }
 .corecat-marquee { position: fixed; inset: auto; margin: 0; padding: 0; z-index: 60; pointer-events: none; border: 1px solid var(--primary); background: color-mix(in oklab, var(--primary) 12%, transparent); border-radius: 3px; }
 
 /* One of several ways, asked (components/choice-dialog.tsx): each a card, the one picked in the app's colour, a dangerous one in red */
@@ -291,4 +299,3 @@
   height: auto; margin-left: 0; padding: 0; border-radius: 4px; background: transparent; color: var(--primary); font-size: 13px; font-weight: 600;
 }
 #corecat-toasts [data-sonner-toast][data-styled='true'] [data-cancel] { color: var(--muted-foreground); }
-#corecat-toasts [data-sonner-toast][data-styled='true'] [data-button]:focus-visible { box-shadow: 0 0 0 2px var(--ring); }

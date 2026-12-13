@@ -95,7 +95,7 @@ export function TreeList<T extends string>({ label, items, value, onPick, text, 
         ref={search} type="text" role="searchbox" enterKeyHint="go" autoComplete="off" spellCheck={false} placeholder={text.search} aria-label={text.search}
         aria-controls={`${id}list`} aria-activedescendant={hits[active] ? `${id}${active}` : undefined}
         value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={keys}
-        className="h-8 rounded-none border-0 border-b px-2.5 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
+        className="h-8 rounded-none border-0 border-b px-2.5 text-sm shadow-none dark:bg-transparent"
       />
       <ScrollArea ref={list} className="max-h-(--tree-max)" slim settle={q}>
         <div id={`${id}list`} role="listbox" aria-label={label} className="flex flex-col p-1" onPointerMove={() => { byMouse.current = true }}>
@@ -186,7 +186,7 @@ export function TreePicker<T extends string>({ label, items, value, onChange, te
       <button
         ref={button} type="button" id={id} aria-haspopup="listbox" aria-expanded={!!open} aria-label={`${label}: ${chosen ? chosen.label : text.none ?? ''}`}
         disabled={disabled || !items.length} onClick={() => (open ? shut() : show())} onKeyDown={onButtonKey}
-        className="border-input bg-card hover:border-primary/45 hover:bg-selected/40 aria-expanded:border-primary aria-expanded:bg-selected/60 focus-visible:ring-ring/50 flex w-full min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-left shadow-xs transition-colors duration-200 outline-none focus-visible:ring-3 disabled:cursor-default disabled:opacity-70"
+        className="border-input bg-card hover:border-primary/45 hover:bg-selected/40 aria-expanded:border-primary aria-expanded:bg-selected/60 flex w-full min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-left shadow-xs transition-colors duration-200 outline-none disabled:cursor-default disabled:opacity-70"
       >
         {(chosen ? chosen.icon : text.noneIcon) != null && <span aria-hidden className="grid size-5 flex-none place-items-center text-[15px] leading-none [&_img]:size-4 [&_img]:object-contain">{chosen ? chosen.icon : text.noneIcon}</span>}
         <span className="flex min-w-0 flex-1 flex-col">
