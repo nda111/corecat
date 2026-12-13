@@ -345,6 +345,18 @@ function app(start: string[] = [], kept?: object) {
   check(to1.some((c) => c.id === 'c1' && c.value?.parent === null && c.value?.name === 'Again') && r.account.some((c) => c.id === 'c1' && c.value?.stub && c.value.parent === 'top') && named.join() === 's1:Again',
     "the root: what it is to the share (at its top), where it goes to the account (its stub), the rename told")
   check(to1.some((c) => c.id === 'r2' && c.value?.name === 'edited') && !r.account.some((c) => c.id === 'r2'), "a share's thing changed: to the share only")
+  // (one of the account's own shared just now: its root marked, the account gets its stub, not its going; and that, back from the
+  // server, leaves the share on the screen)
+  const own = lists.collection!.get('mine')!
+  flat.roots.set('s3', 'mine')
+  const shared = { ...own, share: 's3' }
+  apply([{ kind: 'collection', id: 'mine', value: shared }], 'test')
+  const r3 = flat.route([{ kind: 'collection', id: 'mine', value: shared }], [own])
+  const stubGoes = r3.account.find((c) => c.id === 'mine')
+  check(!!stubGoes?.value?.stub && stubGoes.value.share === 's3' && (r3.shares.get('s3') ?? []).some((c) => c.id === 'mine' && c.value && !c.value.share),
+    `the account's own, shared just now: its stub to the account, the root to the share (${JSON.stringify(r3)})`)
+  flat.accountLocal.apply(r3.account)
+  check(lists.collection!.get('mine')?.share === 's3', 'that stub, back from the server: the share stays on the screen')
   // (the list: a share new to the account gets its stub; one gone, its things go)
   flat.onList([{ id: 's1', root: 'c1', role: 'editor' }, { id: 's2', root: 'n1', role: 'viewer' }], { gone: [] })
   check(stubs.get('n1')?.share === 's2', 'a share new to the account: its stub, where its data will go')

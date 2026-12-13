@@ -4,6 +4,12 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.3.1 (2026-12-13)
+
+**@corecat/client**
+- `flatShares.route`: a root shared just now (the account's own until then, marked with its share now) goes to the account as its stub,
+  where it goes, not as gone. Before, that came back from the server and took the whole share off the screen (bibcat's 51).
+
 ## 1.3.0 (2026-12-13)
 
 From pdfcat's 2.0.0 report (44), bibcat's (48, 49, 50) and the user's feedback on bibcat 2.0.

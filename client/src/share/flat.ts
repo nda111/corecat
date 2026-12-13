@@ -196,8 +196,11 @@ export function flatShares<E>(o: FlatOptions<E>) {
     changes.forEach((c, k) => {
       const b = before[k] ?? null, was = b ? o.share(b) : undefined, now = c.value ? o.share(c.value) : was
       if (c.value && o.isStub(c.value)) return void account.push(c)
-      const sid = now ?? was
-      if (sid && c.kind === o.rootKind && c.id === rootOf(sid) && (!b || isRoot(b))) {
+      // (a share's root: one already, or the account's own just shared (marked with its share now): either way the root's branch)
+      const sid = c.kind !== o.rootKind ? undefined
+        : now && c.value && c.id === rootOf(now) ? now
+        : was && b && isRoot(b) ? was : undefined
+      if (sid) {
         // (the root: what it is, the share's; where it goes, the account's)
         if (c.value) { to(sid, put({ ...c, value: o.asRoot(unmarked(c.value)) })); account.push({ ...c, value: o.stub(c.value, sid) }); renamed?.(sid, c.value) }
         else account.push(c)
