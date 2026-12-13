@@ -1,11 +1,17 @@
 """Keeping the server up to date: a newer release on GitHub said on the admin page (looked up once a day); installed
-and started again from there, when it was installed with pip; Docker and a working copy update their own way.
+and started again from there, when it was installed with pip or as a uv tool (hubcat's installers); Docker and a working
+copy update their own way.
 
 The release is the product's (hubcat, which puts corecat together with the apps), not corecat's: the product says
-which (see configure)."""
+which (see configure). It's installed from the release's own list of wheels (requirements.txt on the GitHub release:
+`<name> @ <the wheel's address on that release>`), never from git (a wheel can carry what git hasn't, a site's build) and
+never by name from PyPI (where these names aren't ours)."""
 import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -14,8 +20,9 @@ from pathlib import Path
 from . import __version__
 
 REPO = ''                         # (the product's repository, its releases tagged vX.Y.Z; none said: none looked up. hubcat's:
-PACKAGE = ''                      # configure(repo='nda111/hubcat', package='hubcat-server', version=...)): what pip installs, and from which folder
-SUBDIRECTORY = 'server'
+PACKAGE = ''                      # configure(repo='nda111/hubcat', package='hubcat-server', version=...)): what's installed
+REQUIREMENTS = 'requirements.txt' # (the release's list of its wheels, a file on it)
+REINSTALL = ''                    # (where it can't update itself (a uv tool on Windows): the product's installer, run again)
 VERSION = __version__             # (the product's version: corecat's until it says)
 HEADERS = {'User-Agent': 'corecat', 'Accept': 'application/vnd.github+json'}
 _cache = {'release': None, 'checked': 0}
@@ -26,12 +33,14 @@ def _get(url: str):
         return json.loads(r.read())
 
 
-def configure(repo: str | None = None, package: str | None = None, subdirectory: str | None = None, version: str | None = None):
-    """The product's own: where its releases are, what pip installs, its version."""
-    global REPO, PACKAGE, SUBDIRECTORY, VERSION
+def configure(repo: str | None = None, package: str | None = None, version: str | None = None, requirements: str | None = None,
+              reinstall: str | None = None, subdirectory: str | None = None):
+    """The product's own: where its releases are, what's installed, its version, the list of wheels on each release, and the
+    command that runs its installer again. (`subdirectory`: 1.0.0's, from git; no longer used)"""
+    global REPO, PACKAGE, VERSION, REQUIREMENTS, REINSTALL
     REPO, PACKAGE = repo or REPO, package or PACKAGE
-    SUBDIRECTORY = SUBDIRECTORY if subdirectory is None else subdirectory
     VERSION = version or VERSION
+    REQUIREMENTS, REINSTALL = requirements or REQUIREMENTS, reinstall or REINSTALL
 
 
 TAG = 'v'  # (the releases' tags: v1.0.0)
@@ -84,28 +93,63 @@ def newer(tag: str | None) -> bool:
 
 
 def install_kind() -> str:
-    """How this server was installed: 'docker', 'checkout' (a working copy, pip -e) or 'pip'."""
+    """How this server was installed: 'docker', 'checkout' (a working copy, pip -e), 'uv-tool' (uv tool install: hubcat's
+    installers; its environment has no pip) or 'pip'."""
     if Path('/.dockerenv').exists():
         return 'docker'
     here = Path(__file__).resolve()
     if 'site-packages' not in here.parts and 'dist-packages' not in here.parts:
         return 'checkout'
+    if (Path(sys.prefix) / 'uv-receipt.toml').exists():
+        return 'uv-tool'
     return 'pip'
 
 
+def updatable() -> bool:
+    """Can it install a release and start again by itself? (A uv tool on Windows can't: its running .exe can't be replaced.
+    The admin page says to run the installer again.)"""
+    kind = install_kind()
+    return kind == 'pip' or (kind == 'uv-tool' and os.name != 'nt')
+
+
+def requirements_url(tag: str) -> str:
+    return f'https://github.com/{REPO}/releases/download/{tag}/{REQUIREMENTS}'
+
+
+def find_uv() -> str | None:
+    """uv: on PATH, or where its installer puts it (a service's PATH may lack it)."""
+    home = Path.home() / '.local' / 'bin' / ('uv.exe' if os.name == 'nt' else 'uv')
+    return shutil.which('uv') or (str(home) if home.exists() else None)
+
+
+def _run(cmd: list[str], what: str):
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+    if r.returncode:
+        out = (r.stderr or r.stdout).strip()
+        raise RuntimeError(out.splitlines()[-1] if out else f'{what} failed')
+
+
 def upgrade(tag: str):
-    """Install that release with this server's own Python (pip, from GitHub)."""
+    """Install that release's wheels, as this server was installed: pip in its own Python, or uv tool install."""
     if not REPO or not PACKAGE:
         raise RuntimeError('no release to update to: the product says where its releases are (updates.configure)')
-    import subprocess
-    spec = f'{PACKAGE} @ git+https://github.com/{REPO}@{tag}' + (f'#subdirectory={SUBDIRECTORY}' if SUBDIRECTORY else '')
-    r = subprocess.run([sys.executable, '-m', 'pip', 'install', '--upgrade', spec], capture_output=True, text=True, timeout=900)
-    if r.returncode:
-        raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip() else 'pip failed')
+    url = requirements_url(tag)
+    if install_kind() != 'uv-tool':
+        return _run([sys.executable, '-m', 'pip', 'install', '--upgrade', '-r', url], 'pip')
+    uv = find_uv()
+    if not uv:
+        raise RuntimeError('uv was not found (on PATH, or in ~/.local/bin)')
+    with tempfile.TemporaryDirectory() as d:
+        listed = Path(d) / REQUIREMENTS
+        with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'corecat'}), timeout=60) as r:
+            listed.write_bytes(r.read())
+        py = f'{sys.version_info.major}.{sys.version_info.minor}'  # (the same Python it runs on now)
+        _run([uv, 'tool', 'install', '--force', '--python', py, '--with-requirements', str(listed), PACKAGE], 'uv tool install')
 
 
 def restart(delay=1.0):
-    """Start again as it was started (in a moment: the answer that said so goes out first)."""
+    """Start again as it was started (in a moment: the answer that said so goes out first). The same process (execv), so a
+    systemd service or a launchd agent goes on watching it."""
     def go():
         time.sleep(delay)
         os.execv(sys.executable, getattr(sys, 'orig_argv', [sys.executable] + sys.argv))

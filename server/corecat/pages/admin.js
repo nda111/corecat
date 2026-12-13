@@ -409,11 +409,11 @@ const addresses = (list) => !list.length ? t('noOne') : list.every((x) => ANYWHE
 async function info() {
   const i = await api('admin/info');
   const rows = [
-    // (a newer release out: so marked; installed with pip, and here, it updates and starts again from here)
+    // (a newer release out: so marked; installed with pip or as a uv tool, and here, it updates and starts again from here; a uv
+    // tool on Windows: the installer, run again)
     ['version', h('span', { class: 'db-where' }, i.version, ...(i.release?.newer ? [
       h('span', { class: 'tag accent' }, t('newVersion', { version: i.release.latest })),
-      i.release.install === 'pip' && i.here ? h('button', { type: 'button', class: 'btn small', id: 'server-update', onclick: updateServer }, t('updateRestart'))
-        : h('span', { class: 'muted small' }, t(i.release.install === 'docker' ? 'updateDocker' : i.release.install === 'pip' ? 'dbOnlyHere' : 'updateCheckout')),
+      ...updateWay(i),
     ] : []))],
     ['database', bytes(i.db_bytes)],
     // (where the database is; changed only on the server's own computer)
@@ -433,6 +433,12 @@ async function info() {
   dl($('#startup'), [['setupFrom', addresses(i.setup_from)], ['adminFrom', addresses(i.admin_from)], ['helloFrom', addresses(i.hello_from)], ['trustedProxies', addresses(i.trusted_proxies)]]);
 }
 // ---------- updating the server ----------
+function updateWay(i) {
+  const r = i.release, mine = r.install === 'pip' || r.install === 'uv-tool';
+  if (mine && r.updatable) return [i.here ? h('button', { type: 'button', class: 'btn small', id: 'server-update', onclick: updateServer }, t('updateRestart')) : h('span', { class: 'muted small' }, t('dbOnlyHere'))];
+  if (mine) return [h('span', { class: 'muted small' }, t('updateReinstall')), ...(r.reinstall ? [h('code', { id: 'server-reinstall' }, r.reinstall)] : [])];
+  return [h('span', { class: 'muted small' }, t(r.install === 'docker' ? 'updateDocker' : 'updateCheckout'))];
+}
 async function updateServer() {
   if (!(await modal({ title: t('updateRestart'), text: t('updateRestartText'), ok: t('updateRestart') }))) return;
   const b = $('#server-update');

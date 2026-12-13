@@ -315,6 +315,39 @@ check(U.newest_tag(rels, U.TAG) == 'v1.0.10', "the newest release found by its t
 check(U.newest_tag([], U.TAG) is None and U.shown('v1.0.10') == 'v1.0.10', 'none: none; said as v1.0.10')
 U.configure(version=__import__('corecat').__version__)
 check(c.post('/api/core/admin/server/update').status_code in (409, 502) and a3.post('/api/core/admin/server/update').status_code == 403, 'updating the server: only on its computer, and not a working copy (this one)')
+# (installing a release: its own list of wheels, never git, never a name from PyPI; pip, or as a uv tool)
+import types as _t
+ran = []
+_run0, _kind0, _uv0, _open0, _os0 = U._run, U.install_kind, U.find_uv, U.urllib.request.urlopen, U.os
+U._run = lambda cmd, what: ran.append(cmd)
+U.configure(repo='nda111/hubcat', package='hubcat-server')
+U.install_kind = lambda: 'pip'
+U.upgrade('v1.0.1')
+check(ran[-1][1:] == ['-m', 'pip', 'install', '--upgrade', '-r', 'https://github.com/nda111/hubcat/releases/download/v1.0.1/requirements.txt'] and not any('git+' in x for x in ran[-1]),
+      'pip: the release\'s requirements.txt, not git')
+listed = []
+class _R:
+    def __init__(self, req): listed.append(req.full_url)
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+    def read(self): return b'hubcat-server @ https://github.com/nda111/hubcat/releases/download/v1.0.1/hubcat_server-1.0.1-py3-none-any.whl\n'
+U.urllib.request.urlopen = lambda req, timeout=0: _R(req)
+U.install_kind = lambda: 'uv-tool'; U.find_uv = lambda: '/home/x/.local/bin/uv'
+U.upgrade('v1.0.1')
+cmd = ran[-1]
+check(listed[-1].endswith('/v1.0.1/requirements.txt') and cmd[:4] == ['/home/x/.local/bin/uv', 'tool', 'install', '--force'] and cmd[-1] == 'hubcat-server' and '--with-requirements' in cmd,
+      f'uv tool: the list downloaded, then uv tool install --with-requirements it ({cmd})')
+U.find_uv = lambda: None
+try: U.upgrade('v1.0.1'); ok = False
+except RuntimeError as e: ok = 'uv' in str(e)
+check(ok, 'uv tool, no uv found: says so')
+U.os = _t.SimpleNamespace(name='nt'); win = U.updatable(); U.os = _t.SimpleNamespace(name='posix'); nix = U.updatable(); U.os = _os0
+check(not win and nix, 'a uv tool updates itself, but not on Windows (the installer, run again)')
+U.configure(reinstall='irm https://example.invalid/install.ps1 | iex')
+rel = c.get('/api/core/admin/info').json()['release']
+check(rel['install'] == 'uv-tool' and rel['reinstall'].startswith('irm ') and 'updatable' in rel, f'info says how it updates ({rel})')
+U._run, U.install_kind, U.find_uv, U.urllib.request.urlopen = _run0, _kind0, _uv0, _open0
+U.REPO = U.PACKAGE = U.REINSTALL = ''
 
 # "stay signed in" unticked: a cookie for as long as the browser's open, a day at most on the server
 k1 = TestClient(app, follow_redirects=False, client=('192.0.2.70', 1))

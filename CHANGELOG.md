@@ -4,6 +4,16 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.0.1 (2026-12-13)
+
+**corecat-server**
+- The admin page's "Update and restart" installs the release's own list of wheels (`requirements.txt` on the product's GitHub
+  release), not a build from git, and never a package looked up by name. The new version keeps what's built into its wheels,
+  such as the hub's pages, and gets exactly the apps the release was tested with.
+- It also works for a server installed as a uv tool (hubcat's installers), whose Python has no pip. On Windows, where a running
+  server can't be replaced, the page says to run the installer again, with the command to run.
+- The package says what it is on PyPI: a description, the licence file, links to the source, the problems page and this changelog.
+
 ## 1.0.0 (2026-12-13)
 
 The first release: the core that tabcat, pdfcat and bibcat 2.0 and hubcat 1.0 are built on, taken out of the apps' 1.x code.

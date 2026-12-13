@@ -201,7 +201,8 @@ def install(c):
             'db_bytes': config.db_path.stat().st_size if config.db_path.exists() else 0,
             'db_path': str(config.db_path),
             'here': allowed(request, config.setup_from),  # (on the server's own computer: see /api/admin/database)
-            'release': {'latest': updates.shown(tag := updates.known_release()), 'newer': updates.newer(tag), 'install': updates.install_kind()},
+            'release': {'latest': updates.shown(tag := updates.known_release()), 'newer': updates.newer(tag), 'install': updates.install_kind(),
+                        'updatable': updates.updatable(), 'reinstall': updates.REINSTALL},
             'apps': c.plugins.info(),  # (each app, running or turned off and why: see plugin.Plugins)
             'users': db.one('select count(*) n from users')['n'],
             # (set as it starts: see config.py)
@@ -255,8 +256,9 @@ def install(c):
             raise HTTPException(501, 'no file dialog on the server computer')
         return {'path': got}
 
-    # Updating the server itself to the newest release: on its own computer, installed with pip; then it starts
-    # again (the page waits for it). Docker and a working copy: their own way (the page says how).
+    # Updating the server itself to the newest release: on its own computer, installed with pip or as a uv tool (not on
+    # Windows); then it starts again (the page waits for it). Docker, a working copy, a uv tool on Windows: their own way
+    # (the page says how).
     @app.post('/api/core/admin/server/update')
     async def update_server(request: Request):
         need_admin(request)
@@ -265,7 +267,7 @@ def install(c):
         tag = updates.latest_release(max_age=0)
         if not updates.newer(tag):
             raise HTTPException(409, 'this is the newest already')
-        if updates.install_kind() != 'pip':
+        if not updates.updatable():
             raise HTTPException(409, 'update it as it was installed')
         import asyncio
         try:

@@ -1,13 +1,21 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "corecat-server"
 dynamic = ["version"]
 description = "The CSW Studio apps' server core: accounts, sync, shares, the admin page and backups, with each app as a plugin"
-license = { text = "AGPL-3.0-only" }
+readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Framework :: FastAPI",
+    "Operating System :: OS Independent",
+    "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
+]
 # (segno: the two-step sign-in's QR code; zeroconf: <name>.local, see mdns.py; packaging: the apps' corecat ranges)
 dependencies = [
     "fastapi>=0.110",
@@ -18,6 +26,12 @@ dependencies = [
     "websockets>=13",
     "rich>=15.0.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/nda111/corecat"
+Source = "https://github.com/nda111/corecat/tree/main/server"
+Issues = "https://github.com/nda111/corecat/issues"
+Changelog = "https://github.com/nda111/corecat/blob/main/CHANGELOG.md"
 
 # (working on it: uv sync, then uv run python tests/<file>.py)
 [dependency-groups]
