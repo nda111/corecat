@@ -32,7 +32,7 @@ apps into one server, and into the hub at hubcat.ghyeok.com.
 
 | | Package | What it does |
 |---|---|---|
-| 🖥️ | **`corecat-server`** (`server/`, Python) | One server for every app. Accounts, two-step sign-in, invitations, the admin page, backups, Tailscale. Each app's data kept the same in each of an account's browsers (sync), shared workspaces and their mail. Each app as a plugin, with its own API, tables and answers. A hub or an app's extension connects with a token of its own (PKCE). The bus: the apps asking each other, through the server, across devices |
+| 🖥️ | **`corecat-server`** (`server/`, Python) | One server for every app. Accounts, two-step sign-in, invitations, the admin page, backups, Tailscale. Each app's data kept the same in each of an account's browsers (sync), shares (a workspace, a collection) and their mail, and mail an app carries. Each app as a plugin, with its own API, tables and answers. A hub or an app's extension connects with a token of its own (PKCE). The bus: the apps asking each other, through the server, across devices |
 | 🎨 | **`@corecat/ui`** (`ui/`) | The apps' components and look (React, Tailwind, Radix), each app's colour, the fonts (Archivo, Pretendard), the icons from one drawing |
 | 🔗 | **`@corecat/client`** (`client/`) | An app's page with the hub: connected once, every app connected; the server asked through the hub (the token never in the app's page), files up and down with their progress; the other apps found and asked, whichever way there is (the server, another tab, an extension); sync |
 | 🧩 | **`@corecat/extension`** (`extension/`) | What the apps' Chrome extensions share: family protocol 1, its part of the WXT config, connecting the server itself (`chrome.identity`), files and the bus |
@@ -53,6 +53,11 @@ alone, as before.
 
 - **An app's server part** is a plugin: `App(name, version, caps)`, its routes under `/api/<app>/`, its tables, its answers to the
   other apps. See the docstring of [`server/corecat/plugin.py`](server/corecat/plugin.py).
+  Its pin of corecat (`corecat-server>=…` and the release's wheel in `[tool.uv.sources]`) pulls that corecat in wherever the plugin is
+  installed: tried editable beside a newer server (`uv pip install -e`), it can take the server's corecat back down. Install it there
+  with `--no-deps`.
+  Shares: any app with `sync=True` has them; the server keeps a share's data as the app has it, its mail too (`/mail/send`, an app's
+  own kind); a plugin may send that mail itself (`core.send_mail`).
 - **An app's page**: [`ui/README.md`](ui/README.md) (the look: one Vite plugin, one CSS import) and
   [`client/README.md`](client/README.md) (`hub`, `family`, `createSync`).
 - **An app's extension**: [`extension/README.md`](extension/README.md).

@@ -1,10 +1,11 @@
 // The small pieces: someone's photo or letter, a root's symbol, "3 minutes ago", what was found marked; the mailbox's badge, the heading's
 // people button and the role chip beside it.
 import { AnimatePresence, motion } from 'motion/react'
-import { Users } from 'lucide-react'
+import { Mail as MailSym, Users } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
 import { Avatar as Person_ } from '../components/avatar'
+import { Button } from '../components/button'
 import { CountBadge } from '../components/badge'
 import { ChangingText } from '../components/changing-text'
 import { ChangingWord } from '../components/select'
@@ -74,6 +75,23 @@ export function MailBadge({ className }: { className?: string }) {
   return <CountBadge n={n} label={wn('mail.badge', n)} className={cn('mail-badge', className)} data-lang={lang} />
 }
 
+/** The mailbox's icon with its badge on its corner (placed by share.css, the same in every app), as big as the app's other icons
+ *  (--side-icon) */
+export function MailIcon({ className }: { className?: string }) {
+  return <span className={cn('mail-sym corecat-side-icon', className)}><MailSym aria-hidden /><MailBadge /></span>
+}
+
+/** A button that opens the mailbox: its icon with the badge, and its name (`labelClassName`: the name's, a rail folding it away, say) */
+export function MailButton({ onOpen, className, labelClassName, id = 'btn-mail' }: { onOpen: () => void; className?: string; labelClassName?: string; id?: string }) {
+  const { w, wn } = useShareUi(), n = useMailCount()
+  return (
+    <Button id={id} type="button" variant="ghost" className={className} onClick={onOpen} aria-label={n ? `${w('mail.title')}: ${wn('mail.badge', n)}` : w('mail.title')}>
+      <MailIcon />
+      <span className={labelClassName}>{w('mail.title')}</span>
+    </Button>
+  )
+}
+
 // ---------- a root's share ----------
 
 /** The account's share of this root (of this share id, if it's known), as the list has it */
@@ -95,7 +113,7 @@ export function ShareButton({ root, onOpen, className }: { root: { id: string; s
           key="share" type="button" className={`ws-share shared${className ? ` ${className}` : ''}`} title={w('share.tip')} aria-label={w('share.tip')} onClick={onOpen}
           variants={pop} initial="hidden" animate="shown" exit="gone" layout="size" transition={{ layout: transitions.base }}
         >
-          <Users className="size-[17px]" aria-hidden />
+          <Users aria-hidden />
           <ChangingText className="ws-share-n" text={String(n)} keeps="digits" />
         </motion.button>
       )}

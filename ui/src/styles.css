@@ -201,6 +201,11 @@
 #root > .corecat-loading:not(.corecat-loading-cover) { box-sizing: border-box; min-height: 100dvh; }
 #root > .corecat-loading:not(.corecat-loading-cover):not(.corecat-loading-later):not(.corecat-loading-now) { animation: corecat-first-in .24s ease-out both; }
 @keyframes corecat-first-in { from { opacity: 0; } }
+/* an icon beside the others in an app's sidebar or toolbar (the account's photo, the mailbox: account/, share/): as big as they are, said
+   by the app (--side-icon on :root or the bar; 16px by default) */
+.corecat-side-icon { width: var(--side-icon, 16px); height: var(--side-icon, 16px); }
+.corecat-side-icon > svg { width: 100%; height: 100%; }
+.corecat-side-icon > .corecat-avatar { width: 100% !important; height: 100% !important; font-size: calc(var(--side-icon, 16px) * .5) !important; }
 .corecat-loading-cover { position: absolute; inset: 0; z-index: 30; height: auto; min-height: 0; background: color-mix(in oklab, var(--background) 70%, transparent); }
 .corecat-loading-mark { position: relative; display: grid; place-items: center; width: 80px; height: 80px; color: var(--primary); }
 .corecat-circle { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round;

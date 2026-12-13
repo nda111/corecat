@@ -3,9 +3,10 @@
 // own data meeting an account's (onFirst), begun again after failing, a share's engine pulling for its own share only. Also a share's data taken whole (fill), and taken again (createShareStreams retake).
 // Run: node client/test/sync.test.ts
 import { hub } from '../src/app.ts'
-import { createSync } from '../src/sync.ts'
+import { createSync, LATER } from '../src/sync.ts'
 import { shares } from '../src/share/split.ts'
 import { createShareStreams } from '../src/share/streams.ts'
+import { flatShares, type FlatChange } from '../src/share/flat.ts'
 
 // (Node has no window: what the engine asks of one, at run time)
 const g = globalThis as unknown as Record<string, unknown>
@@ -106,6 +107,27 @@ function app(start: string[] = [], kept?: object) {
   check(had !== null && (had as D).words.join() === 'own', "onFirst: the browser's own data, before the account's took its place")
   await sync.settled()
   check(a.words.join() === 'on-server,brought: own' && srv.ops[0]!.body.add === 'brought: own', `what it gave back: applied over the account's, and sent (${a.words})`)
+  sync.stop()
+}
+
+// 4b. put off (onFirst gives LATER): this browser's data as it was, the account's not taken, nothing sent; asked again, and taken then
+{
+  const srv = server({ snapshot: { words: ['on-server'] } }), a = app(['own'])
+  let asked = 0, answer: 'later' | 'now' = 'later'
+  const sync = createSync<D, C>({ app: 'toy', local: a.local, keep: a.keep, api: srv.api, device: 'd1', every: 600_000,
+    onFirst: () => { asked++; return answer === 'later' ? LATER : [{ add: 'brought' }] } })
+  await sync.start()
+  await sync.settled()
+  check(sync.status === 'waiting' && a.words.join() === 'own' && !a.store?.account && srv.ops.length === 0,
+    `put off: waiting, this browser's data as it was, no account's, nothing sent (${sync.status}, ${a.words}, '${a.store?.account}')`)
+  sync.change({ add: 'meanwhile' })
+  await new Promise((r) => setTimeout(r, 100))
+  check(srv.ops.length === 0, 'a change meanwhile: not sent (no account yet)')
+  answer = 'now'
+  await sync.askAgain()
+  await until(() => srv.ops.length === 1)
+  await sync.settled()
+  check(asked === 2 && a.words.join() === 'on-server,brought' && a.store?.account === '1', `asked again: the account's taken, the answer's changes over it (${asked}, ${a.words})`)
   sync.stop()
 }
 
@@ -244,6 +266,90 @@ function app(start: string[] = [], kept?: object) {
   await until(() => words.includes('unsent'))
   check(words.join() === 's,o1,unsent', `started again: the server's data, that change over it (${words})`)
   streams.stop()
+}
+
+// 9. what's handed to the app says whether the engine is catching up (on start: all of it; a change pulled once synced: not)
+{
+  const srv = server({ snapshot: { words: ['s'] }, ops: [{ add: 'o1' }] }), a = app([], { account: '1', seq: 0, copied: 0, pending: [] })
+  const how: boolean[] = []
+  const local = { ...a.local, replace: (c: D | null, h?: { catchingUp: boolean }) => { how.push(!!h?.catchingUp); a.local.replace(c) }, apply: (cs: C[], h?: { catchingUp: boolean }) => { how.push(!!h?.catchingUp); a.local.apply(cs) } }
+  const sync = createSync<D, C>({ app: 'toy', local, keep: a.keep, api: srv.api, device: 'd1', every: 600_000, me: async () => ({ id: 1 }) })
+  await sync.start()
+  await until(() => sync.status === 'synced')
+  await sync.settled()
+  check(how.length > 0 && how.every(Boolean), `starting: all of it handed over as catching up (${how})`)
+  how.splice(0)
+  srv.ops.push({ seq: srv.ops.length + 1, id: 'elsewhere', body: { add: 'live' } })
+  await sync.pull()
+  await sync.settled()
+  check(how.length === 1 && how[0] === false && a.words.includes('live'), `a change from elsewhere once synced: not catching up (${how})`)
+  sync.stop()
+}
+
+// 10. flat shares (bibcat's form): who owns what, each engine's part, where a change made here goes
+{
+  type T = { id: string; name?: string; parent?: string | null; cols?: string[]; share?: string; stub?: boolean; rank?: number }
+  const lists: Record<string, Map<string, T>> = { item: new Map(), collection: new Map() }
+  const stubs = new Map<string, T>()
+  const applied: { from: string; changes: FlatChange<T>[] }[] = []
+  const apply = (changes: FlatChange<T>[], from: string) => {
+    applied.push({ from, changes })
+    for (const c of changes) {
+      if (c.value?.stub) { stubs.set(c.id, c.value); lists.collection!.delete(c.id); continue }
+      if (c.kind === 'collection') stubs.delete(c.id)
+      if (c.value) lists[c.kind]!.set(c.id, c.value); else lists[c.kind]!.delete(c.id)
+    }
+  }
+  const flat = flatShares<T>({
+    lists: { item: 'items', collection: 'collections' }, rootKind: 'collection',
+    all: (k) => lists[k]!.values(), find: (k, id) => lists[k]!.get(id), stubs: () => stubs.values(), apply,
+    id: (e) => e.id, share: (e) => e.share, mark: (e, sid) => { const { share: _s, ...rest } = e; return sid ? { ...rest, share: sid } : rest },
+    isStub: (e) => !!e.stub, stub: (r, sid) => ({ id: r.id, parent: r.parent ?? null, rank: r.rank, share: sid, stub: true }),
+    newStub: (id, sid) => ({ id, parent: null, share: sid, stub: true }),
+    asRoot: (r) => ({ ...r, parent: null, rank: undefined }), place: (r, where) => ({ ...r, parent: where?.parent ?? null, rank: where?.rank }),
+  })
+  apply([
+    { kind: 'collection', id: 'mine', value: { id: 'mine', name: 'Mine', parent: null } },
+    { kind: 'collection', id: 'top', value: { id: 'top', name: 'Top', parent: null } },
+    { kind: 'collection', id: 'c1', value: { id: 'c1', name: 'Shared', parent: 'top', rank: 2, share: 's1' } },
+    { kind: 'collection', id: 'c2', value: { id: 'c2', name: 'Inside', parent: 'c1', share: 's1' } },
+    { kind: 'item', id: 'r1', value: { id: 'r1', cols: ['mine'] } },
+    { kind: 'item', id: 'r2', value: { id: 'r2', cols: ['c2'], share: 's1' } },
+  ], 'test')
+  const s1 = flat.shareLocal({ id: 's1', root: 'c1', role: 'editor' })
+  const mine = flat.personal()
+  check(mine.items!.map((x) => x.id).join() === 'r1' && mine.collections!.some((x) => x.id === 'c1' && x.stub && x.parent === 'top' && x.rank === 2) && !mine.collections!.some((x) => x.id === 'c2'),
+    `the account's part: its own, a stub where the shared root goes (${JSON.stringify(mine)})`)
+  const part = s1.copy()
+  check(part.items!.map((x) => x.id).join() === 'r2' && part.collections!.find((x) => x.id === 'c1')?.parent === null && part.collections!.every((x) => !x.share),
+    `the share's part: its things unmarked, its root at the top (${JSON.stringify(part)})`)
+  // (the account's engine: its stub moved elsewhere moves the root shown, only where it goes)
+  flat.accountLocal.apply([{ kind: 'collection', id: 'c1', value: { id: 'c1', parent: 'mine', share: 's1', stub: true } }])
+  check(lists.collection!.get('c1')?.parent === 'mine' && lists.collection!.get('c1')?.name === 'Shared' && lists.collection!.get('c1')?.share === 's1', "the account's stub moved: the root shown goes there, the share's as it was")
+  // (a change from the account's engine for what's a share's here now: not its to change)
+  flat.accountLocal.apply([{ kind: 'item', id: 'r2', value: null }])
+  check(lists.item!.has('r2'), "the account's engine taking away what's a share's here: left as it is")
+  // (the share's engine: marked, its root kept where the account put it)
+  s1.apply([{ kind: 'collection', id: 'c1', value: { id: 'c1', name: 'Renamed', parent: null } }, { kind: 'item', id: 'r3', value: { id: 'r3', cols: ['c1'] } }])
+  check(lists.collection!.get('c1')?.name === 'Renamed' && lists.collection!.get('c1')?.parent === 'mine' && lists.item!.get('r3')?.share === 's1', "the share's changes: marked, its root where the account has it")
+  // (where changes made here go)
+  const named: string[] = []
+  const r = flat.route([
+    { kind: 'item', id: 'r1', value: { id: 'r1', cols: ['c2'], share: 's1' } },
+    { kind: 'collection', id: 'c1', value: { id: 'c1', name: 'Again', parent: 'top', share: 's1' } },
+    { kind: 'item', id: 'r2', value: { id: 'r2', cols: ['c2'], share: 's1', name: 'edited' } },
+  ], [lists.item!.get('r1')!, lists.collection!.get('c1')!, lists.item!.get('r2')!], (sid, root) => named.push(`${sid}:${root.name}`))
+  const to1 = r.shares.get('s1') ?? []
+  check(r.account.some((c) => c.id === 'r1' && c.value === null) && to1.some((c) => c.id === 'r1' && c.value && !c.value.share),
+    `a thing moved into a share: gone from the account's, put in the share's, unmarked (${JSON.stringify(r)})`)
+  check(to1.some((c) => c.id === 'c1' && c.value?.parent === null && c.value?.name === 'Again') && r.account.some((c) => c.id === 'c1' && c.value?.stub && c.value.parent === 'top') && named.join() === 's1:Again',
+    "the root: what it is to the share (at its top), where it goes to the account (its stub), the rename told")
+  check(to1.some((c) => c.id === 'r2' && c.value?.name === 'edited') && !r.account.some((c) => c.id === 'r2'), "a share's thing changed: to the share only")
+  // (the list: a share new to the account gets its stub; one gone, its things go)
+  flat.onList([{ id: 's1', root: 'c1', role: 'editor' }, { id: 's2', root: 'n1', role: 'viewer' }], { gone: [] })
+  check(stubs.get('n1')?.share === 's2', 'a share new to the account: its stub, where its data will go')
+  flat.onList([{ id: 's2', root: 'n1', role: 'viewer' }], { gone: [{ id: 's1', root: 'c1', role: 'editor' }] })
+  check(![...lists.item!.values(), ...lists.collection!.values()].some((x) => x.share === 's1'), "a share gone: its things gone from here")
 }
 
 console.log(failed.length ? `${failed.length} failed` : 'all passed')

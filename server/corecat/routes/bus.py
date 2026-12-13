@@ -3,10 +3,12 @@
 
 Frames, JSON, each with an `op`:
   hub -> server
-    {op: 'auth', token, boot?, after?, device?}
+    {op: 'auth', token, boot?, after?, device?, app?}
                                          first, within 10 s. Coming back after a drop: the `boot` and the last `seq`
                                          it had, to be sent what it missed. `device`: the browser's id (as the app's
-                                         sync gives it), for messages to that one browser
+                                         sync gives it), for messages to that one browser. `app`: the app whose page
+                                         the hub is in (1.3.0): only that app's messages are passed to it (and
+                                         every app's, '*'); without it (an older hub), every app's its token is for
     {op: 'send', msg: {from, to, type, id, body, at?, device?}}
                                          a message from one app (`from`: one the token is for) to another (`to`).
                                          `type`: one of `to`'s caps, or 'reply' (an answer from a page, with `re`:
@@ -17,8 +19,10 @@ Frames, JSON, each with an `op`:
   server -> hub
     {op: 'hello', conn, user, boot, seq, apps}
     {op: 'answer', id, body}             `to`'s plugin answered at once (plugin.App.answer)
-    {op: 'sent', id, seq}                no plugin answer for it: passed on to the account's other hubs (with `to` in
-                                         their token's apps), each as {op: 'msg', seq, msg}
+    {op: 'sent', id, seq, got}           no plugin answer for it: passed on to the account's other hubs (with `to` in
+                                         their token's apps), each as {op: 'msg', seq, msg}. `got`: how many it went
+                                         to now (0: no page of `to` is open, nor its extension, so no answer is coming
+                                         unless one opens soon: the asker needn't wait)
     {op: 'msg', seq, msg}
     {op: 'reset'}                        what it missed can't be made up (the server started again, or too long
                                          away): look at the apps' data afresh
@@ -61,8 +65,9 @@ def install(c):
     loop_of = {}                       # (the event loop, for post from other threads)
 
     class Conn:
-        def __init__(self, ws, user, apps, session, kind='page', device=''):
+        def __init__(self, ws, user, apps, session, kind='page', device='', app=''):
             self.ws, self.user, self.apps, self.session, self.kind, self.device = ws, user, apps, session, kind, device
+            self.app = app  # (the app whose page its hub is in; '': not said)
             self.id = secrets.token_hex(3)
             self.lock = asyncio.Lock()
             self.loop = asyncio.get_running_loop()  # (its own: closed from elsewhere through it, see sweep)
@@ -95,15 +100,20 @@ def install(c):
     def wants(x, msg) -> bool:
         """Is a message for this connection: its token for `to` (or to every app), and the kind (`at`) and browser (`device`)
         asked for, if any"""
+        if msg['to'] != '*' and x.app and x.app != msg['to']:
+            return False  # (a hub in another app's page)
         return (msg['to'] == '*' or x.may(msg['to'])) and (not msg.get('at') or msg['at'] == x.kind) and (not msg.get('device') or msg['device'] == x.device)
 
-    async def deliver(uid, msg, but=None) -> int:
-        """To the account's hubs and extensions (those it's for: see wants), numbered and kept for those away."""
+    async def deliver(uid, msg, but=None, got=None) -> int:
+        """To the account's hubs and extensions (those it's for: see wants), numbered and kept for those away. `got` (a list):
+        the connections it went to are put in it."""
         n = keep(uid, msg)
         for x in list(conns.get(uid, ())):
             if x is not but and wants(x, msg):
                 try:
                     await x.send({'op': 'msg', 'seq': n, 'msg': msg})
+                    if got is not None:
+                        got.append(x)
                 except Exception:
                     pass  # (gone: its own loop lets it go)
         return n
@@ -205,7 +215,8 @@ def install(c):
         given = (db.one('select client from sessions where token = ?', auth.token_hash(tok)) or {'client': ''})['client'] or ''
         kind = 'extension' if given.endswith('.chromiumapp.org') else 'page'
         device = first.get('device') if isinstance(first.get('device'), str) and 0 < len(first['device']) <= 64 else ''
-        conn = Conn(ws, u, json.loads(u['session_apps']) if u['session_apps'] else None, auth.token_hash(tok), kind, device)
+        page_app = first.get('app') if kind == 'page' and isinstance(first.get('app'), str) and first['app'] in c.plugins.apps else ''
+        conn = Conn(ws, u, json.loads(u['session_apps']) if u['session_apps'] else None, auth.token_hash(tok), kind, device, page_app)
         mine.add(conn)
         try:
             await conn.send({'op': 'hello', 'conn': conn.id, 'user': u['username'], 'boot': boot, 'seq': last.get(uid, 0), 'apps': c.plugins.caps(), 'kind': kind, 'device': device})
@@ -257,8 +268,9 @@ def install(c):
                         print(f'{c.config.name}: {msg["to"]} failed on {msg["type"]}: {e}')
                         await conn.send({'op': 'error', 'id': mid, 'error': f'{msg["to"]} failed on it'})
                     continue
-                n = await deliver(uid, msg, but=conn)
-                await conn.send({'op': 'sent', 'id': mid, 'seq': n})
+                got = []
+                n = await deliver(uid, msg, but=conn, got=got)
+                await conn.send({'op': 'sent', 'id': mid, 'seq': n, 'got': len(got)})
         except WebSocketDisconnect:
             pass
         finally:

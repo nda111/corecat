@@ -23,6 +23,7 @@ A route's handler names what it needs among its parameters, and gets it:
   body     the request's JSON body, as a dict (415 if not JSON; limited to max_body)
   request  the request itself (a body that isn't JSON: request.stream())
   core     the server's shared parts (core.db, core.notify, core.log, ...: see core.make)
+           (core.send_mail(app, to_id, from_user, body, note): the app's own mail, in the other account's mailbox)
   db       the database
 Any other parameter is the path's, or the query's, as FastAPI has it.
 

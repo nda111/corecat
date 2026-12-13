@@ -1,4 +1,9 @@
-"""Shared workspaces, their members and invitations, and the mailbox they are asked by."""
+"""Shares (a root of an app's data, kept in step between accounts: tabcat's workspaces, bibcat's collections), their members and
+invitations, and the mailbox they are asked by (and an app's own mail: kind 'app').
+
+What a share's data is like is the app's: the server keeps it as JSON and doesn't look in it. The app says which root it is (`root`,
+an id of its own), and its name and symbol (for mail about it): as it's shared, and when they change (PUT .../about). (tabcat 2.0's
+form, its root as `workspaces: [it]` in the data and renamed by its `set` steps, is still read for those, as before.)"""
 import asyncio
 import gzip
 import json
@@ -32,10 +37,10 @@ def install(c):
     person = c.person
     sync_user = c.sync_user
 
-    # ---------- shared workspaces: one workspace, kept in step between accounts ----------
-    # A workspace shared is data of its own (not in any account's): its changes numbered and handed on as an
-    # account's are (see sync above), to its members' browsers, which show it among their workspaces (each keeps
-    # only where it goes in its list). Its owner (one), managers and editors change it; viewers only see it. Managers
+    # ---------- shares: one root of an app's data, kept in step between accounts ----------
+    # A root shared is data of its own (not in any account's): its changes numbered and handed on as an account's
+    # are (see sync), to its members' browsers, which show it among the account's own (each keeps only where it
+    # goes). Its owner (one), managers and editors change it; viewers only see it. Managers
     # also change what the others may do (not the owner's, and never making anyone the owner). The owner asks
     # others to join by mail (an invite, answered: accepted or declined, the answer mailed back), changes what
     # each may do, hands the ownership on, or lets someone go; anyone may leave but the owner (who hands it on
@@ -44,7 +49,7 @@ def install(c):
     EDITS = ('owner', 'manager', 'editor')  # (may change it)
     RANK = "case m.role when 'owner' then 0 when 'manager' then 1 when 'editor' then 2 else 3 end"
     MAX_INVITES_WAITING = 50  # (an account's invites not answered yet, at most)
-    MAX_SHARES = 200  # (workspaces an account shares, at most)
+    MAX_SHARES = 200  # (roots an account shares, at most)
 
     def share_role(sid, uid):
         r = db.one('select role from share_members where share_id = ? and user_id = ?', sid, uid)
@@ -54,7 +59,7 @@ def install(c):
         u = user or need_user(request)
         role = share_role(sid, u['id'])
         if not role or (app and not db.one('select 1 from shares where id = ? and app = ?', sid, app)):
-            raise HTTPException(404, 'no such shared workspace')
+            raise HTTPException(404, 'no such share')
         if role not in roles:
             raise HTTPException(403, 'not allowed for ' + role + 's')
         return u, role
@@ -102,8 +107,21 @@ def install(c):
 
     app.state.tidy_shares = tidy_shares
 
+    def named(sid, name=None, symbol=None):
+        """The root's name and symbol, kept for mail about it to name it"""
+        if isinstance(name, str):
+            db.run('update shares set name = ? where id = ?', name[:100], sid)
+        if isinstance(symbol, str):
+            db.run('update shares set symbol = ? where id = ?', symbol[:40], sid)
+
+    def legacy_root(doc, root):
+        """tabcat 2.0's form: its root alone, as `workspaces: [it]` (its name and symbol in it); else None"""
+        w = doc.get('workspaces') if isinstance(doc, dict) else None
+        return w[0] if isinstance(w, list) and len(w) == 1 and isinstance(w[0], dict) and w[0].get('id') == root else None
+
     def track_name(sid, body):
-        """The workspace renamed (or its symbol changed) in a change: kept, for mail about it to name it."""
+        """The root renamed (or its symbol changed) in a change of tabcat 2.0's form (its `set` steps): kept. (Other apps say it
+        themselves: PUT .../about.)"""
         root = db.one('select root from shares where id = ?', sid)['root']
         for op in (body.get('ops') if isinstance(body, dict) and isinstance(body.get('ops'), list) else []):
             f = op.get('f') if isinstance(op, dict) and op.get('id') == root and op.get('o') in ('set', 'add') else None
@@ -174,9 +192,23 @@ def install(c):
                 or db.one("select ws_name name, ws_symbol symbol from mail where share_id = ? and ws_name != '' order by abs(at - ?) limit 1", r['share_id'], r['at'])
             if o:
                 name, symbol = o['name'], o['symbol']
-        return {'id': r['id'], 'kind': r['kind'], 'from': person(frm) or {'id': None, 'username': r['from_name'], 'name': '', 'avatar': None, 'color': 'purple', 'twofa': False},
-                'share': r['share_id'], 'workspace': {'name': name, 'symbol': symbol}, 'role': r['role'],
-                'answer': r['answer'], 'at': r['at'], 'answered_at': r['answered_at'], 'seen': r['seen']}
+        out = {'id': r['id'], 'kind': r['kind'], 'from': person(frm) or {'id': None, 'username': r['from_name'], 'name': '', 'avatar': None, 'color': 'purple', 'twofa': False},
+               'share': r['share_id'], 'root': {'name': name, 'symbol': symbol}, 'workspace': {'name': name, 'symbol': symbol}, 'role': r['role'],
+               'answer': r['answer'], 'at': r['at'], 'answered_at': r['answered_at'], 'seen': r['seen']}
+        if r['kind'] == 'app':
+            out |= {'body': json.loads(r['body']) if r['body'] else None, 'note': r['note'] or ''}
+        return out
+
+    def send_mail(app_name, to_id, frm, body, note=''):
+        """Mail an app carries (kind 'app'), from an account (`frm`, a users row) to another: what it says is the app's (`body`, JSON),
+        shown and answered by the app's page (corecat's MailboxDialog asks the app how). Its id. (A plugin may send it too: core.send_mail.)"""
+        mid = db.run('insert into mail (app, to_id, from_id, from_name, kind, body, note, at) values (?, ?, ?, ?, ?, ?, ?, ?)',
+                     app_name, to_id, frm['id'], frm['username'], 'app', json.dumps(body, separators=(',', ':'), ensure_ascii=False),
+                     str(note or '')[:MAX_MAIL_NOTE], time.time())
+        notify([to_id], 'mail')
+        return mid
+
+    c.send_mail = send_mail
 
     # (each app with sync=True: its own copy of these, under /api/<app>/: its shares and its mailbox apart from the others')
     def mount(name):
@@ -189,25 +221,28 @@ def install(c):
 
         @app.post(f'/api/{name}/sync/shares')
         async def new_share(request: Request):
-            """One of the account's workspaces, to share: from now on data of its own, a copy of it as it is (`body`:
-            {workspaces: [it]}), its owner the account. Asked again for the same workspace (an answer lost): the same."""
+            """One of the account's roots, to share: from now on data of its own, a copy of it as it is (`body`: the app's, any
+            JSON but null), its owner the account; `root`: its id, `name` and `symbol`: what mail about it calls it. Asked again for
+            the same root (an answer lost): the same."""
             u = sync_user(request)
             data = await body(request)
             root = str(data.get('root') or '')[:64]
             doc = data.get('body')
-            if not root or not isinstance(doc, dict) or not isinstance(doc.get('workspaces'), list) or len(doc['workspaces']) != 1 \
-                    or not isinstance(doc['workspaces'][0], dict) or doc['workspaces'][0].get('id') != root:
-                raise HTTPException(400, 'bad workspace')
+            if not root or doc is None or isinstance(doc, (str, int, float, bool)):
+                raise HTTPException(400, 'bad share: root, and its data (an object or a list)')
+            if isinstance(doc, dict) and 'workspaces' in doc and not legacy_root(doc, root):
+                raise HTTPException(400, "bad share: tabcat's form, its one root not the one named")
             with db.lock:
                 had = db.one('select s.id from shares s join share_members m on m.share_id = s.id where s.root = ? and s.app = ? and m.user_id = ?', root, name, u['id'])
                 if had:
                     return {'id': had['id'], 'created': False}
                 if db.one("select count(*) n from share_members where user_id = ? and role = 'owner'", u['id'])['n'] >= MAX_SHARES:
-                    raise HTTPException(429, 'too many shared workspaces')
+                    raise HTTPException(429, 'too many shares')
                 sid = secrets.token_hex(12)
                 now = time.time()
-                w = doc['workspaces'][0]
-                db.run('insert into shares (id, app, root, created_at, name, symbol) values (?, ?, ?, ?, ?, ?)', sid, name, root, now, str(w.get('name') or '')[:100], str(w.get('symbol') or '')[:40])
+                w = legacy_root(doc, root) or {}
+                said = lambda k: data[k] if isinstance(data.get(k), str) else w.get(k) if isinstance(w.get(k), str) else ''
+                db.run('insert into shares (id, app, root, created_at, name, symbol) values (?, ?, ?, ?, ?, ?)', sid, name, root, now, said('name')[:100], said('symbol')[:40])
                 db.run("insert into share_members (share_id, user_id, role, at) values (?, ?, 'owner', ?)", sid, u['id'], now)
                 db.run('insert into share_snapshots (share_id, seq, at, body) values (?, 0, ?, ?)', sid, now, json.dumps(doc, separators=(',', ':')))
             notify([u['id']], 'shares', about(sid))
@@ -267,9 +302,10 @@ def install(c):
             data = await body(request)
             seq = data.get('seq')
             doc, root = data.get('body'), db.one('select root from shares where id = ?', sid)['root']
-            # (its one workspace, the shared one, as when it was shared: nothing else put in members' data)
-            if not isinstance(seq, int) or seq < 0 or seq > share_head(sid) or not isinstance(doc, dict) or not isinstance(doc.get('workspaces'), list) \
-                    or len(doc['workspaces']) != 1 or not isinstance(doc['workspaces'][0], dict) or doc['workspaces'][0].get('id') != root:
+            # (the app's data, whatever its form; in tabcat 2.0's, its one root still the shared one: nothing else put in members' data)
+            legacy = isinstance(doc, dict) and 'workspaces' in doc
+            if not isinstance(seq, int) or seq < 0 or seq > share_head(sid) or doc is None or isinstance(doc, (str, int, float, bool)) \
+                    or (legacy and not legacy_root(doc, root)):
                 raise HTTPException(400, 'bad snapshot')
             with db.lock:
                 have = db.one('select seq from share_snapshots where share_id = ?', sid)
@@ -279,6 +315,17 @@ def install(c):
                        sid, seq, time.time(), json.dumps(data['body'], separators=(',', ':')))
                 db.run('delete from share_ops where share_id = ? and seq <= ?', sid, seq - SYNC_KEEP_OPS)
             return {'ok': True, 'seq': seq}
+
+        @app.put(f'/api/{name}/sync/shares/{{sid}}/about')
+        async def share_about(sid: str, request: Request):
+            """The root's name or symbol changed (an owner's or editor's): kept, for mail about it to call it so."""
+            u = sync_user(request)
+            need_share(request, sid, EDITS, user=u, app=name)
+            data = await body(request)
+            if not isinstance(data.get('name'), (str, type(None))) or not isinstance(data.get('symbol'), (str, type(None))):
+                raise HTTPException(400, 'name, symbol: text')
+            named(sid, data.get('name'), data.get('symbol'))
+            return {'ok': True}
 
         @app.delete(f'/api/{name}/sync/shares/{{sid}}')
         def drop_share(sid: str, request: Request):
@@ -443,11 +490,43 @@ def install(c):
                 notify([u['id']], 'mail')
             return {'ok': True}
 
+        @app.post(f'/api/{name}/mail/send')
+        async def send_app_mail(request: Request):
+            """The app's own mail to another account (by username): `body`, what it carries (any JSON but null: the app's), and a
+            `note` from the sender. In their mailbox, told at once."""
+            u = need_user(request)
+            data = await body(request)
+            if data.get('body') is None:
+                raise HTTPException(400, 'body: what the mail carries')
+            if not isinstance(data.get('note', ''), str):
+                raise HTTPException(400, 'note: text')
+            to = db.one('select * from users where username = ? and disabled = 0', str(data.get('to') or '').strip())
+            if not to:
+                raise HTTPException(404, 'no such account')
+            if to['id'] == u['id']:
+                raise HTTPException(409, 'that is you')
+            with db.lock:
+                if db.one("select count(*) n from mail where from_id = ? and kind = 'app' and deleted is null", u['id'])['n'] >= MAX_MAIL_WAITING:
+                    raise HTTPException(429, 'too much mail waiting')
+                mid = send_mail(name, to['id'], u, data['body'], data.get('note', ''))
+            return {'ok': True, 'id': mid, 'to': person(to)}
+
         @app.post(f'/api/{name}/mail/{{mid}}/answer')
         async def answer(mid: int, request: Request):
-            """An invite, accepted (in the share from now on, as asked) or declined: either way the answer's mailed back."""
+            """An invite, accepted (in the share from now on, as asked) or declined: either way the answer's mailed back. The app's own
+            mail: what was done with it, in the app's word (`answer`: 'added', say), kept to show; nothing is mailed back."""
             u = need_user(request)
-            accept = (await body(request)).get('accept') is True
+            said = await body(request)
+            accept = said.get('accept') is True
+            app_mail = db.one("select * from mail where id = ? and to_id = ? and app = ? and kind = 'app' and deleted is null", mid, u['id'], name)
+            if app_mail:
+                word = said.get('answer')
+                if not isinstance(word, str) or not 0 < len(word) <= 32:
+                    raise HTTPException(400, "answer: the app's word for what was done")
+                now = time.time()
+                db.run('update mail set answer = ?, answered_at = ?, seen = coalesce(seen, ?) where id = ?', word, now, now, mid)
+                notify([u['id']], 'mail')
+                return mail_item(db.one('select * from mail where id = ?', mid))
             with db.lock:
                 r = db.one("select * from mail where id = ? and to_id = ? and app = ? and kind = 'invite' and deleted is null", mid, u['id'], name)
                 if not r:
@@ -456,7 +535,7 @@ def install(c):
                     raise HTTPException(409, 'answered already')
                 alive = r['share_id'] and db.one('select 1 from shares where id = ?', r['share_id'])
                 if accept and not alive:
-                    raise HTTPException(410, 'the shared workspace is gone')
+                    raise HTTPException(410, 'the share is gone')
                 now = time.time()
                 db.run('update mail set answer = ?, answered_at = ? where id = ?', 'accepted' if accept else 'declined', now, mid)
                 if accept and not share_role(r['share_id'], u['id']):

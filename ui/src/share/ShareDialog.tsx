@@ -39,7 +39,7 @@ const SEARCH_WAIT = 120
 type Item = { key: string; p: Person & { me?: boolean }; role: Role; invite?: number }
 
 export function ShareDialog({ open, onClose, root, onShare, onLeave }: Props) {
-  const { config, w } = useShareUi(), live = config.live, api = live.api
+  const { config, w, ask } = useShareUi(), live = config.live, api = live.api
   const Content = useContent()
   const { rows, me } = useLive()
   const row = rows.find((r) => r.root === root.id && (!root.share || r.id === root.share)) ?? null
@@ -165,15 +165,15 @@ export function ShareDialog({ open, onClose, root, onShare, onLeave }: Props) {
     : mine === 'manager' && it.role !== 'owner' ? ['manager', 'editor', 'viewer'] : null)
   async function changeRole(it: Item, to: Role) {
     if (!id || to === it.role || it.p.id === null) return
-    if (to === 'owner' && !(await config.confirm({ title: w('share.ownerTitle', { name: whoOf(it.p) }), text: w('share.ownerText'), ok: w('share.ownerOk') }))) return
+    if (to === 'owner' && !(await ask({ title: w('share.ownerTitle', { name: whoOf(it.p) }), text: w('share.ownerText'), ok: w('share.ownerOk') }))) return
     // (a manager stepping down: told what they give up first)
-    if (it.p.me && it.role === 'manager' && !(await config.confirm({ title: w('share.demoteTitle', { role: w(`role.${to}`) }), ok: w('share.demoteOk') }))) return
+    if (it.p.me && it.role === 'manager' && !(await ask({ title: w('share.demoteTitle', { role: w(`role.${to}`) }), ok: w('share.demoteOk') }))) return
     try { took(await api.setRole(id, it.p.id, to)) } catch { toast(w('share.failed')) }
   }
   // (the ×: an invite taken back, or someone let go, asked first)
   async function cross(it: Item) {
     if (!id) return
-    if (!it.invite && !(await config.confirm({ title: w('share.removeTitle', { name: whoOf(it.p) }), text: w('share.removeText'), ok: w('share.remove'), danger: true }))) return
+    if (!it.invite && !(await ask({ title: w('share.removeTitle', { name: whoOf(it.p) }), text: w('share.removeText'), ok: w('share.remove'), danger: true }))) return
     try {
       const got = it.invite ? await api.cancelInvite(id, it.invite) : it.p.id !== null ? await api.remove(id, it.p.id) : null
       if (got && 'members' in got) took(got); else { void load(); void live.refreshShares() }
@@ -183,7 +183,7 @@ export function ShareDialog({ open, onClose, root, onShare, onLeave }: Props) {
   async function end() {
     if (!id) return
     if (!owner) { await onLeave(id); return }
-    if (!(await config.confirm({ title: w('share.removeAllTitle'), text: w('share.removeAllText'), ok: w('share.removeAll'), danger: true }))) return
+    if (!(await ask({ title: w('share.removeAllTitle'), text: w('share.removeAllText'), ok: w('share.removeAll'), danger: true }))) return
     try { took(await api.end(id)) } catch { toast(w('share.failed')) }
   }
 

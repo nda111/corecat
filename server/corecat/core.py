@@ -250,6 +250,8 @@ def make(app, config, db, plugins) -> SimpleNamespace:
     def limit_for(path: str) -> int:
         if re.match(r'^/api/[^/]+/sync/', path):
             return MAX_SYNC_BODY
+        if re.match(r'^/api/[^/]+/mail/send$', path):
+            return MAX_MAIL_BODY
         return plugins.limit_for(path) or MAX_BODY  # (an app's route may take more: see plugin.Routes)
 
     async def body(request: Request) -> dict:

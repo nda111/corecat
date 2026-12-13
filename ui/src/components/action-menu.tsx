@@ -1,4 +1,4 @@
-import { swallowNextClick } from '../lib/swallow'
+import { outsideOf } from '../lib/swallow'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from './context-menu'
 import { Fragment, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { isKey, type Key } from '../lib/keys'
@@ -36,7 +36,7 @@ export function ActionMenu({ groups, onOpenChange, children }: { groups: MenuIte
     }}>
       <ContextMenuTrigger asChild onContextMenu={(e) => { if (!made().length) e.preventDefault() }}>{children}</ContextMenuTrigger>
       <ContextMenuContent
-          onPointerDownOutside={() => swallowNextClick()}
+          onPointerDownOutside={outsideOf(() => content.current)}
         ref={content} className="min-w-52"
         // (the button that opened it let go, over whichever item came up there: that's no choice)
         onPointerUpCapture={(e) => { if (e.button === 2) e.stopPropagation() }}

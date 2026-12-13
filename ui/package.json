@@ -1,6 +1,6 @@
 {
   "name": "@corecat/ui",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
@@ -14,7 +14,8 @@
     "./lib/*": "./src/lib/*.ts",
     "./components/*": "./src/components/*.tsx",
     "./share": "./src/share/index.ts",
-    "./first-connect": "./src/first-connect/index.tsx"
+    "./first-connect": "./src/first-connect/index.tsx",
+    "./account": "./src/account/index.tsx"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

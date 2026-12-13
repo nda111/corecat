@@ -194,7 +194,8 @@ try:
         to = lambda dev: t(A, f"t.family.find('pdfcat').then((p) => p.ask('open', {{ n: 1 }}, 2500, {{ device: '{dev}' }})).then((got) => got, (e) => e.reason)")
         got = to('pc1')
         check(isinstance(got, dict) and got.get('by') == 'pdfcat', f"asked of one device (pc1): the page that is that browser answered ({got})")
-        check(to('pc2') == 'timeout', 'asked of another (pc2): not that page')
+        got = to('pc2')
+        check(got == 'nobody', f'asked of another (pc2): not that page; no page of it there, said at once (1.3.0) ({got})')
         got = t(A, "t.ask('pdfcat', 'delete', {})")
         check(got.get('error') == 'refused', f"a type not among pdfcat's caps: refused by the server ({got})")
 

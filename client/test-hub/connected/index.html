@@ -1,0 +1,6 @@
+<!doctype html><html><head><meta charset="utf-8"><title>connected</title></head>
+<body><p id="msg">connecting</p>
+<script type="module">
+import { finishConnect } from '@hub'
+finishConnect(location.search).then(({ back }) => location.replace(back), (e) => { document.getElementById('msg').textContent = `failed: ${e.reason}: ${e.message}` })
+</script></body></html>

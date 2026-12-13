@@ -106,7 +106,7 @@ create table if not exists mail (  -- each account's mailbox: asked to join a sh
   to_id integer not null references users(id) on delete cascade,
   from_id integer references users(id) on delete set null,
   from_name text not null default '', -- (who sent it, as they were then: kept after their account goes)
-  kind text not null,              -- invite | reply | removed (let go by its owner) | left (someone left the owner's)
+  kind text not null,              -- invite | reply | removed (let go by its owner) | left (someone left the owner's) | app (an app's own: body)
   share_id text,                   -- (the share it's about; kept, by name, after it goes)
   ws_name text not null default '',
   ws_symbol text not null default '',
@@ -212,12 +212,19 @@ def _v4(conn):
     conn.execute('alter table users add column vault text')
 
 
+def _v5(conn):
+    """Mail an app carries (kind 'app': routes/shares.py, mail): what it says, as the app has it (body, JSON), and the sender's note."""
+    conn.execute('alter table mail add column body text')
+    conn.execute("alter table mail add column note text not null default ''")
+
+
 # Each version's step from the one before (index n takes version n to n + 1). Versions:
 #   1  corecat 1.0.0
 #   2  corecat 1.0.0: users.merged_passwords (moving 1.x servers in)
 #   3  corecat 1.0.0: sync_saved (an account's data saved before something that could lose it)
 #   4  corecat 1.1.0: users.vault (the account's vault: its salt and check)
-MIGRATIONS = [_v1, _v2, _v3, _v4]
+#   5  corecat 1.3.0: mail.body, mail.note (mail an app carries)
+MIGRATIONS = [_v1, _v2, _v3, _v4, _v5]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

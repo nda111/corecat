@@ -26,6 +26,8 @@ import { Slider } from '../src/components/slider'
 import { Spinner } from '../src/components/spinner'
 import { Loading } from '../src/components/loading'
 import { Sharing } from './share-demo'
+import { AccountButton, AccountDialog, type AccountConn } from '../src/account'
+import { confirm, ConfirmHost } from '../src/components/confirm'
 import { AnimatePresence } from 'motion/react'
 import { Toaster } from '../src/components/toaster'
 import { Tooltips } from '../src/components/tooltips'
@@ -250,9 +252,14 @@ function PagesDoc({ id, docs, setDocs, area }: { id: string; docs: Record<string
 }
 // (a list in a dialog: a box drawn on it shows over the dialog)
 const inDialog = createSelection('in-dialog')
+// (its useList is here, in what holds the dialog, called before the list is in the page: it takes drops once it's there. A drag carries
+// what's pressed alone, the app's own rule (`carried`): what's picked stays picked)
 function ListInDialog() {
-  const keys = ['One', 'Two', 'Three', 'Four']
-  const list = useList({ drag, pick: inDialog, id: 'in-dialog', keys })
+  const [keys, setKeys] = useState(['One', 'Two', 'Three', 'Four'])
+  const list = useList({
+    drag, pick: inDialog, id: 'in-dialog', keys, carried: (k) => [k], payload: (keys) => ({ keys }),
+    onMove: (p, to) => setKeys((ks) => { const rest = ks.filter((k) => !p.keys.includes(k)); const at = to.before ? rest.indexOf(to.before) : rest.length; return [...rest.slice(0, at), ...p.keys, ...rest.slice(at)] }),
+  })
   return (
     <Dialog>
       <DialogTrigger asChild><Button variant="outline" id="list-dialog-open">A list in a dialog</Button></DialogTrigger>
@@ -263,6 +270,24 @@ function ListInDialog() {
         </ul>
       </DialogContent>
     </Dialog>
+  )
+}
+// The account's button and dialog, as an app has them: connected (made up here: no hub), or not; the sync put off ('waiting')
+function AccountDemo() {
+  const [open, setOpen] = useState(false), [on, setOn] = useState(true)
+  const conn: AccountConn = {
+    loaded: true, sync: on ? 'waiting' : 'off',
+    hub: { server: on ? 'https://cats.example' : null, user: on ? { id: 1, username: 'ann', name: 'Ann Lee' } : null, apps: {}, hub: true, bus: 'open', problem: null },
+    me: on ? { id: 1, username: 'ann', name: 'Ann Lee', avatar: null, color: 'teal', admin: true } : null,
+  }
+  const photo = async () => null
+  return (
+    <>
+      <AccountButton conn={conn} lang="en" photo={photo} onOpen={() => setOpen(true)} className="gap-2" />
+      <Button variant="outline" id="account-toggle" onClick={() => setOn((x) => !x)}>{on ? 'Disconnected' : 'Connected'}</Button>
+      <AccountDialog open={open} onClose={() => setOpen(false)} conn={conn} lang="en" app="demo" intro="The demo keeps your data in this browser. Connect it to your server to have it in all your browsers."
+        photo={photo} onConnect={() => toast('To the hub…')} hubName="hubcat.ghyeok.com" manageUrl="#" sync onAskAgain={() => toast('Asked again')} />
+    </>
   )
 }
 function Pages() {
@@ -427,6 +452,8 @@ function Demo() {
         <Row label="Spinner"><Spinner /></Row>
         <Row label="Loading"><Loadings /></Row>
         <Row label="Sharing"><Sharing /></Row>
+        <Row label="Account"><AccountDemo /></Row>
+        <Row label="Confirm"><Button variant="outline" id="confirm-open" onClick={async () => toast((await confirm({ title: 'Delete this?', text: 'It can’t be brought back.', ok: 'Delete', danger: true })) ? 'Deleted' : 'Kept')}>Ask</Button></Row>
         <Row label="CopyBox"><CopyBox text="https://hubcat.ghyeok.com/connect" label="Copy" done="Copied" className="w-80" /></Row>
         <Row label="Fading"><div className="w-48 rounded border border-border px-2 py-1"><Fading>A rather long document name that does not fit.pdf</Fading></div></Row>
         <Row label="Dialog, toast">
@@ -444,6 +471,7 @@ function Demo() {
       </section>
       <Toaster />
       <Tooltips />
+      <ConfirmHost lang="en" />
     </main>
   )
 }

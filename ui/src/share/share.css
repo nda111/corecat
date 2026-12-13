@@ -17,8 +17,12 @@
 .sym { display: inline-flex; vertical-align: -0.1em; margin-right: 4px; }
 
 /* ---------- the badge ---------- */
-/* (a pill with the count; where it sits on its icon is the app's) */
+/* (a pill with the count; on the mailbox icon: .mail-sym below) */
 /* (its look: .corecat-badge in styles.css) */
+/* the mailbox's icon, its badge on its corner (MailIcon, MailButton), however the app lays its bar out */
+.mail-sym { position: relative; display: inline-grid; place-items: center; flex: none; }
+.mail-sym > svg { width: 100%; height: 100%; }
+.mail-sym .mail-badge { position: absolute; top: -5px; right: -7px; }
 
 /* ---------- the mailbox ---------- */
 .mail-head { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px 6px; border-bottom: 1px solid var(--border); overflow: hidden; }
@@ -45,6 +49,9 @@
 .mail-acts:empty { display: none; }
 .mail-answer { font-size: calc(12px * var(--fs, 1)); color: var(--muted-foreground); white-space: nowrap; }
 .mail-answer.accepted { color: var(--primary); }
+.mail-answer.done { color: var(--primary); }
+/* the app's own mail: the sender's note, under its line */
+.mail-note { font-size: calc(13px * var(--fs, 1)); color: var(--muted-foreground); overflow-wrap: anywhere; white-space: pre-line; }
 .mail-x { flex: none; color: var(--muted-foreground); }
 .mail-none { margin: 0; color: var(--muted-foreground); }
 .mail-pager { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; color: var(--muted-foreground); font-size: calc(12.5px * var(--fs, 1)); font-variant-numeric: tabular-nums; }
@@ -89,12 +96,15 @@
 
 /* ---------- beside a shared root's name ---------- */
 /* the people button: the count once shared, in the app's colour */
-.ws-share { align-self: center; display: inline-flex; align-items: center; gap: 4px; min-width: 30px; height: 28px; padding: 0 6px; border-radius: calc(var(--radius) - 4px);
-  color: var(--primary); transition: background-color var(--motion-fast, .16s) ease; }
+.ws-share { align-self: center; flex: none; display: inline-flex; align-items: center; gap: 4px; min-width: 30px; height: 28px; padding: 0 6px; border-radius: calc(var(--radius) - 4px);
+  color: var(--primary); cursor: pointer; transition: background-color var(--motion-fast, .16s) ease, scale var(--motion-fast, .16s) ease; }
+.ws-share svg { flex: none; width: 17px; height: 17px; }
 @media (hover: hover) { :root:not([data-touch]) .ws-share:hover { background: var(--accent); } }
-.ws-share-n { font-size: calc(12px * var(--fs, 1)); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ws-share:active { scale: .94; }
+.ws-share:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.ws-share-n { font-size: calc(12px * var(--fs, 1)); font-weight: 700; font-variant-numeric: tabular-nums; }
 /* what the account may do in one shared with it */
-.ws-readonly { align-self: center; display: inline-flex; margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: calc(11.5px * var(--fs, 1)); font-weight: 600;
+.ws-readonly { align-self: center; flex: none; line-height: 1.4; display: inline-flex; margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: calc(11.5px * var(--fs, 1)); font-weight: 600;
   background: color-mix(in srgb, var(--foreground) 9%, transparent); color: color-mix(in srgb, var(--foreground) 80%, transparent); white-space: nowrap; overflow: hidden; }
 
 /* A phone (767px and less; the dialog is in a portal, so not under the app's own narrow-layout class): the role menus narrower, the

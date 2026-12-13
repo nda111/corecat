@@ -4,6 +4,49 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.3.0 (2026-12-13)
+
+From pdfcat's 2.0.0 report (44), bibcat's (48, 49, 50) and the user's feedback on bibcat 2.0.
+
+**corecat-server**
+- Shares are any app's. The server keeps a share's data as the app has it and doesn't look in it. The app says which root it is,
+  with its name and symbol, as it shares it (`POST …/sync/shares`: `name`, `symbol`) and when they change
+  (`PUT …/sync/shares/<id>/about`). tabcat 2.0's form (its root as `workspaces: [it]`, renamed by its `set` steps) is still read as
+  before. Mail names the root as `root` (and still `workspace`). The server's words no longer say "workspace".
+- An app's own mail: `POST /api/<app>/mail/send` (`to`, `body`: what it carries, the app's; `note`), in the other account's
+  mailbox; answered in the app's word (`POST …/mail/<id>/answer`, `answer: 'added'`). A plugin may send it too (`core.send_mail`).
+- The database moves to version 5 (`mail.body`, `mail.note`). A copy of it is kept first (`<name>.v4.bak`). A server from before
+  this can't open it after.
+- The bus: a hub says whose page it's in (`app`, as it signs in), and is sent only that app's messages. `sent` says how many it went
+  to (`got`), so an ask that no page can answer fails at once rather than after its wait.
+
+**@corecat/client**
+- `flatShares` (`@corecat/client/share`): shares of flat data, a thing in several places at once (bibcat's references in
+  collections). It says who owns what, each engine's part, and where a change made here goes. `shares(shape)` stays for a list of
+  roots (tabcat's).
+- The share API: `create(root, body, { name, symbol })`, `about(id, { name, symbol })`, `sendMail`, `answerMail`. `Mail` has
+  `root`, and `body` and `note` for the app's own.
+- `createSync`: `onFirst` may give back `LATER` to put the first-connect question off. This browser's data stays as it was, nothing
+  is sent (status `'waiting'`), and it's asked again by `askAgain()` or the next start. `local.replace` and `local.apply` are told
+  whether the engine is catching up (`{ catchingUp }`), so an app lights up only changes made elsewhere just now.
+- `family`: an ask through the server that no page of the app can answer fails at once (`FamilyError('nobody')`). pdfcat's
+  `toBibcat` then opens bibcat's tab at once rather than after 10 s.
+- `@corecat/client/test-hub/build.mjs`: corecat's hub built for an app's own browser tests (pdfcat's and bibcat's copies can go).
+
+**@corecat/ui**
+- `@corecat/ui/account`: the account's button and dialog, one for every app (tabcat's, pdfcat's and bibcat's `Account.tsx` can go).
+  Its photo is as big as the app's other sidebar icons (`--side-icon`, 16px by default).
+- `components/confirm`: `confirm()` asked from anywhere, in `<ConfirmHost />`. The sharing dialogs, `KeptAside` and the account's
+  disconnect use it unless the app gives its own (their `confirm` is optional now).
+- `askFirst()` and `FirstConnectHost` (`@corecat/ui/first-connect`): the first-connect question, asked from the sync, shown once in
+  the page.
+- The sharing UI in the app's nouns (`ShareUiConfig.nouns`: "collection"; Korean particles fitted). The mailbox shows the app's own
+  mail as the app says (`appMail`: its line, its button, its answer). `MailButton` and `MailIcon` put the badge on the icon's corner.
+  `ShareButton` and `RoleChip` have all their look in share.css. `fillNodes`, `grows` and `useTimeAgo` are exported.
+- Lists: a list whose element comes after its `useList` is called (in a dialog's content) takes drops. `carried(key)`: what a drag
+  carries, as an app that picks its own way says, the selection left alone. A drop past a grid's last row is at its end.
+- A menu fading out (closed by Escape, say) no longer takes the next press: pressed again at once, it opens again.
+
 ## 1.2.3 (2026-12-13)
 
 **@corecat/ui**

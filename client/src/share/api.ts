@@ -4,7 +4,10 @@
 //   const s = shareApi('tabcat')
 //   await s.list()                         the account's shares (each: its root, what the account may do, how many are in it, its owner)
 //   await s.info(id)                       who's in one and as what, and who's asked
-//   await s.create(root, body)             one of the account's roots shared from now on (body: the share's whole data, its root alone)
+//   await s.create(root, body, { name })   one of the account's roots shared from now on (body: the share's whole data, in the app's
+//                                          form; name, symbol: what mail about it calls it)
+//   await s.about(id, { name })            its root renamed (or its symbol changed): mail calls it so
+//   await s.sendMail('ann', body, note)    the app's own mail to another account (what it carries: the app's)
 //   await s.invite(id, 'ann', 'editor')    asked by mail
 //   await s.mail()                         the mailbox, newest first ({ mail, asking })
 import { hub } from '../app'
@@ -25,12 +28,18 @@ export type ShareRow = { id: string; root: string; /** its root's name and symbo
 /** For the sync: which shares, and how far each has come */
 export type ShareRef = { id: string; root: string; role: Role; head?: number }
 
-export type MailKind = 'invite' | 'reply' | 'removed' | 'left'
+/** ('app': the app's own mail, what it carries in `body`, with the sender's `note`: 1.3.0) */
+export type MailKind = 'invite' | 'reply' | 'removed' | 'left' | 'app'
 export type Mail = {
   id: number; kind: MailKind; from: Person; share: string | null
-  /** what it's about, named as it was (the share may be gone) */
+  /** the root it's about, named as it was (the share may be gone; a server before 1.3.0 says only `workspace`) */
+  root?: { name: string; symbol: string }
+  /** the same as `root` (its name before 1.3.0) */
   workspace: { name: string; symbol: string }
-  role: Role | null; answer: 'accepted' | 'declined' | null; at: number; answered_at: number | null; seen: number | null
+  /** an invite's, a reply's: 'accepted' | 'declined'. The app's mail: the app's word for what was done with it ('added', say) */
+  role: Role | null; answer: string | null; at: number; answered_at: number | null; seen: number | null
+  /** the app's mail: what it carries, and the sender's note */
+  body?: unknown; note?: string
 }
 export type Mailbox = { mail: Mail[]; asking: number }
 
@@ -59,7 +68,9 @@ export function shareApi(app: string, call: Call = (m, p, b, h) => hub.api(m, p,
     /** For the sync: the shares the account is in */
     refs: () => ask<{ shares: ShareRef[] }>('GET', `${a}/sync/shares`).then((r) => r.shares),
     /** `root` shared from now on: `body` is the share's data as it starts (its one root). Asked again for the same root: the same share */
-    create: (root: string, body: unknown) => ask<{ id: string; created: boolean }>('POST', `${a}/sync/shares`, { root, body }),
+    create: (root: string, body: unknown, named: { name?: string; symbol?: string } = {}) => ask<{ id: string; created: boolean }>('POST', `${a}/sync/shares`, { root, body, ...named }),
+    /** Its root renamed, or its symbol changed (an owner or an editor): mail about it calls it so */
+    about: (id: string, named: { name?: string; symbol?: string }) => ask<{ ok: true }>('PUT', `${a}/sync/shares/${id}/about`, named),
     invite: (id: string, username: string, role: Role, named: { name?: string; symbol?: string } = {}) =>
       ask<ShareInfo>('POST', `${a}/shares/${id}/invites`, { username, role, ...named }),
     cancelInvite: (id: string, mail: number) => ask<ShareInfo>('DELETE', `${a}/shares/${id}/invites/${mail}`),
@@ -74,6 +85,10 @@ export function shareApi(app: string, call: Call = (m, p, b, h) => hub.api(m, p,
     mail: () => ask<Mailbox>('GET', `${a}/mail`),
     seen: (ids: number[]) => ask<{ ok: true }>('POST', `${a}/mail/seen`, { ids }),
     answer: (id: number, accept: boolean) => ask<Mail>('POST', `${a}/mail/${id}/answer`, { accept }),
+    /** The app's own mail to another account (by username): `body`, what it carries; `note`, a few words from the sender */
+    sendMail: (to: string, body: unknown, note = '') => ask<{ ok: true; id: number; to: Person }>('POST', `${a}/mail/send`, { to, body, note }),
+    /** The app's own mail, answered: what was done with it, in the app's word ('added', say) */
+    answerMail: (id: number, word: string) => ask<Mail>('POST', `${a}/mail/${id}/answer`, { answer: word }),
     deleteMail: (ids: number[]) => ask<{ ids: number[] }>('POST', `${a}/mail/delete`, { ids }),
     restoreMail: (ids: number[]) => ask<{ ids: number[] }>('POST', `${a}/mail/restore`, { ids }),
     // ---------- people ----------

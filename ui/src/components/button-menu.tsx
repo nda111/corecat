@@ -1,4 +1,4 @@
-import { swallowNextClick } from '../lib/swallow'
+import { focusOutsideOf, outsideOf } from '../lib/swallow'
 import { DropdownMenu } from 'radix-ui'
 import { useRef, type ReactNode } from 'react'
 import type { MenuItem } from './action-menu'
@@ -6,12 +6,13 @@ import type { MenuItem } from './action-menu'
 /** The things a button can do, in a menu it opens */
 export function ButtonMenu({ label, items, children }: { label: string; items: MenuItem[]; /** the button */ children: ReactNode }) {
   const after = useRef<() => void>(undefined)
+  const menu = useRef<HTMLDivElement>(null)
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>{children}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
-          onPointerDownOutside={() => swallowNextClick()}
+          ref={menu} onPointerDownOutside={outsideOf(() => menu.current)} onFocusOutside={focusOutsideOf(() => menu.current)}
           align="start" sideOffset={6} collisionPadding={8} aria-label={label}
           // (what puts the focus somewhere is done once the menu, which holds on to it, is gone)
           onCloseAutoFocus={(e) => { if (after.current) e.preventDefault(); after.current?.(); after.current = undefined }}

@@ -51,12 +51,18 @@ const sync = createSync<Library, Change>({
 })
 await sync.start()                          // once connected; follows the connection from then on (another account: starts over)
 sync.change(change)                         // a change made here: sent (waits, kept, while the server can't be reached)
-sync.on((status) => ...)                    // 'off' | 'synced' | 'sending' | 'offline'
+sync.on((status) => ...)                    // 'off' | 'synced' | 'sending' | 'offline' | 'waiting'
 ```
+
+`local.replace` and `local.apply` are told how what they're given came (`{ catchingUp }`, 1.3.0): true while the engine begins, takes a
+whole copy, or pulls what it missed after a start, a reload or a reset; false for a change made elsewhere just now, once it's up to date.
+Light up only what comes when it's false (the share streams pass the same).
 
 Before something that could lose the account's data (a browser's put in its place): `await sync.save('replace')`; then `sync.saved()`,
 `sync.savedState(id)` (as `/state` had it), `sync.dropSaved(id)`, kept on the server a while. A share's engine takes `readOnly`, `onRefused`;
-`onFirst(mine)` is a browser's own data meeting an account's. Shared workspaces and the mailbox: `@corecat/client/share`; data kept aside
+`onFirst(mine)` is a browser's own data meeting an account's: it gives back changes to make over the account's, or `LATER` to put
+the question off (this browser's data stays as it was, nothing is sent, status `'waiting'`, until `sync.askAgain()` or the next start).
+Its question is `askFirst()` / `FirstConnectHost` in `@corecat/ui/first-connect`. Shared workspaces and the mailbox: `@corecat/client/share`; data kept aside
 in this browser at a first connect: `@corecat/client/aside`. What an app locks in the browser before it goes to the server, with the
 account's vault password (one for every app; the server's core keeps only its salt and check): `@corecat/client/vault` (the dialog
 asking it: `@corecat/ui/components/vault-dialog`). The vault password is changed, or the vault started anew, on the server's account
@@ -65,6 +71,24 @@ page; an app links there with `accountPage('vault')` rather than having a form o
 It's told at once when the data moves on elsewhere (the server's `head`, on the bus), sends what waited as soon as the server's back,
 sends a whole copy now and then (`copyEvery`), and a browser that had data of its own before it was ever connected starts the
 account with it (if the account has none yet).
+
+## Shares
+
+`@corecat/client/share`: the server's share API (`shareApi(app)`), one engine per share (`createShareStreams`), the shares and the
+mailbox kept up to date for the page (`createShareLive`). What a share's data is like is the app's: the server keeps it as JSON and
+doesn't look in it. The app says which root it is and what to call it: `create(root, body, { name, symbol })`, and `about(id, { name })`
+when it's renamed (mail about it calls it so). How the account's data and the shares' are told apart:
+- data that's a list of self-contained roots (tabcat's workspaces): `shares(shape)` (split.ts);
+- flat data, its things changed one at a time, a thing in several places at once (bibcat's references in collections): `flatShares`
+  (flat.ts). Each thing shown has one owner (the account, or a share: its mark); the account keeps a stub where each shared root goes;
+  each engine's changes touch only what it owns here; `route(changes, before)` says where a change made here goes. What may move
+  between owners (refused, moved, copied) is the app's rule, done before `route`.
+
+The app's own mail: `sendMail(to, body, note)`, `answerMail(id, word)`; `MailboxDialog` shows it as the app says
+(`ShareUiConfig.appMail`).
+
+A peer found by the server (its plugin lists the cap) but answered only by its pages: `ask` fails at once with `FamilyError('nobody')`
+when no page of it is open (1.3.0: the hub says whose page it's in), rather than after its wait.
 
 ## The hub (hubcat's site)
 
@@ -85,6 +109,12 @@ for that app, and may use the account's API of that app.
 ## Testing
 
 From corecat's folder: `npm run test:client` (builds `client/test`, then `client/test/e2e.py` in Chromium against a corecat server).
+
+An app's own browser tests use corecat's hub, built for them: `node node_modules/@corecat/client/test-hub/build.mjs --app bibcat --out
+<folder>`, then served at `http://hub.csw.localhost:<port>` (it takes `http://localhost:<any port>` for the app named).
+
+A trap: a Playwright test that routes requests (`context.route`) and waits with `time.sleep` holds every routed request up, the hub's
+too, so the sync never reaches the server. Wait with `page.wait_for_timeout`.
 
 ## Signing out
 

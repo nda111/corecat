@@ -1,4 +1,4 @@
-import { swallowNextClick } from '../lib/swallow'
+import { focusOutsideOf, outsideOf } from '../lib/swallow'
 import { Check } from 'lucide-react'
 import { motion, AnimatePresence } from 'motion/react'
 import { DropdownMenu } from 'radix-ui'
@@ -37,7 +37,7 @@ export function ChoiceMenu<T extends string>({ label, value, options, onChange, 
       <DropdownMenu.Trigger asChild>{children}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
-          onPointerDownOutside={() => swallowNextClick()}
+          onPointerDownOutside={outsideOf(() => list.current)} onFocusOutside={focusOutsideOf(() => list.current)}
           onCloseAutoFocus={(e) => { if (!returnFocus) e.preventDefault() }}
           ref={list} side={side} align="start" sideOffset={6} collisionPadding={8} aria-label={label} onInteractOutside={(e) => { if ((e.detail.originalEvent.target as Element).closest('[data-told]')) e.preventDefault() }}
           className={`bg-popover text-popover-foreground data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 z-50 ${fit ? 'w-max min-w-36' : 'min-w-[max(9rem,var(--radix-dropdown-menu-trigger-width))]'} max-w-[min(26rem,calc(100vw-16px))] origin-(--radix-dropdown-menu-content-transform-origin) max-h-[min(60vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto overscroll-contain rounded-md border p-1 shadow-md`}

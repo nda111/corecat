@@ -25,16 +25,25 @@ export type Kept<C> = {
   /** changes an account made here and that weren't sent when it was signed out (or switched from): sent when it's back, never to another */
   held?: Record<string, Op<C>[]>
 }
-export type SyncStatus = 'off' | 'synced' | 'sending' | 'offline'
+/** ('waiting': connected, this browser's data not put with the account's yet: the first-connect question put off (onFirst said LATER) */
+export type SyncStatus = 'off' | 'synced' | 'sending' | 'offline' | 'waiting'
+
+/** What onFirst gives back to put the question off: this browser's data stays as it is, the account's isn't taken, and nothing is sent
+ *  (status 'waiting') until it's asked again (`askAgain()`, or the next start: the next page) */
+export const LATER: unique symbol = Symbol('corecat: first connect put off')
+
+/** How what's handed to the app came (1.3.0). `catchingUp`: the engine is catching up (beginning, taking a whole copy, or pulling
+ *  what it missed after a start, a reload or a reset), not hearing a change made elsewhere just now: nothing to light up */
+export type Applied = { catchingUp: boolean }
 
 /** The app's data, as the engine needs it */
 export type Local<D, C> = {
   /** a whole copy of it, as it is now */
   copy(): D
   /** in its place: the server's copy (null: none yet: empty). (May take a while: the engine waits for it before the next.) */
-  replace(copy: D | null): void | Promise<void>
+  replace(copy: D | null, how?: Applied): void | Promise<void>
   /** changes, in this order (from the server: others' first, then what's here and not sent yet, over them) */
-  apply(changes: C[]): void | Promise<void>
+  apply(changes: C[], how?: Applied): void | Promise<void>
   /** nothing here yet (a browser that has never been used) */
   empty(): boolean
   /** signed out: the account's data taken out of this browser, what's left as a browser never connected has it (default:
@@ -68,14 +77,17 @@ export type SyncOptions<D, C> = {
   onRefused?: (changes: C[], status: number) => void
   /** a browser that had data of its own before it was ever connected, meeting an account that has data already: what was here
    *  (`mine`), before the account's takes its place. What it gives back is applied over the account's, as changes made here (the
-   *  browser's data brought in as a workspace of its own, say); or it keeps `mine` aside for the person to choose later. */
-  onFirst?: (mine: D) => C[] | void | Promise<C[] | void>
+   *  browser's data brought in as a workspace of its own, say); or it keeps `mine` aside for the person to choose later. `LATER`: not
+   *  now (the person put the question off): `mine` is put back as it was, the account's isn't taken, and it's asked again next time. */
+  onFirst?: (mine: D) => C[] | void | typeof LATER | Promise<C[] | void | typeof LATER>
 }
 
 type Served<C> = { seq: number; id: string; body: C }
 type State<D, C> = { snapshot: { seq: number; body: D } | null; ops: Served<C>[]; head: number }
 
 export class SyncError extends Error { constructor(public status: number, message: string) { super(message) } }
+// (begin() put off by onFirst: not an error, nothing to try again)
+const putOff = new Error('first connect put off')
 
 const deviceId = () => {
   try { return localStorage.getItem('corecat:device') ?? (localStorage.setItem('corecat:device', crypto.randomUUID()), localStorage.getItem('corecat:device')!) } catch { return crypto.randomUUID() }
@@ -97,6 +109,7 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
   let status: SyncStatus = 'off'
   let running = false, timer = 0, ticker = 0, pushing = false, pulling: Promise<void> | null = null
   let who = 0 // (the account it's syncing: another, as the hub switches, and it starts over)
+  let catching = true // (catching up: from a start, a reload or a reset, until a pull has brought it up to date)
   const listeners = new Set<(s: SyncStatus) => void>()
   const offs: (() => void)[] = []
   const set = (s: SyncStatus) => { if (s !== status) { status = s; listeners.forEach((f) => f(s)) } }
@@ -111,7 +124,8 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
 
   /** A whole copy and the changes after it, in place of what's here (with what's not sent yet over it) */
   function take(there: State<D, C>) {
-    run(() => o.local.replace(there.snapshot?.body ?? null))
+    catching = true
+    run(() => o.local.replace(there.snapshot?.body ?? null, { catchingUp: true }))
     kept.seq = kept.copied = there.snapshot?.seq ?? 0
     settle(there.ops, true)
   }
@@ -122,7 +136,8 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
     const mine = new Set(kept.pending.map((p) => p.id))
     const theirs = ops.filter((p) => !mine.has(p.id))
     const changes = [...theirs.map((p) => p.body), ...kept.pending.map((p) => p.body)]
-    run(() => o.local.apply(changes))
+    const how = { catchingUp: catching }
+    run(() => o.local.apply(changes, how))
     if (ops.length) kept.seq = Math.max(kept.seq, ops.at(-1)!.seq)
     void save()
   }
@@ -137,6 +152,7 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
           if (!got.more) break
         }
         if (running) set(kept.pending.length ? 'sending' : 'synced')
+        if (running) catching = false // (up to date: what comes from now on is someone's change just now)
         await copyNow()
       } catch (e) {
         if (running) set('offline')
@@ -221,6 +237,15 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
       if (held !== null) {
         await applying
         const more = await o.onFirst!(held)
+        if (more === LATER) {
+          // (put off: this browser's data back as it was, no account's; what this account hadn't sent from here, held for it again)
+          const keepHeld = { ...kept.held, ...(back.length && { [account]: back }) }
+          kept = { account: '', seq: 0, copied: 0, pending: before, ...(Object.keys(keepHeld).length && { held: keepHeld }) }
+          run(() => o.local.replace(held))
+          await applying
+          await save()
+          throw putOff
+        }
         if (more?.length) { kept.pending.push(...more.map((body) => ({ id: crypto.randomUUID(), body }))); run(() => o.local.apply(more)) }
       }
     }
@@ -235,8 +260,10 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
     // The hub not reached (offline): nothing's known, what's here stays)
     if (!hub.state.server && !o.api) { if (hub.state.hub) await forget(); return set('off') }
     running = true
+    catching = true
     set('sending')
     try { await begin(); tries = 0 } catch (e) {
+      if (e === putOff) { running = false; return set('waiting') }
       // (not begun: tried again, a while on (longer each time), from the start)
       console.warn(e)
       running = false
@@ -252,7 +279,7 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
       const share = (data as { share?: string } | null)?.share
       if (kind === 'shares' && streamShare && (!share || share === streamShare) && (!(d?.head) || d.head > kept.seq)) void pull().catch(() => {})
     }))
-    offs.push(hub.on('reset', () => void pull().catch(() => {})))
+    offs.push(hub.on('reset', () => { catching = true; void pull().catch(() => {}) }))
     offs.push(hub.on('change', (s) => {
       if (!s.server) { stop(); if (s.hub) void forget(); return } // (the hub saying so: signed out; the hub gone: nothing known)
       if (s.user && s.user.id !== who) return void restart()
@@ -298,6 +325,8 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
 
   return {
     start, stop, forget,
+    /** The first-connect question asked again, after it was put off (status 'waiting') */
+    askAgain: () => restart(),
     /** Changes made here (in this order), to be sent */
     change(...changes: C[]) {
       kept.pending.push(...changes.map((body) => ({ id: crypto.randomUUID(), body })))

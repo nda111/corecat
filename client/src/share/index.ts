@@ -4,4 +4,5 @@
 export * from './api'
 export * from './streams'
 export * from './split'
+export * from './flat'
 export * from './live'

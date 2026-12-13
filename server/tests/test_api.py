@@ -677,6 +677,38 @@ check(sc.put(f'/api/tabcat/shares/{s9}/members/{ben_id}', json={'role': 'viewer'
 info = sb.put(f'/api/tabcat/shares/{s9}/members/{ben_id}', json={'role': 'editor'}).json()
 check({x['username']: x['role'] for x in info['members']}['ben'] == 'editor' and sb.put(f'/api/tabcat/shares/{s9}/members/{cal_id}', json={'role': 'viewer'}).status_code == 403, 'down to an editor by their own choice: no longer changes roles')
 
+
+# any app's shares (1.3.0): its data as the app has it (not tabcat's form), its root's name said by the app
+flat = {'items': [{'id': 'r1', 'collections': ['c1']}], 'collections': [{'id': 'c1', 'name': 'Papers', 'parent': None}]}
+r = sb.post('/api/bibcat/sync/shares', json={'root': 'c1', 'name': 'Papers', 'symbol': '📚', 'body': flat})
+check(r.status_code == 200 and r.json()['created'], f"a share in another app's form: taken as it is ({r.status_code})")
+fs = r.json()['id']
+row = next(x for x in sb.get('/api/bibcat/shares').json()['shares'] if x['id'] == fs)
+check(row['name'] == 'Papers' and row['symbol'] == '📚' and row['root'] == 'c1', f'its name and symbol, as the app said ({row})')
+check(sb.post('/api/bibcat/sync/shares', json={'root': 'c1', 'body': 'text'}).status_code == 400 and sb.post('/api/bibcat/sync/shares', json={'root': '', 'body': flat}).status_code == 400,
+      'no root, or data that is no object nor list: refused')
+check(sb.put(f'/api/bibcat/sync/shares/{fs}/snapshot', json={'seq': 0, 'body': {**flat, 'items': []}}).status_code == 200, "a whole copy in the app's form: kept")
+check(sb.put(f'/api/bibcat/sync/shares/{fs}/about', json={'name': 'Papers 2'}).json() == {'ok': True}, 'renamed, as the app says it')
+check(sa.put(f'/api/bibcat/sync/shares/{fs}/about', json={'name': 'x'}).status_code == 404 and sb.put(f'/api/bibcat/sync/shares/{fs}/about', json={'name': 3}).status_code == 400,
+      "renamed by someone not in it, or not as text: refused")
+sb.post(f'/api/bibcat/shares/{fs}/invites', json={'username': 'ann', 'role': 'editor'})
+inv = next(m for m in sa.get('/api/bibcat/mail').json()['mail'] if m['share'] == fs)
+check(inv['root'] == {'name': 'Papers 2', 'symbol': '📚'} and inv['workspace'] == inv['root'], f"the invite names it as it's called now ({inv['root']})")
+
+# an app's own mail (1.3.0): what it carries is the app's; answered in the app's word
+r = sb.post('/api/bibcat/mail/send', json={'to': 'ann', 'body': {'works': [{'title': 'Cats'}]}, 'note': 'for you'})
+check(r.status_code == 200 and r.json()['to']['username'] == 'ann', f'sent to ann ({r.status_code})')
+m = next(x for x in sa.get('/api/bibcat/mail').json()['mail'] if x['kind'] == 'app')
+check(m['body'] == {'works': [{'title': 'Cats'}]} and m['note'] == 'for you' and m['from']['username'] == 'ben' and m['answer'] is None and m['seen'] is None,
+      f"in ann's mailbox: what it carries, the note, from ben ({m})")
+check('app' not in [x['kind'] for x in sa.get('/api/tabcat/mail').json()['mail']], "only in that app's mailbox")
+check(sb.post('/api/bibcat/mail/send', json={'to': 'ben', 'body': {}}).status_code == 409 and sb.post('/api/bibcat/mail/send', json={'to': 'nobody-here', 'body': {}}).status_code == 404
+      and sb.post('/api/bibcat/mail/send', json={'to': 'ann'}).status_code == 400, 'to oneself, to no account, or carrying nothing: refused')
+got = sa.post(f"/api/bibcat/mail/{m['id']}/answer", json={'answer': 'added'}).json()
+check(got['answer'] == 'added' and got['answered_at'] and got['seen'], f"answered in the app's word: kept, and read ({got['answer']})")
+check(sa.post(f"/api/bibcat/mail/{m['id']}/answer", json={'answer': ''}).status_code == 400, 'an answer with no word: refused')
+check(sa.post('/api/bibcat/mail/delete', json={'ids': [m['id']]}).json()['ids'] == [m['id']], 'put away as other mail is')
+
 # the rest
 check([(a['name'], a['on']) for a in c.get('/api/core/admin/info').json()['apps']] == [('tabcat', True), ('bibcat', True)], 'info tells the apps here')
 check(c.get('/api/core/admin/backup').content[:15] == b'SQLite format 3', 'the backup is the database')
@@ -695,14 +727,15 @@ check(isinstance(c.get('/api/core/admin/users').json().get('users'), list) and i
 # the database at version 2 (corecat 1.0.0: tabcat-server 1.x's two in one; then an account's other password, moving 1.x in):
 # one at 1 brought up, a copy kept first; its indexes there, and used where looked up by them
 from corecat.db import SCHEMA_VERSION as V, MIGRATIONS
-check(V == 4, f'the database at version 4 ({V})')
+check(V == 5, f'the database at version 5 ({V})')
 one = pathlib.Path(tempfile.mkdtemp()) / 'corecat.db'
 with sqlite3.connect(one) as raw:
     MIGRATIONS[0](raw); raw.execute('pragma user_version = 1')
 raw.close()
 up = DB(one)
-check(up.conn.execute('pragma user_version').fetchone()[0] == 4 and {'merged_passwords', 'vault'} <= {r[1] for r in up.conn.execute('pragma table_info(users)')}
-      and one.with_name('corecat.db.v1.bak').exists(), 'one at version 1: brought up to 4, a copy of it kept first')
+check(up.conn.execute('pragma user_version').fetchone()[0] == 5 and {'merged_passwords', 'vault'} <= {r[1] for r in up.conn.execute('pragma table_info(users)')}
+      and {'body', 'note'} <= {r[1] for r in up.conn.execute('pragma table_info(mail)')}
+      and one.with_name('corecat.db.v1.bak').exists(), 'one at version 1: brought up to 5, a copy of it kept first')
 idx_db = DB(pathlib.Path(tempfile.mkdtemp()) / 'corecat.db')
 idx = {r['name'] for r in idx_db.q("select name from sqlite_master where type = 'index'")}
 check({'sessions_user', 'sessions_short', 'mail_deleted', 'invites_created_by', 'invites_used_by'} <= idx and not any('device_tabs' in i for i in idx), f'its indexes, none of an app\'s ({sorted(idx)})')

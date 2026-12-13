@@ -5,12 +5,15 @@
 //
 //   <FirstConnectDialog open lang="ko" nouns={{ root: '워크스페이스', roots: '워크스페이스' }} mine="워크스페이스 2개, 링크 40개" theirs="…" server="…"
 //     onChoose={(how) => …} onLater={() => …} />
-//   <KeptAside store={kept} lang="ko" size={(doc) => '…'} use={(a) => …} confirm={confirmDialog} />
+//   const how = await askFirst({ mine, theirs, server })       from createSync's onFirst: null, put off (give back LATER, say)
+//   <FirstConnectHost lang="ko" nouns={…} size={(doc) => '…'} />   once in the page (beside the account's dialog): where it's asked
+//   <KeptAside store={kept} lang="ko" size={(doc) => '…'} use={(a) => …} />      (asked before deleting in corecat's ConfirmHost)
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { Aside, AsideStore } from '@corecat/client/aside'
 import { Button } from '../components/button'
 import { ChoiceDialog, type Choice } from '../components/choice-dialog'
+import { confirm as asked } from '../components/confirm'
 import { fade } from '../motion'
 
 export type FirstChoice = 'import' | 'keep' | 'merge' | 'replace'
@@ -83,13 +86,50 @@ export function FirstConnectDialog({ open, lang, nouns, words, mine, theirs, ser
 
 const fading = { variants: fade, initial: 'hidden', animate: 'shown', exit: 'gone' } as const
 
+/** What the question is about: this browser's data, the account's, and the server (as a person reads it) */
+export type FirstInfo<D> = { mine: D; theirs: D; server: string }
+let asking: { info: FirstInfo<unknown>; done: (c: FirstChoice | null) => void } | null = null
+const askers = new Set<() => void>()
+const toldAsk = () => { for (const l of askers) l() }
+
+/** The first-connect question, asked in the page's FirstConnectHost (asked before it's there: it waits). Its answer; null: put off
+ *  ("Decide later", or closed). Asked again before an answer: the first is put off */
+export function askFirst<D>(info: FirstInfo<D>): Promise<FirstChoice | null> {
+  return new Promise((done) => {
+    asking?.done(null)
+    asking = { info, done }
+    toldAsk()
+  })
+}
+
+/** Where askFirst's question is shown: once in the page. `size`: how much a side holds, as the app says it */
+export function FirstConnectHost<D>({ lang, nouns, words, size, choices, id }: {
+  lang: Lang; nouns: Nouns; words?: Partial<Record<FirstWordKey, string>>; size: (doc: D) => string; choices?: FirstChoice[]; id?: string
+}) {
+  const a = useSyncExternalStore((fn) => { askers.add(fn); return () => { askers.delete(fn) } }, () => asking, () => null)
+  // (what was asked, kept while the dialog closes)
+  const [shown, setShown] = useState<FirstInfo<D> | null>(null)
+  useEffect(() => { if (a) setShown(a.info as FirstInfo<D>) }, [a])
+  const answer = (c: FirstChoice | null) => { const x = asking; asking = null; toldAsk(); x?.done(c) }
+  const info = (a?.info as FirstInfo<D> | undefined) ?? shown
+  if (!info) return null
+  return (
+    <FirstConnectDialog
+      open={!!a} lang={lang} nouns={nouns} words={words} choices={choices} id={id}
+      mine={size(info.mine)} theirs={size(info.theirs)} server={info.server}
+      onChoose={(k) => answer(k)} onLater={() => answer(null)}
+    />
+  )
+}
+
 /** What a first connect kept aside in this browser, each to put in (`use`: import it, or put the account's back) or delete; none: nothing */
 export function KeptAside<D>({ store, lang, nouns, words, size, use, confirm }: {
   store: AsideStore<D>; lang: Lang; nouns: Nouns; words?: Partial<Record<FirstWordKey, string>>
   /** how much it holds, as the app says it */
   size: (doc: D) => string
   use: (a: Aside<D>) => void | Promise<void>
-  confirm: (o: { title: string; text?: string; ok: string; danger?: boolean }) => Promise<boolean>
+  /** how it's asked before one's deleted (default: corecat's confirm, in the page's ConfirmHost) */
+  confirm?: (o: { title: string; text?: string; ok: string; danger?: boolean }) => Promise<boolean>
 }) {
   const w = firstWords(lang, nouns, words)
   const [list, setList] = useState<Aside<D>[]>([])
@@ -108,7 +148,7 @@ export function KeptAside<D>({ store, lang, nouns, words, size, use, confirm }: 
             </span>
             <Button size="sm" variant="outline" className="kept-use" onClick={() => void use(a)}>{w(a.kind === 'browser' ? 'asideImport' : 'asidePutBack')}</Button>
             <Button size="sm" variant="ghost" className="kept-drop" onClick={async () => {
-              if (await confirm({ title: w('asideDeleteTitle'), text: w('asideDeleteText'), ok: w('asideDelete'), danger: true })) await store.drop(a.id)
+              if (await (confirm ?? asked)({ title: w('asideDeleteTitle'), text: w('asideDeleteText'), ok: w('asideDelete'), danger: true })) await store.drop(a.id)
             }}>{w('asideDelete')}</Button>
           </motion.div>
         ))}

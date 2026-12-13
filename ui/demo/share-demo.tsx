@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react'
 import { createShareLive, shareApi, type Call, type Mail, type Person, type ShareInfo } from '@corecat/client/share'
 import { Button } from '../src/components/button'
-import { MailboxDialog, ShareDialog, ShareUiProvider, type ShareUiConfig } from '../src/share'
+import { MailboxDialog, MailButton, ShareDialog, ShareUiProvider, type ShareUiConfig } from '../src/share'
 
 const person = (id: number, username: string, name: string, color: string): Person => ({ id, username, name, avatar: null, color, twofa: false })
 const PEOPLE = [person(2, 'ann', 'Ann Lee', 'teal'), person(3, 'bob', 'Bob Kim', 'amber'), person(4, 'cat', 'Cat Park', 'rose'), person(5, 'dan', '', 'sky')]
@@ -10,10 +10,13 @@ const ME = { ...person(1, 'me', 'Me', 'violet'), role: 'owner' as const, me: tru
 
 function fakeServer(): Call {
   let info: ShareInfo | null = null, mailId = 100
-  const mail: Mail[] = Array.from({ length: 14 }, (_, i) => ({
+  const mail: Mail[] = [{
+    id: 99, kind: 'app', from: PEOPLE[0]!, share: null, root: { name: '', symbol: '' }, workspace: { name: '', symbol: '' }, role: null, answer: null,
+    at: Date.now() / 1000 - 60, answered_at: null, seen: null, body: { works: [{ title: 'Cats and their ways' }, { title: 'On dogs' }] }, note: 'The two papers I mentioned.',
+  }, ...Array.from({ length: 14 }, (_, i): Mail => ({
     id: i + 1, kind: i % 3 ? 'reply' : 'invite', from: PEOPLE[i % 4]!, share: 's1', workspace: { name: `Plans ${i + 1}`, symbol: '📁' },
     role: 'editor', answer: i % 3 ? 'accepted' : null, at: Date.now() / 1000 - i * 3600, answered_at: null, seen: null,
-  }))
+  }))]
   const ok = (body: unknown) => Promise.resolve({ status: 200, body })
   return async (method, path, body) => {
     const b = body as Record<string, string>
@@ -32,8 +35,13 @@ function fakeServer(): Call {
     if (path.endsWith('/end')) { info = { ...info!, members: [ME], invites: [] }; return ok(info) }
     if (/\/shares\/s1$/.test(path)) return info ? ok(info) : { status: 404, body: {} }
     if (path.endsWith('/shares')) return ok({ shares: [] })
-    if (path.endsWith('/mail')) return ok({ mail, asking: 0 })
+    if (path.endsWith('/mail')) return ok({ mail, asking: mail.filter((m) => !m.answer && m.kind !== 'reply').length })
     if (path.endsWith('/mail/seen')) return ok({ ok: true })
+    if (/\/mail\/\d+\/answer$/.test(path)) {
+      const m = mail.find((x) => x.id === +path.split('/').at(-2)!)!
+      Object.assign(m, { answer: (body as { answer?: string }).answer ?? ((body as { accept?: boolean }).accept ? 'accepted' : 'declined'), answered_at: Date.now() / 1000 })
+      return ok(m)
+    }
     return { status: 404, body: {} }
   }
 }
@@ -44,13 +52,22 @@ export function Sharing() {
     const live = createShareLive(shareApi('demo', fakeServer()))
     // (no hub here: on, as account 1, by hand)
     ;(live as unknown as { start(): void }).start = () => {}
-    return { live, lang: 'en', confirm: async () => true }
+    void live.api.mail().then((box) => live.patchMail(() => box.mail, box.asking))
+    // (bibcat's way: its things are collections; its own mail carries references, added as the person chooses)
+    return {
+      live, lang: 'en', nouns: { root: 'collection', roots: 'collections' },
+      appMail: (m) => {
+        const n = (m.body as { works?: unknown[] } | undefined)?.works?.length ?? 0
+        return { text: <><b>{m.from.name || m.from.username}</b> sent you {n} reference{n === 1 ? '' : 's'}</>, act: { label: 'Add', run: async () => 'added' }, done: () => 'Added' }
+      },
+    }
   }, [])
   return (
     <ShareUiProvider config={config}>
       <Button id="open-share" variant="outline" onClick={() => setOpen('share')}>Share…</Button>
       <Button id="open-mail" variant="outline" onClick={() => { void config.live.api.mail().then((box) => config.live.patchMail(() => box.mail)); setOpen('mail') }}>Mailbox…</Button>
       <ShareDialog open={open === 'share'} onClose={() => setOpen('')} root={{ id: 'r1', name: 'Plans', symbol: '📁' }} onShare={async () => (await config.live.api.create('r1', {})).id} onLeave={async () => {}} />
+      <MailButton onOpen={() => setOpen('mail')} className="gap-2" />
       <MailboxDialog open={open === 'mail'} onClose={() => setOpen('')} />
     </ShareUiProvider>
   )

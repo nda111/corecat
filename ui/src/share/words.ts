@@ -1,5 +1,6 @@
-// The sharing UI's words, English and Korean (1.x's mail.*, share.*, role.* as they were). What's shared is called a "workspace" here: an
-// app calling it something else gives its own words for those keys (ShareUiConfig.words). `{name}`: filled in (see fill).
+// The sharing UI's words, English and Korean (1.x's mail.*, share.*, role.* as they were). What's shared is the app's own noun, `{root}`
+// (ShareUiConfig.nouns: "workspace" by default; bibcat's "collection"), in Korean with its particle as it needs (`{rootO}`: 을/를,
+// `{rootI}`: 이/가). An app may still give its own words for any key (ShareUiConfig.words). `{name}`: filled in (see fill).
 
 export const en = {
   'mail.title': 'Mailbox',
@@ -8,18 +9,20 @@ export const en = {
   'mail.deleteN': 'Delete ({n})',
   'mail.delete': 'Delete',
   'mail.none': 'No mail.',
-  'mail.invite': '{name} shared the workspace {ws}',
+  'mail.invite': '{name} shared the {root} {ws}',
   'mail.accepted': '{name} accepted your invite to {ws}',
   'mail.declined': '{name} declined your invite to {ws}',
   'mail.removed': 'You were removed from {name}/{ws}.',
   'mail.left': '{name} left {ws}.',
+  'mail.app': '{name} sent you this',
+  'mail.done': 'Done',
   'mail.accept': 'Accept',
   'mail.decline': 'Decline',
   'mail.didAccept': 'Accepted',
   'mail.didDecline': 'Declined',
   'mail.badge1': '{n} invite to answer',
   'mail.badge': '{n} invites to answer',
-  'mail.gone': 'That shared workspace no longer exists.',
+  'mail.gone': 'That shared {root} no longer exists.',
   'mail.answered': 'You’ve already answered this invite.',
   'mail.failed': 'Couldn’t reach the server. Please try again.',
   'mail.clear': 'Delete all',
@@ -38,7 +41,7 @@ export const en = {
   'share.chipManager': 'Manager',
   'share.chipInvited': 'Invited',
   'share.title': 'Share {ws}',
-  'share.note': 'Invite someone by their username to use this workspace together.',
+  'share.note': 'Invite someone by their username to use this {root} together.',
   'share.me': '(you)',
   'share.invited': 'Invited · {role}',
   'share.cancelInvite': 'Cancel invite',
@@ -53,11 +56,11 @@ export const en = {
   'share.demoteOk': 'Change',
   'share.remove': 'Remove',
   'share.removeTitle': 'Remove {name}?',
-  'share.removeText': 'They won’t see this workspace anymore.',
+  'share.removeText': 'They won’t see this {root} anymore.',
   'share.removeAll': 'Remove everyone',
-  'share.removeAllTitle': 'Remove everyone from this workspace?',
+  'share.removeAllTitle': 'Remove everyone from this {root}?',
   'share.removeAllText': 'Only you will stay. Everyone removed is told by mail.',
-  'share.leave': 'Leave workspace',
+  'share.leave': 'Leave {root}',
   'share.errNoUser': 'This account doesn’t exist or was deleted.',
   'share.errSelf': 'That’s you.',
   'share.errMember': 'They’re already in it.',
@@ -78,18 +81,20 @@ export const ko: Words = {
   'mail.deleteN': '{n}개 삭제',
   'mail.delete': '삭제',
   'mail.none': '우편이 없어요',
-  'mail.invite': '{name}님이 {ws} 워크스페이스를 공유했어요',
+  'mail.invite': '{name}님이 {ws} {rootO} 공유했어요',
   'mail.accepted': '{name}님이 {ws} 공유를 수락했어요',
   'mail.declined': '{name}님이 {ws} 공유를 거절했어요',
   'mail.removed': '{name}/{ws}에서 탈퇴되었어요.',
   'mail.left': '{name}님이 {ws}에서 나갔어요.',
+  'mail.app': '{name}님이 보냈어요',
+  'mail.done': '완료',
   'mail.accept': '수락',
   'mail.decline': '거절',
   'mail.didAccept': '수락함',
   'mail.didDecline': '거절함',
   'mail.badge1': '답하지 않은 초대 {n}개',
   'mail.badge': '답하지 않은 초대 {n}개',
-  'mail.gone': '공유한 워크스페이스가 사라졌어요.',
+  'mail.gone': '공유한 {rootI} 사라졌어요.',
   'mail.answered': '이미 답한 초대예요.',
   'mail.failed': '서버와 연결하지 못했어요. 다시 시도해 주세요.',
   'mail.clear': '전체 삭제',
@@ -108,7 +113,7 @@ export const ko: Words = {
   'share.chipManager': '매니저',
   'share.chipInvited': '초대됨',
   'share.title': '{ws} 공유',
-  'share.note': '사용자 이름으로 초대해서 이 워크스페이스를 함께 써 보세요.',
+  'share.note': '사용자 이름으로 초대해서 이 {rootO} 함께 써 보세요.',
   'share.me': '(나)',
   'share.invited': '초대함 · {role}',
   'share.cancelInvite': '초대 취소',
@@ -123,11 +128,11 @@ export const ko: Words = {
   'share.demoteOk': '바꾸기',
   'share.remove': '내보내기',
   'share.removeTitle': '{name}님을 내보낼까요?',
-  'share.removeText': '이제 이 워크스페이스를 볼 수 없게 돼요.',
+  'share.removeText': '이제 이 {rootO} 볼 수 없게 돼요.',
   'share.removeAll': '모두 내보내기',
   'share.removeAllTitle': '모든 공유자를 내보낼까요?',
   'share.removeAllText': '소유자만 남고, 내보낸 사람들에게는 우편으로 알려요.',
-  'share.leave': '워크스페이스에서 나가기',
+  'share.leave': '{root}에서 나가기',
   'share.errNoUser': '가입하지 않았거나 탈퇴한 계정입니다.',
   'share.errSelf': '나 자신은 초대할 수 없어요.',
   'share.errMember': '이미 함께하고 있어요.',
@@ -140,6 +145,17 @@ export const ko: Words = {
 }
 
 export const WORDS: Record<'en' | 'ko', Words> = { en, ko }
+
+/** What's shared, as the app calls it (one: `root`; many: `roots`) */
+export type ShareNouns = { root: string; roots?: string }
+export const NOUNS: Record<'en' | 'ko', ShareNouns> = { en: { root: 'workspace', roots: 'workspaces' }, ko: { root: '워크스페이스', roots: '워크스페이스' } }
+
+/** A Korean word's final consonant (받침): which particle follows it */
+const closed = (word: string) => { const c = word.trim().slice(-1).charCodeAt(0) - 0xac00; return c >= 0 && c <= 11171 && c % 28 !== 0 }
+/** The nouns as words fill in: `root`, `roots`, and in Korean `rootO` (을/를) and `rootI` (이/가) with the particle each needs */
+export function nounVars(n: ShareNouns): Record<string, string> {
+  return { root: n.root, roots: n.roots ?? n.root, rootO: n.root + (closed(n.root) ? '을' : '를'), rootI: n.root + (closed(n.root) ? '이' : '가') }
+}
 
 /** `{key}` in the text, filled in from `vars` (left as it is when there's none of that name) */
 export const fill = (text: string, vars: Record<string, string | number> = {}) =>

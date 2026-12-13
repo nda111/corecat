@@ -20,7 +20,7 @@ const PAGE = 10
 const deletable = (m: Mail) => m.kind !== 'invite' || !!m.answer
 
 export function MailboxDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { config, w, wn } = useShareUi(), live = config.live, api = live.api
+  const { config, w, wn, ask } = useShareUi(), live = config.live, api = live.api
   const { mail } = useLive()
   const [page, setPage] = useState(0), [way, setWay] = useState(1)
   const [picked, setPicked] = useState<Set<number>>(new Set())
@@ -81,8 +81,26 @@ export function MailboxDialog({ open, onClose }: { open: boolean; onClose: () =>
     void live.refreshMail()
   }
   async function clearAll() {
-    if (!(await config.confirm({ title: w('mail.clearTitle'), ok: w('mail.clear'), danger: true }))) return
+    if (!(await ask({ title: w('mail.clearTitle'), ok: w('mail.clear'), danger: true }))) return
     void remove(live.get().mail.filter(deletable).map((m) => m.id))
+  }
+  /** The app's own mail: its act done, and the word it gives kept */
+  async function act(m: Mail, run: () => Promise<string | null | void> | string | null | void) {
+    if (busy.has(m.id)) return
+    setBusy((s) => new Set(s).add(m.id))
+    try {
+      const word = await run()
+      if (word) {
+        const got = await api.answerMail(m.id, word)
+        live.patchMail((l) => l.map((x) => (x.id === m.id ? got : x)))
+      }
+    } catch (e) {
+      console.warn(e)
+      toast(w('mail.failed'))
+    } finally {
+      setBusy((s) => { const n = new Set(s); n.delete(m.id); return n })
+    }
+    void live.refreshMail()
   }
   async function answer(m: Mail, accept: boolean) {
     if (busy.has(m.id)) return
@@ -132,7 +150,7 @@ export function MailboxDialog({ open, onClose }: { open: boolean; onClose: () =>
                   <Row
                     key={m.id} m={m} read={read.has(m.id)} picked={picked.has(m.id)} busy={busy.has(m.id)}
                     onRead={() => setRead((s) => new Set(s).add(m.id))} onPick={(on) => pick(m.id, on)}
-                    onAnswer={(yes) => void answer(m, yes)} onDelete={() => void remove([m.id])}
+                    onAnswer={(yes) => void answer(m, yes)} onAct={(run) => void act(m, run)} onDelete={() => void remove([m.id])}
                   />
                 ))}
               </AnimatePresence>
@@ -165,11 +183,14 @@ export function MailboxDialog({ open, onClose }: { open: boolean; onClose: () =>
 type RowProps = {
   m: Mail; read: boolean; picked: boolean; busy: boolean
   onRead: () => void; onPick: (on: boolean) => void; onAnswer: (accept: boolean) => void; onDelete: () => void
+  onAct: (run: () => Promise<string | null | void> | string | null | void) => void
 }
-function Row({ m, read, picked, busy, onRead, onPick, onAnswer, onDelete }: RowProps) {
-  const { w } = useShareUi(), ago = useTimeAgo(), ok = deletable(m)
-  const ws = <span className="mail-ws"><Sym symbol={m.workspace.symbol} />{m.workspace.name}</span>
-  const key = m.kind === 'invite' ? 'mail.invite' : m.kind === 'removed' ? 'mail.removed' : m.kind === 'left' ? 'mail.left' : m.answer === 'accepted' ? 'mail.accepted' : 'mail.declined'
+function Row({ m, read, picked, busy, onRead, onPick, onAnswer, onAct, onDelete }: RowProps) {
+  const { w, config } = useShareUi(), ago = useTimeAgo(), ok = deletable(m)
+  const about = m.root ?? m.workspace
+  const ws = <span className="mail-ws"><Sym symbol={about.symbol} />{about.name}</span>
+  const key = m.kind === 'app' ? 'mail.app' : m.kind === 'invite' ? 'mail.invite' : m.kind === 'removed' ? 'mail.removed' : m.kind === 'left' ? 'mail.left' : m.answer === 'accepted' ? 'mail.accepted' : 'mail.declined'
+  const own = m.kind === 'app' ? config.appMail?.(m) : undefined
   // (let go: by the owner's username, "ann/Plans")
   // (answering: no more clicks meanwhile, though not greyed)
   const still = busy ? { pointerEvents: 'none' as const } : undefined
@@ -185,11 +206,15 @@ function Row({ m, read, picked, busy, onRead, onPick, onAnswer, onDelete }: RowP
       <Checkbox className="mail-pick" aria-label={w('mail.select')} checked={picked && ok} disabled={!ok} onCheckedChange={(v) => onPick(v === true)} />
       <Avatar p={m.from} />
       <span className="mail-text">
-        <span className="mail-line">{fillNodes(w(key), { name, ws })}{m.kind === 'invite' && m.role ? ` · ${w(`role.${m.role}`)}` : ''}</span>
+        <span className="mail-line">{own?.text ?? fillNodes(w(key), { name, ws })}{m.kind === 'invite' && m.role ? ` · ${w(`role.${m.role}`)}` : ''}</span>
+        {m.kind === 'app' && m.note ? <span className="mail-note">{m.note}</span> : null}
         <span className="mail-when">{ago(m.at * 1000)}</span>
       </span>
       <CrossFade of={`${m.answer}`} className="mail-acts">
-        {m.kind !== 'invite' ? null : m.answer ? (
+        {m.kind === 'app' ? (
+          m.answer ? <span className={`mail-answer done`} data-answer={m.answer}>{own?.done?.(m.answer) ?? w('mail.done')}</span>
+            : own?.act ? <Button type="button" size="sm" className="mail-act" style={still} onClick={() => onAct(own.act!.run)}>{own.act.label}</Button> : null
+        ) : m.kind !== 'invite' ? null : m.answer ? (
           <span className={`mail-answer ${m.answer}`}>{w(m.answer === 'accepted' ? 'mail.didAccept' : 'mail.didDecline')}</span>
         ) : (
           <>

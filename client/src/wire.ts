@@ -61,7 +61,8 @@ export type Event =
  * user allows it ("local network access": asked once per app, see 01_plan.md 3.2); `unreachable`: no answer from the server;
  * `not-connected`; `refused`: not this app's to ask (another app's API, say); `server`: the server said no (its status in the result).
  */
-export type Reason = 'local-network' | 'unreachable' | 'not-connected' | 'refused' | 'timeout' | 'server'
+// ('nobody': an ask through the server that went to no page of the app, nor its extension: no answer is coming (1.3.0))
+export type Reason = 'local-network' | 'unreachable' | 'not-connected' | 'refused' | 'timeout' | 'server' | 'nobody'
 
 /** What the iframe's ops answer `api` with */
 export type ApiResult = { status: number; body: unknown } // (body: JSON, text, or a Blob when asked for one)

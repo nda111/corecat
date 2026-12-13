@@ -18,7 +18,7 @@
 // onMove is told the keys held at the drop (Ctrl: a copy, say); with `copy`, Ctrl held shows it as one. A list that has only some of its
 // things in the page (a GlideList: those near sight) says where all of them are (`places`). Lists side by side, each its own (a
 // grid's documents, a board's columns): `area`, and a drop between them goes to the nearest.
-import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { glide, type Dragging, type Drop, type Point } from './drag'
 import { marquee, meets } from './marquee'
 import { keysOf, type Keys, type Selection } from './selection'
@@ -71,6 +71,10 @@ export type ListOptions<P> = {
   scroller?: () => HTMLElement | null
   /** what's carried, said (for a chip, where things can't be carried) */
   label?: (keys: string[]) => string
+  /** what a drag from `key` carries, in order, as the app's own picking has it (an app that picks things its own way: what was picked
+   *  before the press, say). The list's selection is then left as it is by the press; without it, the press picks as a click would
+   *  (or adds to what's picked) and what's picked is carried */
+  carried?: (key: string) => string[]
 }
 
 type Spot = { el: HTMLElement | null; key: string; left: number; top: number; width: number; height: number }
@@ -86,6 +90,10 @@ export function useList<P>(options: ListOptions<P>) {
   o.current = options
   const { drag, pick, id, keys, axis = 'y' } = options
   const box = useRef<HTMLElement | null>(null)
+  // (the list's element as state too: a list that comes into the page later than the hook is called (in a dialog's content, the hook in
+  // what holds the dialog) takes drops once it's there)
+  const [el, setEl] = useState<HTMLElement | null>(null)
+  const ref = useCallback((x: HTMLElement | null) => { box.current = x; setEl(x) }, [])
   const picked = pick.use()
   const cursor = pick.useCursor()
 
@@ -116,7 +124,6 @@ export function useList<P>(options: ListOptions<P>) {
 
   useEffect(() => drag.onDragEnd(() => { measured.current = null }), [drag])
   useEffect(() => {
-    const el = box.current
     if (!el) return
     takers.set(el, (p) => !!o.current.onMove && (o.current.takes?.(p as P) ?? true))
     if (o.current.places) known.set(el, { pick: pick.name, keys: () => o.current.keys })
@@ -140,7 +147,7 @@ export function useList<P>(options: ListOptions<P>) {
       return nearest === el ? room(p, at) : null
     })
     return () => { off(); known.delete(el) }
-  }, [drag])
+  }, [drag, el])
 
   /** Where a drop at `at` goes, the others making room for what's carried (a copy: among them all, as it stays where it is too) */
   function room(p: P, at: Point): Drop {
@@ -164,6 +171,9 @@ export function useList<P>(options: ListOptions<P>) {
         const at = slot(i), cx = at.left + s.width / 2, cy = at.top + s.height / 2, d = Math.hypot(x - cx, (y - cy) * 2)
         if (d < best) { best = d; index = x > cx ? i + 1 : i }
       })
+      // (past the last row, or right of the last thing in its row: the end, wherever the nearest is)
+      const last = rest.length ? slot(rest.length - 1) : null, lastSize = rest[rest.length - 1]
+      if (last && lastSize && (y > last.top + lastSize.height || (y >= last.top && x > last.left + lastSize.width / 2))) index = rest.length
       const m = sizes.length || 1
       place = (i) => { const s = slot(i >= index ? i + m : i); return { left: s.left, top: s.top } }
     } else {
@@ -229,17 +239,26 @@ export function useList<P>(options: ListOptions<P>) {
     box.current?.focus({ preventScroll: true })
     // (the list keeps the focus, for its keys: a thing that's a button, a link or focusable would take it on the mousedown that follows)
     if (!onControl) keepFocus(self)
+    // (what's carried: the app's say (`carried`), or what's picked once the press has picked it)
+    let going: string[] = []
     drag.start(e, () => {
       const make = o.current.payload
       if (!make) return null
-      pick.grab(key, mods)
-      return make(pickedKeys(), id)
+      const own = o.current.carried
+      if (own) going = own(key)
+      else { pick.grab(key, mods); going = pickedKeys() }
+      return going.length ? make(going, id) : null
     }, {
       // (what's carried, once what's pressed is picked with them, or alone: as it starts)
-      label: () => o.current.label?.([...pick.get()]) ?? self.textContent ?? '',
-      count: () => pick.get().size,
+      label: () => o.current.label?.(going) ?? self.textContent ?? '',
+      count: () => going.length,
       scroller: o.current.scroller?.(),
-      carry: () => { const els = pickedInPage(); return [self, ...els.filter((x) => x !== self)] },
+      carry: () => {
+        const of = new Set(going)
+        const els = [...document.querySelectorAll<HTMLElement>(`[data-pick="${CSS.escape(pick.name)}"]`)].filter((x) => !x.classList.contains('corecat-lifted') && of.has(x.dataset.key!))
+        const seen = new Set<string>(), mine = els.filter((x) => !seen.has(x.dataset.key!) && seen.add(x.dataset.key!))
+        return [self, ...mine.filter((x) => x !== self)]
+      },
       click: onControl ? undefined : () => {
         const rule = o.current.click
         if (typeof rule === 'function') { if (rule(key, mods, t) !== 'pick') return }
@@ -309,7 +328,7 @@ export function useList<P>(options: ListOptions<P>) {
   return {
     /** for the list's own element (the one its things are in) */
     props: {
-      ref: (el: HTMLElement | null) => { box.current = el },
+      ref,
       'data-list': id,
       role: 'listbox',
       'aria-multiselectable': true,

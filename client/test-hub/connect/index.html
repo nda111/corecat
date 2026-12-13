@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><title>connect</title></head>
+<body><form id="f"><input id="server"><button>Connect</button></form><p id="msg"></p>
+<script type="module">
+import { look, serverOrigin, startConnect } from '@hub'
+const back = new URLSearchParams(location.search).get('back') || '/'
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const server = serverOrigin(document.getElementById('server').value)
+  if (!(await look(server))) return void (document.getElementById('msg').textContent = 'no server there')
+  location.href = await startConnect(server, `${location.origin}/connected/`, back)
+})
+</script></body></html>

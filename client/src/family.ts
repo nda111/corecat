@@ -2,6 +2,7 @@
 //
 //   const bibcat = await family.find('bibcat')    // the server's bus → a tab of it in this browser → its extension (protocol 1) → null
 //   await bibcat?.ask('add', { works })           // its answer; FamilyError if it can't be had
+//                                                 (found by the server, but none of its pages open: FamilyError 'nobody', at once)
 //   family.answer('open', async (body, from) => ...)   // what this app answers, asked any of those ways
 //
 // On the server, an app's plugin may answer at once (with no page of it open); else a page of it, through its hub, answers (`answer`).

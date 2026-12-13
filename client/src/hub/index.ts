@@ -63,7 +63,7 @@ export function runHub(options: HubOptions = {}) {
       this.set('connecting')
       const ws = new WebSocket(`${c.server.replace(/^http/, 'ws')}/api/core/bus`)
       this.ws = ws
-      ws.onopen = () => ws.send(JSON.stringify({ op: 'auth', token: c.token, ...(device && { device }), ...(this.boot && { boot: this.boot, after: this.seq }) }))
+      ws.onopen = () => ws.send(JSON.stringify({ op: 'auth', token: c.token, app, ...(device && { device }), ...(this.boot && { boot: this.boot, after: this.seq }) }))
       ws.onmessage = (e) => this.heard(JSON.parse(String(e.data)))
       ws.onclose = async (e) => {
         if (this.ws !== ws) return
@@ -96,7 +96,14 @@ export function runHub(options: HubOptions = {}) {
         if (m.type === 'reply') this.settle(m.re ?? '', m.body)
         else emit({ event: 'ask', ask: { via: 'server', from: m.from, type: m.type, id: m.id, body: m.body } })
       } else if (f.op === 'answer') this.settle(String(f.id), f.body)
-      else if (f.op === 'sent') { const w = this.waiting.get(String(f.id)); if (w) w.sent = true }
+      else if (f.op === 'sent') {
+        const w = this.waiting.get(String(f.id))
+        if (!w) return
+        w.sent = true
+        // (it went to no one: no page of that app open, nor its extension; no answer is coming, so the asker hears that now, not after
+        // its wait. An older server says nothing of it)
+        if (f.got === 0) { this.waiting.delete(String(f.id)); clearTimeout(w.timer); w.fail(new Refused('nobody', 'no one there to answer')) }
+      }
       else if (f.op === 'error') { const w = this.waiting.get(String(f.id)); if (w) { this.waiting.delete(String(f.id)); clearTimeout(w.timer); w.fail(new Refused('refused', String(f.error))) } }
     }
     settle(id: string, body: unknown) {
