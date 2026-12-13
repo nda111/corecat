@@ -123,9 +123,14 @@ export function MailboxDialog({ open, onClose }: { open: boolean; onClose: () =>
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose() }}>
       <Content id="mail" className="share-dialog sm:max-w-[560px]" showCloseButton={false}>
         <DialogHeader><DialogTitle>{w('mail.title')}</DialogTitle></DialogHeader>
+        {/* (the head, the list and "No mail" in one box: what comes and goes in it folds its height and the room after it together, so
+            the dialog's height glides one way, never jumping by the gap between them) */}
+        <div className="mail-body">
         <AnimatePresence initial={false}>
           {mail.length > 0 && (
-            <motion.div key="head" id="mail-head" className="mail-head" {...grows()} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={transitions.base}>
+            // (what folds: a box of its own, the head's padding, border and least height inside it, so it goes all the way to 0)
+            <motion.div key="head" className="mail-head-room" {...grows()} initial={{ opacity: 0, height: 0, marginBottom: 0 }} animate={{ opacity: 1, height: 'auto', marginBottom: 14 }} exit={{ opacity: 0, height: 0, marginBottom: 0 }} transition={transitions.base}>
+            <div id="mail-head" className="mail-head">
               <label className="mail-check">
                 <Checkbox id="mail-all" checked={all} disabled={!here.length} onCheckedChange={(v) => pickPage(v === true)} />
                 <span>{w('mail.selectAll')}</span>
@@ -138,6 +143,7 @@ export function MailboxDialog({ open, onClose }: { open: boolean; onClose: () =>
                   </motion.span>
                 )}
               </AnimatePresence>
+            </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -159,8 +165,9 @@ export function MailboxDialog({ open, onClose }: { open: boolean; onClose: () =>
           </ScrollArea>
         </div>
         <AnimatePresence initial={false}>
-          {!mail.length && <motion.p key="none" id="mail-none" className="mail-none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.base}>{w('mail.none')}</motion.p>}
+          {!mail.length && <motion.p key="none" id="mail-none" className="mail-none" {...grows()} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={transitions.base}>{w('mail.none')}</motion.p>}
         </AnimatePresence>
+        </div>
         <DialogFooter className="share-foot">
           <Button type="button" variant="outline" id="mail-clear" className={`share-danger${mail.some(deletable) ? '' : ' gone'}`} disabled={!mail.some(deletable)} aria-hidden={!mail.some(deletable)} onClick={() => void clearAll()}>{w('mail.clear')}</Button>
           <span className="mail-gap" />

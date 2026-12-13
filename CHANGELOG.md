@@ -4,6 +4,12 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.3.2 (2026-12-13)
+
+**@corecat/ui**
+- The mailbox's box glides one way as its last mail is deleted. "No mail" grows in as the rest folds away, and the room between the
+  parts and between the rows folds with them, rather than jumping at the end (bibcat's 52; tabcat's mailbox too).
+
 ## 1.3.1 (2026-12-13)
 
 **@corecat/client**

@@ -17,6 +17,8 @@ function fakeServer(): Call {
     id: i + 1, kind: i % 3 ? 'reply' : 'invite', from: PEOPLE[i % 4]!, share: 's1', workspace: { name: `Plans ${i + 1}`, symbol: '📁' },
     role: 'editor', answer: i % 3 ? 'accepted' : null, at: Date.now() / 1000 - i * 3600, answered_at: null, seen: null,
   }))]
+  // (?mail=few: three that can all be deleted, to see the mailbox empty)
+  if (new URLSearchParams(location.search).get('mail') === 'few') mail.splice(0, mail.length, ...mail.filter((m) => m.kind === 'reply').slice(0, 3))
   const ok = (body: unknown) => Promise.resolve({ status: 200, body })
   return async (method, path, body) => {
     const b = body as Record<string, string>
@@ -37,6 +39,7 @@ function fakeServer(): Call {
     if (path.endsWith('/shares')) return ok({ shares: [] })
     if (path.endsWith('/mail')) return ok({ mail, asking: mail.filter((m) => !m.answer && m.kind !== 'reply').length })
     if (path.endsWith('/mail/seen')) return ok({ ok: true })
+    if (path.endsWith('/mail/delete')) { const ids = (body as { ids: number[] }).ids; mail.splice(0, mail.length, ...mail.filter((m) => !ids.includes(m.id))); return ok({ ids }) }
     if (/\/mail\/\d+\/answer$/.test(path)) {
       const m = mail.find((x) => x.id === +path.split('/').at(-2)!)!
       Object.assign(m, { answer: (body as { answer?: string }).answer ?? ((body as { accept?: boolean }).accept ? 'accepted' : 'declined'), answered_at: Date.now() / 1000 })

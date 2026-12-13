@@ -32,10 +32,12 @@
 /* (seven rows or so, the rest scrolled to: the head and Close stay in view) */
 /* (its rows scroll in a ScrollArea: give at the ends, the slim bar) */
 .mail-scroll { max-height: min(56vh, 420px); }
-#mail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+#mail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 #mail-list:empty { display: none; }
 /* (each in an li that grows: .mail-item) */
 .mail-item { overflow: hidden; }
+/* (the room between rows inside each one's li: folded with it, not left behind as the last ones go) */
+.mail-item + .mail-item > .mail-row { margin-top: 2px; }
 .mail-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 8px; overflow: hidden; transition: background-color var(--motion-fast, .16s) ease; }
 @media (hover: hover) { :root:not([data-touch]) .mail-row:hover { background: var(--accent); } }
 /* read (as it was when the mailbox opened): a shade darker */
@@ -53,7 +55,9 @@
 /* the app's own mail: the sender's note, under its line */
 .mail-note { font-size: calc(13px * var(--fs, 1)); color: var(--muted-foreground); overflow-wrap: anywhere; white-space: pre-line; }
 .mail-x { flex: none; color: var(--muted-foreground); }
-.mail-none { margin: 0; color: var(--muted-foreground); }
+.mail-body { display: flex; flex-direction: column; }
+.mail-head-room { overflow: hidden; flex: none; }
+.mail-none { margin: 0; color: var(--muted-foreground); overflow: hidden; }
 .mail-pager { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; color: var(--muted-foreground); font-size: calc(12.5px * var(--fs, 1)); font-variant-numeric: tabular-nums; }
 #mail-at { min-width: 44px; text-align: center; }
 
