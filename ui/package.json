@@ -1,6 +1,6 @@
 {
   "name": "@corecat/ui",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
@@ -19,7 +19,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "demo": "vite demo",
-    "demo:build": "vite build demo"
+    "demo:build": "vite build demo",
+    "test": "vite build test && cd .. && uv run python ui/test/first_circle.py"
   },
   "files": [
     "src",

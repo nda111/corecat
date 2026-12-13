@@ -5,15 +5,36 @@
 // (@corecat/client too: the sharing UI's hub must be the app's one hub)
 export const SHARED = ['react', 'react-dom', 'radix-ui', 'motion', 'sonner', 'lucide-react', '@corecat/client']
 
-// Each of the app's pages also gets ./src/lib/pages.ts, before the app's own script: the loading circle as the page goes to another,
+// Each of the app's pages also gets ./src/lib/pages.ts, before the app's own script (first in the head, where the app's may be too): the loading circle as the page goes to another,
 // and its content fading in as it comes, with nothing for the app to do.
+//
+// And FIRST, a style of its own at the top of the page's head, for its first circle (index.html's `.corecat-loading`, straight in
+// #root) before styles.css has come (in dev it comes with the script): in the middle of the screen, fading in as it's first drawn,
+// with no wait. The same rules as styles.css's, which take over as it comes. (Motion off by the app's settings (data-motion, still
+// only once the app's script has said so) and the system asking for less: no fade.)
+export const FIRST = [
+  'body{margin:0}',
+  '#root>.corecat-loading:not(.corecat-loading-cover){display:flex;flex:1;align-items:center;justify-content:center;box-sizing:border-box;min-height:100dvh;padding:32px}',
+  '#root>.corecat-loading:not(.corecat-loading-cover):not(.corecat-loading-later):not(.corecat-loading-now){animation:corecat-first-in .24s ease-out both}',
+  '.corecat-loading-mark{position:relative;display:grid;place-items:center;width:80px;height:80px;color:var(--primary,currentColor)}',
+  '.corecat-circle{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:round;animation:corecat-turn .8s linear infinite}',
+  '.corecat-circle circle{opacity:.18}',
+  '.corecat-loading-logo{width:42px;height:42px;background:currentColor;mask:var(--app-logo,linear-gradient(transparent,transparent)) center/contain no-repeat}',
+  '@keyframes corecat-turn{to{rotate:360deg}}',
+  '@keyframes corecat-first-in{from{opacity:0}}',
+  '@media (prefers-reduced-motion:reduce){:root[data-motion="system"] #root>.corecat-loading{animation:none}}',
+].join('')
+
 export default function corecatUi() {
   return {
     name: '@corecat/ui',
     config: () => ({ resolve: { dedupe: SHARED } }),
     transformIndexHtml: {
       order: 'pre',
-      handler: () => [{ tag: 'script', attrs: { type: 'module' }, children: "import '@corecat/ui/lib/pages'", injectTo: 'head' }],
+      handler: () => [
+        { tag: 'style', attrs: { 'data-corecat': 'first' }, children: FIRST, injectTo: 'head-prepend' },
+        { tag: 'script', attrs: { type: 'module' }, children: "import '@corecat/ui/lib/pages'", injectTo: 'head-prepend' },
+      ],
     },
   }
 }

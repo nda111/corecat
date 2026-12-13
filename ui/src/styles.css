@@ -98,6 +98,7 @@
   :root[data-motion="system"]::view-transition-group(*), :root[data-motion="system"]::view-transition-old(*), :root[data-motion="system"]::view-transition-new(*) { animation: none !important; }
   :root[data-motion="system"] .still-able { transition: none !important; animation: none !important; }
   :root[data-motion="system"] .corecat-arrive { animation: none; }
+  :root[data-motion="system"] #root > .corecat-loading { animation: none; }
   :root[data-motion="system"] { --motion-fast: 0s; --motion-base: 0s; }
 }
 
@@ -193,6 +194,13 @@
    (.corecat-loading-later). It keeps turning even where motion is still: it says it's not stuck. */
 .corecat-loading { display: flex; flex: 1; align-items: center; justify-content: center; min-height: 200px; height: 100%; padding: 32px; }
 .corecat-loading-later { animation: corecat-loading-in .3s ease-out .2s both; }
+/* a page's first circle (index.html's, straight in #root, where #root has no height of its own): in the middle of the screen, not
+   200px at the top; fading in as it's first drawn, at once (the same in the style corecatUi() puts first in the page's head, vite.js,
+   for before this file has come); fading out as the app's first drawing takes its place (lib/pages.ts). The first Loading drawn,
+   taking over from it, is as it is (.corecat-loading-now, components/loading.tsx). */
+#root > .corecat-loading:not(.corecat-loading-cover) { box-sizing: border-box; min-height: 100dvh; }
+#root > .corecat-loading:not(.corecat-loading-cover):not(.corecat-loading-later):not(.corecat-loading-now) { animation: corecat-first-in .24s ease-out both; }
+@keyframes corecat-first-in { from { opacity: 0; } }
 .corecat-loading-cover { position: absolute; inset: 0; z-index: 30; height: auto; min-height: 0; background: color-mix(in oklab, var(--background) 70%, transparent); }
 .corecat-loading-mark { position: relative; display: grid; place-items: center; width: 80px; height: 80px; color: var(--primary); }
 .corecat-circle { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round;

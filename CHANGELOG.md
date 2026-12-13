@@ -4,6 +4,19 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.2.3 (2026-12-13)
+
+**@corecat/ui**
+- A page's first loading circle (`.corecat-loading` straight in `#root`, in `index.html`) is in the middle of the screen, not near
+  the top where `#root` has no height of its own. `corecatUi()` now puts a small style first in each page's head that draws it there
+  before `styles.css` has come; `styles.css` says the same.
+- It fades in as the page first draws, with no wait, and fades out as the app's first drawing takes its place. Only then does what
+  came fade in, under 0.4s in all, the circle turning on from where it was. Where motion is off, it's all at once, as before.
+- `lib/pages` now runs before an app's own script also when the app's script is in the head.
+- Apps that set `#root > .corecat-loading { min-height: 100dvh; }` themselves (hubcat, pdfcat) may drop it after moving to this.
+  It's the same rule, so keeping it meanwhile is harmless. An app's own first-paint style for the circle (tabcat's) is not needed
+  any more either.
+
 ## 1.2.2 (2026-12-13)
 
 **corecat-server**

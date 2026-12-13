@@ -25,7 +25,7 @@ export function Loading({ label, cover, className }: Props) {
   return (
     <motion.div
       role="status" aria-busy aria-label={label ?? 'Loading'} variants={fade} initial={false} animate="shown" exit="gone"
-      className={cn('corecat-loading', cover && 'corecat-loading-cover', !already && 'corecat-loading-later', className)}
+      className={cn('corecat-loading', cover && 'corecat-loading-cover', already ? 'corecat-loading-now' : 'corecat-loading-later', className)}
     >
       <Mark />
     </motion.div>

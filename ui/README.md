@@ -93,9 +93,11 @@ has nothing to add:
   router's own move or a download. Still there after 20s (the going called off, a 204): taken away. Where the Navigation API isn't,
   only where the app calls `leaving()` (`lib/leaving.ts`) itself, which stays usable (a press that first asks something: its own
   small spinner while it asks).
-- **Coming**: a page drawn whole at once fades in as it's first drawn; a page whose first drawing is its circle (`.corecat-loading`
-  in `index.html`, shown at once) has what takes the circle's place fade in once it's gone (the first `Loading` drawn takes over from
-  it). Not after the browser's fade between the site's pages, nor where motion is off. Don't hold a circle page's first drawing back
-  (`blocking="render"`).
+- **Coming**: a page drawn whole at once fades in as it's first drawn. A page whose first drawing is its circle (`.corecat-loading`
+  straight in `#root` in `index.html`) shows it from its first drawing, in the middle of the screen, fading in (0.24s, no wait), by a
+  style `corecatUi()` puts first in the page's head, so before styles.css comes. When the app draws in its place, the circle fades
+  out and then what took its place fades in, under 0.4s in all (the first `Loading` drawn takes over from it, as it is, and fades out
+  the same when it goes). Not after the browser's fade between the site's pages, nor where motion is off. Don't hold a circle page's
+  first drawing back (`blocking="render"`), and don't give `#root > .corecat-loading` a height of your own.
 - `Loading` drawn later inside the app (data it waits for) shows only after 0.2s, fading in. `corecat-arrive` fades in one box of
   the app's own as it's first drawn, if it wants one more.
