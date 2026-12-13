@@ -1,0 +1,66 @@
+name: Release
+
+# corecat's release files: the server's wheel (corecat-server) and the three packages' .tgz (npm pack: @corecat/ui, @corecat/client,
+# @corecat/extension), all at the version in the root package.json. Run by hand: built and tested only (publish left off). A vX.Y.Z
+# tag pushed: the files on the tag's GitHub release. The browser tests (client/test/e2e*.py, extension/test/e2e.py) are run before a
+# release on a developer's computer; here, the typecheck, the client's own tests and the server's.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish (the files to the release of the version in package.json)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish == true }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Version (package.json; a tag must say the same)
+        id: version
+        run: |
+          v=$(node -p "require('./package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$v" ]]; then echo "The tag $GITHUB_REF_NAME isn't v$v"; exit 1; fi
+          grep -q "__version__ = '$v'" server/corecat/__init__.py || { echo "server/corecat/__init__.py isn't $v"; exit 1; }
+      - name: Install
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: The client's own tests
+        working-directory: client
+        run: |
+          node test/apps.test.ts
+          npx rolldown test/sync.test.ts --platform node --format esm -o test/dist-node/sync.test.mjs
+          node test/dist-node/sync.test.mjs
+      - name: The server's tests
+        working-directory: server
+        run: for t in test_api test_plugins test_connect test_bus test_migrate test_site; do uv run python tests/$t.py; done
+      - name: Files
+        run: |
+          mkdir -p dist
+          npm pack -w @corecat/ui -w @corecat/client -w @corecat/extension --pack-destination dist
+          (cd server && uv build --wheel -o ../dist)
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corecat-${{ steps.version.outputs.version }}
+          path: dist/*
+      - name: The files, on the release
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.version.outputs.version }}
+        run: gh release upload "$TAG" dist/* --clobber || gh release create "$TAG" dist/* --title "corecat $TAG" --notes "See [CHANGELOG.md](https://github.com/nda111/corecat/blob/$TAG/CHANGELOG.md)."
