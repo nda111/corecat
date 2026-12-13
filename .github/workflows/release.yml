@@ -43,6 +43,7 @@ jobs:
         working-directory: client
         run: |
           node test/apps.test.ts
+          node test/vault.test.ts
           npx rolldown test/sync.test.ts --platform node --format esm -o test/dist-node/sync.test.mjs
           node test/dist-node/sync.test.mjs
       - name: The server's tests

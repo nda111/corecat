@@ -206,11 +206,18 @@ def _v3(conn):
     conn.execute('create index if not exists sync_saved_user on sync_saved(user_id, app, at)')
 
 
+def _v4(conn):
+    """An account's vault (routes/account.py, vault): what its apps lock with a password of its own, in the browser, before it comes
+    here. Only the vault's salt and its check are kept (JSON), no secret: the password never comes, nor the key."""
+    conn.execute('alter table users add column vault text')
+
+
 # Each version's step from the one before (index n takes version n to n + 1). Versions:
 #   1  corecat 1.0.0
 #   2  corecat 1.0.0: users.merged_passwords (moving 1.x servers in)
 #   3  corecat 1.0.0: sync_saved (an account's data saved before something that could lose it)
-MIGRATIONS = [_v1, _v2, _v3]
+#   4  corecat 1.1.0: users.vault (the account's vault: its salt and check)
+MIGRATIONS = [_v1, _v2, _v3, _v4]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

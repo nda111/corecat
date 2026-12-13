@@ -22,8 +22,8 @@ export type HubOptions = {
   wait?: number
 }
 
-/** Of the server's own API, what an app may ask (the rest: its /api/<app>/ only) */
-const CORE = [/^GET \/api\/core\/me$/, /^GET \/api\/core\/users\/search(\?.*)?$/, /^GET \/api\/core\/users\/\d+\/avatar(\?.*)?$/]
+/** Of the server's own API, what an app may ask (the rest: its /api/<app>/ only): the account, others' names and photos, the vault's setup */
+const CORE = [/^GET \/api\/core\/me$/, /^GET \/api\/core\/users\/search(\?.*)?$/, /^GET \/api\/core\/users\/\d+\/avatar(\?.*)?$/, /^(GET|PUT) \/api\/core\/vault$/, /^POST \/api\/core\/vault\/reset$/]
 const allowed = (app: AppName, method: string, path: string) =>
   !path.includes('..') && (path.startsWith(`/api/${app}/`) || CORE.some((r) => r.test(`${method.toUpperCase()} ${path}`)))
 

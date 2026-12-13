@@ -15,14 +15,22 @@
 // Lists that pick together and lie side by side (a board's columns) draw one box across them all: `box: false` on each, and
 // useListBox on what they're in. A thing that is a button or a link, or holds one link it's all of: see `controls`. An app's own
 // click rule (1.x's, say): `click` as a function.
+// onMove is told the keys held at the drop (Ctrl: a copy, say); with `copy`, Ctrl held shows it as one. A list that has only some of its
+// things in the page (a GlideList: those near sight) says where all of them are (`places`). Lists side by side, each its own (a
+// grid's documents, a board's columns): `area`, and a drop between them goes to the nearest.
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
-import { glide, type Dragging, type Drop } from './drag'
+import { glide, type Dragging, type Drop, type Point } from './drag'
 import { marquee, meets } from './marquee'
 import { keysOf, type Keys, type Selection } from './selection'
 
 export type ListAxis = 'y' | 'x' | 'grid'
-/** Where a drop goes: in list `list`, at `index` among what isn't carried (before `before`; null: at the end) */
+/** Where a drop goes: in list `list`, at `index` among what isn't carried (before `before`; null: at the end). A copy (see `copy`):
+ *  among all, what's carried too, as it stays where it is */
 export type ListTo = { list: string; index: number; before: string | null }
+/** The keys held as it was dropped (Ctrl: or ⌘). Moved by Alt and the arrows: none */
+export type DropKeys = { ctrl: boolean; shift: boolean; alt: boolean }
+/** Where a thing is in the list's element (px, from its top left): a GlideList's items are these */
+export type ListPlace = { key: string; x: number; y: number; width: number; height: number }
 
 export type ListOptions<P> = {
   drag: Dragging<P>
@@ -36,8 +44,18 @@ export type ListOptions<P> = {
   payload?: (keys: string[], from: string) => P | null
   /** whether what's carried may be dropped here (default: anything) */
   takes?: (p: P) => boolean
-  /** dropped here; none: nothing is */
-  onMove?: (p: P, to: ListTo) => void
+  /** dropped here (`keys`: those held as it was); none: nothing is */
+  onMove?: (p: P, to: ListTo, keys: DropKeys) => void
+  /** Ctrl (⌘) held makes a copy of what's carried (true, or for what it is): it's shown as one while held (the things stay where they
+   *  are too, room is made among them all, the count says +), and onMove, told `keys.ctrl`, makes it. The copies' things land on
+   *  the new ones the list has after it */
+  copy?: boolean | ((p: P) => boolean)
+  /** where each of its things is, all of them in order, those not in the page too (a GlideList's items): for a list that has only
+   *  some in the page. Else they're measured where they are */
+  places?: () => readonly ListPlace[]
+  /** what this list is in with others it shares the drag with (a grid of documents, each its own list): a drop anywhere in it, but in
+   *  none of them, goes to the nearest that takes it */
+  area?: () => Element | null
   /** Enter on one, or a click on one where a click opens (`click: 'open'`) */
   onOpen?: (key: string) => void
   /** what a click on a thing does: picks it (default), or opens it (Ctrl and Shift still pick); or the app's own rule, told the keys
@@ -55,9 +73,12 @@ export type ListOptions<P> = {
   label?: (keys: string[]) => string
 }
 
-type Spot = { el: HTMLElement; key: string; left: number; top: number; width: number; height: number }
+type Spot = { el: HTMLElement | null; key: string; left: number; top: number; width: number; height: number }
 // (which lists take what, by their element: the innermost that takes it has a drop, not those it's in)
 const takers = new WeakMap<Element, (p: unknown) => boolean>()
+// (the lists that know their things out of sight too (`places`), by their element: their selection's name, their things in order)
+const known = new WeakMap<Element, { pick: string; keys: () => readonly string[] }>()
+const NONE: DropKeys = { ctrl: false, shift: false, alt: false }
 const SKIP = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [data-no-pick]'
 
 export function useList<P>(options: ListOptions<P>) {
@@ -77,6 +98,13 @@ export function useList<P>(options: ListOptions<P>) {
   const measured = useRef<{ spots: Spot[]; keys: string } | null>(null)
   const measure = (): Spot[] => {
     const el = box.current!, b = el.getBoundingClientRect(), now = keys.join('\n')
+    const places = o.current.places
+    if (places) {
+      // (where they are is known; which are in the page changes as it scrolls: looked at each time)
+      const there = new Map(things().map((x) => [x.dataset.key!, x]))
+      if (measured.current?.keys !== now) measured.current = { keys: now, spots: places().map((p) => ({ el: null, key: p.key, left: p.x + el.clientLeft, top: p.y + el.clientTop, width: p.width, height: p.height })) }
+      return measured.current.spots.map((s) => ({ ...s, el: there.get(s.key) ?? null }))
+    }
     if (measured.current?.keys === now) return measured.current.spots
     const spots = things().map((x) => {
       const r = x.getBoundingClientRect(), [tx = 0, ty = 0] = (getComputedStyle(x).translate.split(' ').map(parseFloat).filter((n) => !Number.isNaN(n)))
@@ -91,20 +119,36 @@ export function useList<P>(options: ListOptions<P>) {
     const el = box.current
     if (!el) return
     takers.set(el, (p) => !!o.current.onMove && (o.current.takes?.(p as P) ?? true))
-    return drag.addResolver((p, at, under) => {
-      if (!el.contains(under) || !takers.get(el)!(p)) return null
-      // (in a list in this one that takes it: that one's)
-      for (let l = under.closest('[data-list]'); l && l !== el; l = l.parentElement?.closest('[data-list]') ?? null) if (takers.get(l)?.(p)) return null
-      return room(p, at)
+    if (o.current.places) known.set(el, { pick: pick.name, keys: () => o.current.keys })
+    const off = drag.addResolver((p, at, under) => {
+      if (!takers.get(el)!(p)) return null
+      if (el.contains(under)) {
+        // (in a list in this one that takes it: that one's)
+        for (let l = under.closest('[data-list]'); l && l !== el; l = l.parentElement?.closest('[data-list]') ?? null) if (takers.get(l)?.(p)) return null
+        return room(p, at)
+      }
+      // (in the lists' area, in none of them that takes it: the nearest one's)
+      const area = o.current.area?.()
+      if (!area || !area.contains(under) || !area.contains(el)) return null
+      for (let l = under.closest('[data-list]'); l && area.contains(l); l = l.parentElement?.closest('[data-list]') ?? null) if (takers.get(l)?.(p)) return null
+      let nearest: Element | null = null, best = Infinity
+      for (const l of area.querySelectorAll('[data-list]')) {
+        if (!takers.get(l)?.(p)) continue
+        const r = l.getBoundingClientRect(), d = Math.hypot(Math.max(r.left - at.x, 0, at.x - r.right), Math.max(r.top - at.y, 0, at.y - r.bottom))
+        if (d < best) { best = d; nearest = l }
+      }
+      return nearest === el ? room(p, at) : null
     })
+    return () => { off(); known.delete(el) }
   }, [drag])
 
-  /** Where a drop at `at` goes, the others making room for what's carried */
-  function room(p: P, at: { x: number; y: number }): Drop {
+  /** Where a drop at `at` goes, the others making room for what's carried (a copy: among them all, as it stays where it is too) */
+  function room(p: P, at: Point): Drop {
     const el = box.current!, b = el.getBoundingClientRect()
     const all = measure(), carried = new Set(drag.carried()), lifted = drag.carriedAt()
     const carriedKeys = new Set(lifted.map((c) => c.key))
-    const rest = all.filter((s) => !carried.has(s.el) && !carriedKeys.has(s.key))
+    const copy = o.current.copy, copying = at.ctrl && (typeof copy === 'function' ? copy(p) : !!copy)
+    const rest = copying ? all : all.filter((s) => !(s.el && carried.has(s.el)) && !carriedKeys.has(s.key))
     const x = at.x - b.left + el.scrollLeft, y = at.y - b.top + el.scrollTop
     // (as they were lifted: one gone from the page since, a tab opened under it, still has its size)
     const sizes = lifted.map((c) => c.rect)
@@ -134,22 +178,45 @@ export function useList<P>(options: ListOptions<P>) {
       place = (i, s) => ({ ...s, [main]: closed[i]! + (i >= index ? room : 0) })
     }
     const before = rest[index]?.key ?? null
+    const keys = { ctrl: at.ctrl, shift: at.shift, alt: at.alt }
+    let had = new Set<string>()
     return {
-      key: `list:${id}:${index}`,
+      key: `list:${id}:${index}${copying ? ':copy' : ''}`,
       into: rest.length ? undefined : el,
+      copy: copying,
       show: () => {
-        rest.forEach((s, i) => { const to = place(i, s); drag.nudge(s.el, to.left - s.left, to.top - s.top) })
-        return () => rest.forEach((s) => drag.nudge(s.el, 0, 0))
+        // (those in the page: one out of sight has nothing to move)
+        rest.forEach((s, i) => { const to = place(i, s); if (s.el) drag.nudge(s.el, to.left - s.left, to.top - s.top) })
+        return () => rest.forEach((s) => s.el && drag.nudge(s.el, 0, 0))
       },
-      run: () => o.current.onMove?.(p, { list: id, index, before }),
+      run: () => { had = new Set(o.current.keys); o.current.onMove?.(p, { list: id, index, before }, keys) },
+      // (a copy's things are new: they're what's landed on, those the list has now that it hadn't)
+      lands: copying ? () => things().filter((x) => !had.has(x.dataset.key!)) : undefined,
     }
   }
 
-  // What's picked of this selection, in the page's order (across the lists that share it)
+  // What's picked of this selection, in the page's order (across the lists that share it): those in the page
   const pickedInPage = () => {
     const all = [...document.querySelectorAll<HTMLElement>(`[data-pick="${CSS.escape(pick.name)}"]`)].filter((x) => !x.classList.contains('corecat-lifted') && pick.has(x.dataset.key!))
     const seen = new Set<string>()
     return all.filter((x) => !seen.has(x.dataset.key!) && seen.add(x.dataset.key!))
+  }
+  // (and their keys, with those of a list that knows its things out of sight too (`places`): all its picked ones, in its order, where
+  // its first one in the page is)
+  const pickedKeys = () => {
+    const els = pickedInPage()
+    let out = els.map((x) => x.dataset.key!)
+    for (const l of document.querySelectorAll('[data-list]')) {
+      const k = known.get(l)
+      if (k?.pick !== pick.name) continue
+      const mine = k.keys().filter((key) => pick.has(key)), set = new Set(mine)
+      const first = out.findIndex((key) => set.has(key)), rest = out.filter((key) => !set.has(key))
+      // (none of its in the page: before the first in the page that comes after it)
+      const after = first < 0 ? els.find((x) => !l.contains(x) && l.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING) : undefined
+      const where = first >= 0 ? first : after ? rest.indexOf(after.dataset.key!) : rest.length
+      out = [...rest.slice(0, where), ...mine, ...rest.slice(where)]
+    }
+    return [...new Set(out)]
   }
 
   function press(e: PointerEvent<HTMLElement>, key: string) {
@@ -166,8 +233,7 @@ export function useList<P>(options: ListOptions<P>) {
       const make = o.current.payload
       if (!make) return null
       pick.grab(key, mods)
-      const els = pickedInPage()
-      return make(els.map((x) => x.dataset.key!), id)
+      return make(pickedKeys(), id)
     }, {
       label: o.current.label?.([...pick.get()]) ?? self.textContent ?? '',
       count: pick.get().size,
@@ -220,7 +286,7 @@ export function useList<P>(options: ListOptions<P>) {
       const firstAt = rest.filter((k) => order.indexOf(k) < order.indexOf(mine[0]!)).length
       const index = Math.max(0, Math.min(rest.length, firstAt + Math.sign(way) * Math.abs(way)))
       if (index === firstAt) return
-      glide(things(), () => move(p, { list: id, index, before: rest[index] ?? null }))
+      glide(things(), () => move(p, { list: id, index, before: rest[index] ?? null }, NONE))
       return
     }
     let to: number | null = null

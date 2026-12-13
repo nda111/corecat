@@ -1,5 +1,5 @@
 import { animate, AnimatePresence, motion, useMotionValue, type HTMLMotionProps, type Transition } from 'motion/react'
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { flushSync } from 'react-dom'
 import { stillNow, transitions } from '../motion'
 import { useScroller } from './scroll-area'
@@ -36,7 +36,7 @@ type Props<T extends Placed> = {
   glide?: Transition
   /** one to have even out of sight (the keyboard is on it) */
   always?: string | null
-  /** the list's own attributes, and each item's */
+  /** the list's own attributes (a ref among them too: a useList's props, say), and each item's */
   list?: React.ComponentProps<'ul'> & { [data: `data-${string}`]: string | undefined }
   item?: (item: T, index: number) => HTMLMotionProps<'li'> & { [data: `data-${string}`]: string | undefined }
   children: (item: T, index: number) => ReactNode
@@ -90,11 +90,21 @@ export function GlideList<T extends Placed>({ ref, items, width, height, jump = 
   }, [])
 
   const known = before.current
+  const { ref: theirs, ...attributes } = list ?? {}
+  const theirsNow = useRef(theirs)
+  theirsNow.current = theirs
+  // (the list's element is its own, and whoever else asked for it too)
+  const both = useCallback((el: HTMLUListElement | null) => {
+    box.current = el
+    const r = theirsNow.current
+    if (typeof r === 'function') r(el)
+    else if (r) r.current = el
+  }, [])
   return (
     <ul
-      ref={box} {...list}
+      ref={both} {...attributes}
       // (clipped, or one on its way from further down would make the list longer for a moment, and the scrollbar shorter)
-      style={{ position: 'relative', width, height, overflow: 'clip', ...list?.style }}
+      style={{ position: 'relative', width, height, overflow: 'clip', ...attributes.style }}
     >
       <AnimatePresence initial={false} custom={keys}>
         {items.map((it, i) => {

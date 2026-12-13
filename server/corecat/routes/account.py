@@ -108,6 +108,44 @@ def install(c):
         # (its address changes with it: kept a long while)
         return Response(base64.b64decode(data), media_type=head[5:].split(';')[0], headers={'Cache-Control': 'private, max-age=31536000, immutable'})
 
+    # The account's vault: what its apps lock in the browser with a password of the account's own (not its sign-in password), so this
+    # server can't read it (@corecat/client/vault). One for every app of the account. Kept here: its salt and its check (a known text
+    # locked with the key, for the browser to tell a right password), no secret. Made once, never changed here. Its vault password
+    # forgotten, the account may start anew (reset, with its own sign-in password): what was locked with the old one stays locked for good
+    B64 = re.compile(r'^[A-Za-z0-9+/]+={0,2}$')
+
+    def vault_of(u):
+        return json.loads(u['vault']) if u['vault'] else None
+
+    @app.get('/api/core/vault')
+    def get_vault(request: Request):
+        return {'vault': vault_of(need_user(request))}
+
+    @app.put('/api/core/vault')
+    async def make_vault(request: Request):
+        u = need_user(request)
+        v = (await body(request)).get('vault')
+        check = v.get('check') if isinstance(v, dict) else None
+        ok = (isinstance(v, dict) and set(v) == {'v', 'salt', 'check'} and v['v'] == 1 and isinstance(v['salt'], str) and len(v['salt']) <= 64 and B64.match(v['salt'])
+              and isinstance(check, dict) and set(check) == {'iv', 'data'} and all(isinstance(check[k], str) and 0 < len(check[k]) <= 256 and B64.match(check[k]) for k in check))
+        if not ok:
+            raise HTTPException(400, 'not a vault')
+        with db.lock:
+            # (one already, made in another browser meanwhile: that one stays, and is given back)
+            have = db.one('select vault from users where id = ?', u['id'])['vault']
+            if have:
+                return JSONResponse({'detail': 'there is one already', 'vault': json.loads(have)}, 409)
+            db.run('update users set vault = ? where id = ?', json.dumps(v, separators=(',', ':')), u['id'])
+        log('vault_made', request, user=u)
+        return {'vault': v}
+
+    @app.post('/api/core/vault/reset')
+    async def reset_vault(request: Request):
+        u = await with_password(request)  # (the account's own password: a session left open can't throw its vault away)
+        db.run('update users set vault = null where id = ?', u['id'])
+        log('vault_reset', request, user=u)
+        return {'vault': None}
+
     # Where this account is signed in: each sign-in (device), from where, since when, last used; one can be
     # signed out of from here (this one: by signing out)
     @app.get('/api/core/me/sessions')

@@ -148,6 +148,15 @@ try:
         check(t(A, "t.api('GET', '/api/core/me')")['body']['username'] == 'boss', 'and who it is (/api/core/me)')
         r = t(A, "t.api('GET', '/api/bibcat/files')")
         check(r.get('error') == 'refused', f"bibcat's API from tabcat's page: refused by the hub ({r})")
+        # (the account's vault: its salt and check, for every app; made once)
+        v = "{ vault: { v: 1, salt: 'c2FsdA==', check: { iv: 'aXY=', data: 'ZGF0YQ==' } } }"
+        r = t(A, "t.api('GET', '/api/core/vault')"); r2 = t(A, f"t.api('PUT', '/api/core/vault', {v})"); r3 = t(A, f"t.api('PUT', '/api/core/vault', {v})")
+        check(r.get('body') == {'vault': None} and r2.get('status') == 200 and r3.get('status') == 409 and t(A, "t.api('GET', '/api/core/vault')")['body']['vault']['salt'] == 'c2FsdA==',
+              f"the account's vault, through the hub: read, made once ({r}, {r2.get('status')}, {r3.get('status')})")
+        check(t(A, "t.api('DELETE', '/api/core/vault')").get('error') == 'refused', 'but nothing else of it (no taking it away)')
+        r = t(A, "t.api('POST', '/api/core/vault/reset', { password: 'nope' })"); r2 = t(A, "t.api('POST', '/api/core/vault/reset', { password: 'correct horse' })")
+        check(r.get('status') == 403 and r2.get('status') == 200 and t(A, "t.api('GET', '/api/core/vault')")['body'] == {'vault': None},
+              f"started anew through the hub: with the account's own password only ({r.get('status')}, {r2.get('status')})")
         check(t(A, "t.api('GET', '/api/core/admin/users')").get('error') == 'refused' and t(A, "t.api('GET', '/api/tabcat/../core/admin/users')").get('error') == 'refused',
               "the admin's API, or a way round to it: refused")
         r = t(A, "t.api('POST', '/api/tabcat/sync/ops', { device: 'd', ops: [{ id: 'x1', body: { a: 1 } }] })")

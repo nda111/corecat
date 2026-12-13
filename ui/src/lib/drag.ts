@@ -28,6 +28,11 @@ export type Drop = {
   show?: () => void | (() => void)
   /** should be done at once (what's shown changes as it's done: a list's order, say), for what's carried to glide into its place */
   run: () => unknown
+  /** a copy is made of what's carried (Ctrl held, say): while this is where it'd go, the things stay shown where they are too, and
+   *  the count beside the pointer says + */
+  copy?: boolean
+  /** after `run`, what each thing carried lands on, in order (a copy's new things); none: each its own, where it went */
+  lands?: () => Element[]
 }
 /** What a drop of `p` over `el` (the topmost element under the pointer, the chip aside) would be; nothing: not this part's */
 export type Resolver<P> = (p: P, at: Point, el: Element) => Drop | null | undefined
@@ -76,6 +81,16 @@ export function createDrag<P>({ kind = () => '' }: { kind?: (p: P) => string } =
       let lifted: Lifted | null = null
       let drop: Drop | null = null
       let shown: { key: string; undo: void | (() => void) } | null = null
+      let copying = false
+      const chipCount = () => chip?.querySelector('b')
+      const copyNow = (on: boolean) => {
+        if (copying === on) return
+        copying = on
+        document.documentElement.toggleAttribute('data-drag-copy', on)
+        lifted?.copying(on)
+        const b = chipCount()
+        if (b) { b.textContent = `${on ? '+' : ''}${count ?? 1}`; b.hidden = !on && !(count && count > 1) }
+      }
       const showDrop = (d: Drop | null) => {
         if ((shown?.key ?? null) === (d?.key ?? null)) return
         if (typeof shown?.undo === 'function') shown.undo()
@@ -94,7 +109,7 @@ export function createDrag<P>({ kind = () => '' }: { kind?: (p: P) => string } =
           else {
             chip = Object.assign(document.createElement('div'), { className: 'corecat-drag-chip' })
             chip.append(Object.assign(document.createElement('span'), { textContent: label }))
-            if (count && count > 1) chip.append(Object.assign(document.createElement('b'), { textContent: String(count) }))
+            chip.append(Object.assign(document.createElement('b'), { textContent: String(count ?? 1), hidden: !(count && count > 1) }))
             document.body.append(chip)
           }
           carried = lifted?.things ?? []
@@ -109,6 +124,7 @@ export function createDrag<P>({ kind = () => '' }: { kind?: (p: P) => string } =
           drop = null
           if (el) for (const r of resolvers) { const d = r(dragging, at, el); if (d) { drop = d; break } }
           light(drop?.into ?? null)
+          copyNow(!!drop?.copy)
           if (drop?.line) line.show(drop.line.parent, drop.key, { left: drop.line.left, top: drop.line.top, ...(drop.line.width != null && { width: drop.line.width }), ...(drop.line.height != null && { height: drop.line.height }) })
           else line.hide()
           showDrop(drop)
@@ -118,13 +134,16 @@ export function createDrag<P>({ kind = () => '' }: { kind?: (p: P) => string } =
           if (!d) return
           swallowClick() // (the click the browser makes of the press that dropped it isn't for what's under the pointer)
           if (!lifted) return void Promise.resolve().then(() => d.run())
-          // (what's carried and what made room for it are seen where they are now; it's done, and each goes on from there to its place)
-          const seen = [...lifted.seen(), ...[...nudged.keys()].map((el) => [el, el.getBoundingClientRect()] as const)]
+          // (what's carried and what made room for it are seen where they are now; it's done, and each goes on from there to its place.
+          // A copy: the things themselves stay where they are, and the copies land on the new ones)
+          const seen = [...(d.copy ? [] : lifted.seen()), ...[...nudged.keys()].map((el) => [el, el.getBoundingClientRect()] as const)]
           for (const el of nudged.keys()) set(el, 0, 0, false)
           nudged.clear()
           shown = null
           try { flushSync(() => { d.run() }) } catch (err) { console.error(err) }
-          lifted.land(d.into ?? null)
+          let onto: Element[] | undefined
+          try { onto = d.lands?.() } catch (err) { console.error(err) }
+          lifted.land(d.into ?? null, onto)
           lifted = null
           settle(seen)
         },
@@ -136,6 +155,8 @@ export function createDrag<P>({ kind = () => '' }: { kind?: (p: P) => string } =
           chip = null
           lifted?.back()
           lifted = null
+          copying = false
+          document.documentElement.removeAttribute('data-drag-copy')
           carried = []
           carriedAt = []
           drop = null
@@ -208,8 +229,10 @@ type Lifted = {
   follow: (at: { x: number; y: number }) => void
   /** where the copies are seen now, as the things they're of (for those to go on from there) */
   seen: () => (readonly [HTMLElement, DOMRect])[]
-  /** dropped: each copy glides into where its thing is now (into `into`, shrinking, if it isn't in sight) */
-  land: (into: Element | null) => void
+  /** dropped: each copy glides into where its thing is now, or onto `onto`'s (into `into`, shrinking, if it isn't in sight) */
+  land: (into: Element | null, onto?: Element[]) => void
+  /** a copy is being made, or not: the things shown where they are too, and the count says + */
+  copying: (on: boolean) => void
   /** not dropped: each glides back */
   back: () => void
 }
@@ -237,6 +260,8 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
       position: 'fixed', inset: 'auto', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: '0',
       boxSizing: 'border-box', padding: look.padding, border: look.border, borderRadius: look.borderRadius, color: look.color, overflow: 'hidden',
       background: solid ? 'var(--card)' : look.background, font: look.font, zIndex: String(60 - i), translate: '', transition: '',
+      // (where it's seen is where it was put: what moved it there (a GlideList's item is placed by a transform) isn't the copy's)
+      transform: 'none',
     })
     if (i > 3) copy.style.visibility = 'hidden' // (a stack of four says enough)
     el.after(copy)
@@ -245,14 +270,27 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
   })
   // (the top layer is stacked in the order things go into it: the first last, to be on top)
   for (const { copy } of [...copies].reverse()) if ('showPopover' in copy) { copy.popover = 'manual'; copy.showPopover() }
-  const badge = count > 1 ? Object.assign(document.createElement('b'), { className: 'corecat-carried-count', textContent: String(count) }) : null
-  if (badge) { document.body.append(badge); if ('showPopover' in badge) { badge.popover = 'manual'; badge.showPopover() } }
+  // (how many, beside the pointer: when more than one, or a copy's being made, + then)
+  let badge: HTMLElement | null = null, copying = false, last = { x: down.clientX, y: down.clientY }
+  const say = () => {
+    if (count <= 1 && !copying) { badge?.remove(); badge = null; return }
+    if (!badge) {
+      badge = Object.assign(document.createElement('b'), { className: 'corecat-carried-count' })
+      badge.style.translate = `${last.x + 12}px ${last.y + 12}px`
+      document.body.append(badge)
+      if ('showPopover' in badge) { badge.popover = 'manual'; badge.showPopover() }
+    }
+    badge.textContent = `${copying ? '+' : ''}${count}`
+  }
+  say()
   const lead = copies[0]!.r
   let over = false
+  const landed = new Set<Element>()
   const done = () => {
     if (over) return
     over = true
     for (const { el, copy } of copies) { copy.remove(); el.classList.remove('corecat-carried'); now(el)?.classList.remove('corecat-carried') }
+    landed.forEach((x) => x.classList.remove('corecat-carried'))
     badge?.remove()
   }
   return {
@@ -264,17 +302,23 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
         if (i) copy.style.transition = `translate ${stillNow() ? 0 : 160}ms ease-out`
         copy.style.translate = i ? `${lead.left - r.left + dx + 5 * Math.min(i, 3)}px ${lead.top - r.top + dy + 5 * Math.min(i, 3)}px` : `${dx}px ${dy}px`
       })
+      last = at
       if (badge) badge.style.translate = `${at.x + 12}px ${at.y + 12}px`
     },
+    copying(on) {
+      copying = on
+      for (const { el } of copies) el.classList.toggle('corecat-carried', !on)
+      say()
+    },
     seen: () => copies.map(({ el, copy }) => [el, copy.getBoundingClientRect()] as const),
-    land(into) {
+    land(into, onto) {
       badge?.remove()
       let left = copies.length
       const gone = () => { if (--left === 0) done() }
       later(done)
-      for (const { el, copy } of copies) {
-        const there = now(el, into), from = copy.getBoundingClientRect()
-        there?.classList.add('corecat-carried')
+      copies.forEach(({ el, copy }, i) => {
+        const there = onto ? (onto[i] as HTMLElement | undefined) ?? null : now(el, into), from = copy.getBoundingClientRect()
+        if (there) { there.classList.add('corecat-carried'); landed.add(there) }
         const to = there?.getBoundingClientRect()
         copy.style.transition = 'none'
         if (to && to.width && (to.bottom > 0 && to.top < innerHeight)) {
@@ -292,7 +336,7 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
           a.finished.then(gone, gone)
           if (into) setTimeout(() => (into as HTMLElement).animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: ms(), easing: ease }), ms())
         }
-      }
+      })
     },
     back() {
       badge?.remove()

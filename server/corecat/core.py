@@ -51,7 +51,8 @@ def make(app, config, db, plugins) -> SimpleNamespace:
     # (/api/<app>/...), and, of the server's own API, only what a hub needs (TOKEN_CORE): never the admin's, nor
     # the account's settings, which the server's own pages are for. A cookie never stands for a token, nor a token
     # for a cookie.
-    TOKEN_CORE = (('GET', '/api/core/me'), ('DELETE', '/api/core/token'), ('GET', '/api/core/users/search'))  # (and the bus: routes/bus.py)
+    TOKEN_CORE = (('GET', '/api/core/me'), ('DELETE', '/api/core/token'), ('GET', '/api/core/users/search'),
+                  ('GET', '/api/core/vault'), ('PUT', '/api/core/vault'), ('POST', '/api/core/vault/reset'))  # (and the bus: routes/bus.py)
     AVATAR_PATH = re.compile(r'^/api/core/users/\d+/avatar$')
 
     def bearer(request) -> str | None:
@@ -146,7 +147,7 @@ def make(app, config, db, plugins) -> SimpleNamespace:
     EVENT_KINDS = {
         'signin': ('login_ok', 'login_fail', 'login_locked', 'login_refused', 'twofa_fail', 'recovery_used', 'logout', 'logout_others', 'session_ended', 'rate_limited',
                    'connected', 'disconnected'),
-        'account': ('signup', 'password_changed', 'password_wrong', 'account_deleted', 'twofa_on', 'twofa_off', 'recovery_new'),
+        'account': ('signup', 'password_changed', 'password_wrong', 'account_deleted', 'twofa_on', 'twofa_off', 'recovery_new', 'vault_made', 'vault_reset'),
         'admin': ('setup', 'user_added', 'role_changed', 'suspended', 'unsuspended', 'twofa_reset', 'password_reset', 'user_deleted', 'settings_changed',
                   'logout_all', 'invite_created', 'invite_deleted', 'db_moved', 'server_updated', 'tailscale_serve',
                   'backup_made', 'backup_deleted', 'backup_restored'),

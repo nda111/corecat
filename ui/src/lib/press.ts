@@ -130,6 +130,10 @@ export function press(down: Down, { scroller, slack = 6, click, start, move, dro
     finish()
   }, on)
   window.addEventListener('pointercancel', finish, on)
+  // (Ctrl, Shift or Alt pressed or let go while it's held still: told at the next frame, as a move would be)
+  const keys = (e: KeyboardEvent) => { at.ctrl = e.ctrlKey || e.metaKey; at.shift = e.shiftKey; at.alt = e.altKey }
+  window.addEventListener('keydown', keys, { ...on, capture: true })
+  window.addEventListener('keyup', keys, { ...on, capture: true })
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !dragging) return
     e.preventDefault()

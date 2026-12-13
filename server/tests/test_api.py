@@ -195,6 +195,27 @@ url = r.json()['avatar']
 check(r.status_code == 200 and url.startswith('/api/core/users/') and c.get(url).headers['content-type'] == 'image/png' and c.get(url).content[:4] == b'\x89PNG', f'a photo is set and served as an image ({url})')
 check(TestClient(app, client=('192.0.2.9', 1)).get(url).status_code == 401, 'not to anyone signed out')
 check(c.delete('/api/core/me/avatar').json()['avatar'] is None and c.get(url).status_code == 404, 'removed: gone')
+# the account's vault (corecat 1.1.0): its salt and check only, made once, for every app of the account
+VAULT = {'v': 1, 'salt': 'c2FsdHNhbHRzYWx0c2FsdA==', 'check': {'iv': 'aXZpdml2aXZpdml2', 'data': 'bG9ja2VkIGNoZWNrIHRleHQ='}}
+check(c.get('/api/core/vault').json() == {'vault': None}, 'no vault at first')
+check(TestClient(app, client=('192.0.2.40', 1)).get('/api/core/vault').status_code == 401, "signed out: no one's vault")
+bad = [{'v': 2, 'salt': 'YQ==', 'check': VAULT['check']}, {**VAULT, 'key': 'c2VjcmV0'}, {**VAULT, 'salt': '<script>'}, {**VAULT, 'check': {'iv': 'YQ==', 'data': 'A' * 400}}, 'x', None]
+check(all(c.put('/api/core/vault', json={'vault': b}).status_code == 400 for b in bad), "what isn't a vault's salt and check alone: refused (nothing else kept, a key least of all)")
+r = c.put('/api/core/vault', json={'vault': VAULT})
+check(r.status_code == 200 and c.get('/api/core/vault').json() == {'vault': VAULT}, 'made: kept as it came, and given back')
+r = c.put('/api/core/vault', json={'vault': {**VAULT, 'salt': 'b3RoZXI='}})
+check(r.status_code == 409 and r.json()['vault'] == VAULT and c.get('/api/core/vault').json()['vault'] == VAULT, "made again (another browser, meanwhile): refused, the one there given back, unchanged")
+other = TestClient(app, follow_redirects=False, client=('198.51.100.41', 1))
+c.post('/api/core/admin/users', json=J(username='vaultless', password='vaultless1')); other.post('/api/core/login', json=J(username='vaultless', password='vaultless1'))
+check(other.get('/api/core/vault').json() == {'vault': None}, "another account's: its own (none)")
+# (its vault password forgotten: started anew, with the account's own password; from elsewhere, as this computer's tries are held off)
+other.put('/api/core/vault', json={'vault': VAULT})
+check(other.post('/api/core/vault/reset', json={'password': 'wrong one'}).status_code == 403 and other.get('/api/core/vault').json()['vault'] == VAULT, "forgotten, started anew: not without the account's own password")
+check(other.post('/api/core/vault/reset', json={'password': 'vaultless1'}).json() == {'vault': None} and other.get('/api/core/vault').json() == {'vault': None}, 'with it: gone')
+check(other.put('/api/core/vault', json={'vault': {**VAULT, 'salt': 'bmV3'}}).status_code == 200 and other.get('/api/core/vault').json()['vault']['salt'] == 'bmV3', 'and made anew')
+check(any(e['kind'] == 'vault_reset' for e in other.get('/api/core/me/events?limit=100').json()['events']), 'its starting anew: in the security record')
+check(any(e['kind'] == 'vault_made' for e in c.get('/api/core/me/events?limit=100').json()['events']), 'its making: in the security record')
+
 
 # several accounts in one browser: signing in again adds one; switching; signing out goes to the next
 m = TestClient(app, follow_redirects=False, client=('192.0.2.20', 1))
@@ -662,14 +683,14 @@ check(isinstance(c.get('/api/core/admin/users').json().get('users'), list) and i
 # the database at version 2 (corecat 1.0.0: tabcat-server 1.x's two in one; then an account's other password, moving 1.x in):
 # one at 1 brought up, a copy kept first; its indexes there, and used where looked up by them
 from corecat.db import SCHEMA_VERSION as V, MIGRATIONS
-check(V == 3, f'the database at version 3 ({V})')
+check(V == 4, f'the database at version 4 ({V})')
 one = pathlib.Path(tempfile.mkdtemp()) / 'corecat.db'
 with sqlite3.connect(one) as raw:
     MIGRATIONS[0](raw); raw.execute('pragma user_version = 1')
 raw.close()
 up = DB(one)
-check(up.conn.execute('pragma user_version').fetchone()[0] == 3 and 'merged_passwords' in [r[1] for r in up.conn.execute('pragma table_info(users)')]
-      and one.with_name('corecat.db.v1.bak').exists(), 'one at version 1: brought up to 3, a copy of it kept first')
+check(up.conn.execute('pragma user_version').fetchone()[0] == 4 and {'merged_passwords', 'vault'} <= {r[1] for r in up.conn.execute('pragma table_info(users)')}
+      and one.with_name('corecat.db.v1.bak').exists(), 'one at version 1: brought up to 4, a copy of it kept first')
 idx_db = DB(pathlib.Path(tempfile.mkdtemp()) / 'corecat.db')
 idx = {r['name'] for r in idx_db.q("select name from sqlite_master where type = 'index'")}
 check({'sessions_user', 'sessions_short', 'mail_deleted', 'invites_created_by', 'invites_used_by'} <= idx and not any('device_tabs' in i for i in idx), f'its indexes, none of an app\'s ({sorted(idx)})')

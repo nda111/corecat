@@ -4,6 +4,33 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.1.0 (2026-12-13)
+
+**corecat-server**
+- An account's vault: `GET` and `PUT /api/core/vault` keep the vault's salt and check, with no secret, so one vault password locks
+  things for every app of the account. It's made once and never changed by the server. A hub's token may use it.
+- A forgotten vault password: `POST /api/core/vault/reset`, with the account's own password, takes the vault away to be made anew.
+  What was locked with it stays locked for good. It's in the security record.
+- The database goes to version 4 (the account's vault). A server before 1.1.0 won't open it after; the copy kept before the change
+  opens with it.
+
+**@corecat/client**
+- `@corecat/client/vault`: things locked in the browser with the account's vault password before they go to the server (scrypt and
+  AES-GCM, each bound to what it's about), files and texts; the vault's setup read and made through the hub; `mosaicOf`, a picture
+  shown as a few blocks of its colours beside what's locked; `resetVault` for a forgotten vault password. Taken from pdfcat.
+- The hub lets an app read, make and reset the account's vault (needs the hub of this release).
+
+**@corecat/ui**
+- `vault-dialog`: the dialog asking the vault password from anywhere (`askVault()`), made the first time with it typed twice, and a
+  field for a form that locks as it saves. In English and Korean.
+- Lists: `onMove` is told the keys held at the drop. With `copy`, holding Ctrl shows the drop as a copy: what's carried stays where
+  it is, the others make room among all, the count says +, and the copies land on the new things.
+- Lists in a GlideList (`places`): a drop counts the things out of sight, and what's picked out of sight is carried too. The
+  GlideList takes a list's props, its ref among them.
+- Lists side by side (`area`): a drop between them goes to the nearest.
+- Dragged things keep where they were seen (a GlideList's items, placed by a transform, were drawn elsewhere). Ctrl, Shift and Alt
+  pressed or let go while held still count at once.
+
 ## 1.0.1 (2026-12-13)
 
 **corecat-server**

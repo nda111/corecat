@@ -1,7 +1,7 @@
 // Each component of @corecat/ui once, in the colours of the app asked for (?app=pdfcat|bibcat|tabcat; none: the hub's), light or
 // dark (?mode=dark): to look at, and for Playwright to photograph beside the apps' own screens.
 import './demo.css'
-import { StrictMode, useEffect, useRef, useState } from 'react'
+import { StrictMode, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Bold, Italic, Underline, Folder, Inbox, Star, Settings, PanelLeft, Plus } from 'lucide-react'
 import { Rail, useRail } from '../src/components/rail'
@@ -31,7 +31,11 @@ import { Toaster } from '../src/components/toaster'
 import { Tooltips } from '../src/components/tooltips'
 import { setApp } from '../src/lib/app'
 import { createDrag } from '../src/lib/drag'
-import { useList, useListBox, type ListTo } from '../src/lib/list'
+import { useList, useListBox, type DropKeys, type ListTo } from '../src/lib/list'
+import { GlideList } from '../src/components/glide-list'
+import { askVault, useVaultField, VaultDialog, VaultField } from '../src/components/vault-dialog'
+import { create, openText, sealText, unlock, type VaultSetup, type VaultStore } from '@corecat/client/vault'
+import { ScrollArea } from '../src/components/scroll-area'
 import { createSelection } from '../src/lib/selection'
 import { scrollFeel } from '../src/lib/scroll-feel'
 import { leave } from '../src/lib/leaving'
@@ -65,8 +69,17 @@ function moveIn(lists: Record<string, string[]>, keys: string[], to: ListTo) {
   out[to.list]!.splice(to.index, 0, ...keys)
   return out
 }
+/** copies of `keys` (new keys of their own) put in `to` at `index` among all, what was copied staying where it is */
+let copies = 0
+function copyIn(lists: Record<string, string[]>, keys: string[], to: ListTo) {
+  const out = { ...lists, [to.list]: [...lists[to.list]!] }
+  out[to.list]!.splice(to.index, 0, ...keys.map((k) => `${k.replace(/ \+\d+$/, '')} +${++copies}`))
+  return out
+}
+/** what the last drop was told (for Playwright) */
+const said = (to: ListTo, keys: DropKeys) => { (window as unknown as { __dropped: unknown[] }).__dropped ??= []; (window as unknown as { __dropped: unknown[] }).__dropped.push({ ...to, ...keys }) }
 function Words({ id, lists, setLists }: { id: string; lists: Record<string, string[]>; setLists: (f: (l: Record<string, string[]>) => Record<string, string[]>) => void }) {
-  const list = useList({ drag, pick: words, id, keys: lists[id]!, payload: (keys) => ({ keys }), takes: (p) => p.keys.every((k) => !k.startsWith('#')), onMove: (p, to) => setLists((l) => moveIn(l, p.keys, to)) })
+  const list = useList({ drag, pick: words, id, keys: lists[id]!, copy: true, payload: (keys) => ({ keys }), takes: (p) => p.keys.every((k) => !k.startsWith('#') && !/^[AB]-/.test(k)), onMove: (p, to, keys) => { said(to, keys); setLists((l) => (keys.ctrl ? copyIn : moveIn)(l, p.keys, to)) } })
   return (
     <ul {...list.props} className="relative min-h-28 w-36 rounded-md border p-1 text-sm">
       {lists[id]!.map((w) => <li key={w} {...list.item(w)} className="cursor-default rounded px-2 py-1 select-none">{w}</li>)}
@@ -208,6 +221,77 @@ function Lists() {
   )
 }
 
+// (a document's pages, as pdfcat's page grid: two documents, each its own list, in a GlideList (only pages near sight in the page), in
+// one area that scrolls; pages move between them, Ctrl copies)
+const pagesPick = createSelection('pages')
+const PAGE = { w: 40, h: 52, gap: 6, cols: 5 }
+function PagesDoc({ id, docs, setDocs, area }: { id: string; docs: Record<string, string[]>; setDocs: (f: (d: Record<string, string[]>) => Record<string, string[]>) => void; area: React.RefObject<HTMLDivElement | null> }) {
+  const keys = docs[id]!
+  const places = useMemo(() => keys.map((key, i) => ({ key, x: (i % PAGE.cols) * (PAGE.w + PAGE.gap), y: Math.floor(i / PAGE.cols) * (PAGE.h + PAGE.gap), width: PAGE.w, height: PAGE.h })), [keys])
+  const list = useList({
+    drag, pick: pagesPick, id: `doc-${id}`, keys, axis: 'grid', copy: true, places: () => places, area: () => area.current, label: (k) => `${k.length} pages`,
+    payload: (keys) => ({ keys }), takes: (p) => p.keys.every((k) => /^[AB]-/.test(k)),
+    onMove: (p, to, k) => { said(to, k); setDocs((d) => (k.ctrl ? copyIn : moveIn)(d, p.keys, { ...to, list: to.list.slice(4) })) },
+  })
+  const rows = Math.max(1, Math.ceil(keys.length / PAGE.cols))
+  return (
+    <section className="flex flex-col gap-1 py-2">
+      <h4 className="text-muted-foreground px-1 text-xs">Document {id} · {keys.length} pages</h4>
+      <GlideList items={places} width={PAGE.cols * (PAGE.w + PAGE.gap)} height={rows * (PAGE.h + PAGE.gap)} list={{ ...list.props, 'data-doc': id } as never} item={(it) => list.item(it.key) as never}>
+        {(it) => <div className="bg-muted grid size-full cursor-default place-items-center rounded text-[10px] select-none in-data-picked:outline-primary in-data-picked:outline-2">{it.key}</div>}
+      </GlideList>
+    </section>
+  )
+}
+function Pages() {
+  const [docs, setDocs] = useState<Record<string, string[]>>({ A: Array.from({ length: 120 }, (_, i) => `A-${i + 1}`), B: Array.from({ length: 20 }, (_, i) => `B-${i + 1}`) })
+  const area = useRef<HTMLDivElement>(null)
+  return (
+    <ScrollArea className="h-80 w-64 rounded-md border" label="Pages">
+      <div ref={area} id="pages-area" className="flex flex-col gap-6 px-2">
+        <PagesDoc id="A" docs={docs} setDocs={setDocs} area={area} />
+        <PagesDoc id="B" docs={docs} setDocs={setDocs} area={area} />
+      </div>
+    </ScrollArea>
+  )
+}
+
+// (the vault: its setup kept here, in the page, in place of the account's on its server; `__vaultElsewhere(pw)`: made meanwhile in
+// another browser)
+let vaultKept: VaultSetup | null = null
+const pageVault: VaultStore = {
+  read: async () => vaultKept,
+  make: async (password) => {
+    if (vaultKept) return { setup: vaultKept, key: await unlock(vaultKept, password) }
+    const made = await create(password)
+    vaultKept = made.setup
+    return made
+  },
+  reset: async () => { vaultKept = null },
+}
+Object.assign(window, { __vaultElsewhere: async (pw: string) => { vaultKept = (await create(pw)).setup }, __vaultKept: () => vaultKept })
+function Vault() {
+  const lang = (params.get('lang') as 'ko') || 'en'
+  const [said, setSaid] = useState(''), [locks, setLocks] = useState(false), [saved, setSaved] = useState('')
+  const field = useVaultField({ shown: locks, store: pageVault })
+  // (a key is good if what it locks opens again with it)
+  const tried = async (key: CryptoKey | null) => key ? await openText(key, await sealText(key, 'a cat', 'demo'), 'demo') === 'a cat' ? 'opened' : 'bad' : 'none'
+  return (
+    <div className="flex w-80 flex-col gap-3">
+      <div className="flex items-center gap-3">
+        <Button variant="outline" id="vault-ask" onClick={async () => setSaid(await tried(await askVault()))}>Open the vault</Button>
+        <span id="vault-said" className="text-muted-foreground text-xs">{said}</span>
+      </div>
+      <form className="flex flex-col gap-2 rounded-md border p-3" onSubmit={async (e) => { e.preventDefault(); setSaved(locks ? await tried(await field.key()) : 'plain') }}>
+        <label className="flex items-center gap-2 text-sm"><Checkbox id="vault-lock" checked={locks} onCheckedChange={(on) => setLocks(on === true)} /> Lock with my vault</label>
+        <VaultField field={field} lang={lang} id="vault-field" />
+        <div className="flex items-center gap-3"><Button id="vault-save" type="submit" size="sm">Save</Button><span id="vault-saved" className="text-muted-foreground text-xs">{saved}</span></div>
+      </form>
+      <VaultDialog lang={lang} store={pageVault} />
+    </div>
+  )
+}
+
 // (a part of the page on its way, in its place and over what's there; pressed, what it was for comes and it fades out)
 function Loadings() {
   const [busy, setBusy] = useState(true)
@@ -275,6 +359,8 @@ function Demo() {
         </Row>
         <Row label="Sideways scroll"><Sideways /></Row>
         <Row label="Lists"><Lists /></Row>
+        <Row label="Pages"><Pages /></Row>
+        <Row label="Vault"><Vault /></Row>
         <Row label="Board"><BoardDemo /></Row>
         <Row label="Drawer">
           <Button variant="outline" id="drawer-open" onClick={() => setDrawer(true)}>Open the drawer</Button>
