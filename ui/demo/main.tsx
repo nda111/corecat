@@ -127,8 +127,11 @@ function RailBody({ onFold }: { onFold: () => void }) {
     </div>
   )
 }
+// (?slow: the app takes a while to draw a press, as a big one does: for the tests of Rail's frames)
+const SLOW = new URLSearchParams(location.search).has('slow')
 function RailDemo() {
   const [open, setOpen] = useState(true)
+  if (SLOW) for (const t = performance.now(); performance.now() - t < 12;);
   return <div className="border-border flex h-64 w-[420px] overflow-hidden rounded-lg border"><Rail open={open} width={240} label="Workspaces" className="border-border border-r" ><RailBody onFold={() => setOpen((o) => !o)} /></Rail><div className="text-muted-foreground flex-1 p-3 text-sm">The page beside it.</div></div>
 }
 
@@ -144,7 +147,9 @@ const PLACES: TreeItem[] = [
 ]
 function TreeDemo() {
   const [to, setTo] = useState<string | null>(null)
-  return <div className="w-80" id="tree-demo"><TreePicker label="Save to" items={PLACES} value={to} onChange={setTo} text={{ search: 'Search groups and folders', empty: 'Nothing found', none: 'Inbox (a new group)', noneHint: 'A new group in the first workspace', noneIcon: '📥' }} /></div>
+  return <div className="w-80" id="tree-demo"><TreePicker label="Save to" items={PLACES} value={to} onChange={setTo} text={{ search: 'Search groups and folders', empty: 'Nothing found', none: 'Inbox (a new group)', noneHint: 'A new group in the first workspace', noneIcon: '📥' }}
+    // (for the tests: each time it's laid out, the list's height)
+    onLaidOut={(p) => { const w = window as unknown as { __laid: (number | null)[] }; (w.__laid ??= []).push(p ? Math.round(p.firstElementChild!.getBoundingClientRect().height) : null) }} /></div>
 }
 
 function BoardDemo() {

@@ -7,10 +7,12 @@
 //   TreeList     the search field and the list alone (for a panel or a dialog of the app's own)
 //
 //   <TreePicker label="Save to" value={to} onChange={setTo} items={places} text={{ search: 'Search', empty: 'Nothing found', none: 'Inbox' }} />
+//
+// A name or a place too long for the button is cut short ([data-tip-cut]); corecat's <Tooltips> in the page shows it whole on hover.
 import { cn } from 'cn'
 import { Check, ChevronDown } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { stillNow, transitions } from '../motion'
 import { Input } from './input'
 import { ScrollArea, type ScrollAreaHandle } from './scroll-area'
@@ -34,7 +36,7 @@ const STEP = 14 // (px a level in)
 export const whereOf = (i: TreeItem) => [...(i.heading ? [i.heading] : []), ...(i.trail ?? [])].join(' › ')
 
 /** The search field and the list (the field focused as it comes) */
-export function TreeList<T extends string>({ label, items, value, onPick, text, query: start = '', maxIndent = 4, listMax = 'min(50vh, 20rem)', onClose, ref, className }: {
+export function TreeList<T extends string>({ label, items, value, onPick, text, query: start = '', maxIndent = 4, listMax = 'min(50vh, 20rem)', onClose, onList, ref, className }: {
   label: string
   items: TreeItem<T>[]
   value: T | null
@@ -48,6 +50,8 @@ export function TreeList<T extends string>({ label, items, value, onPick, text, 
   listMax?: string
   /** Esc (or Tab: `focus` false, the focus going on by itself) */
   onClose?: (focus: boolean) => void
+  /** the list drawn anew (as it comes, and on each search), before it's shown */
+  onList?: () => void
   ref?: Ref<HTMLDivElement>
   className?: string
 }) {
@@ -58,6 +62,9 @@ export function TreeList<T extends string>({ label, items, value, onPick, text, 
   const q = query.trim().toLowerCase()
   const hits = useMemo(() => items.filter((i) => !q || `${i.label} ${whereOf(i)}`.toLowerCase().includes(q)), [items, q])
   useEffect(() => { setActive(Math.max(0, hits.findIndex((i) => i.value === value))) }, [hits, value])
+  const told = useRef(onList)
+  told.current = onList
+  useLayoutEffect(() => { told.current?.() }, [hits])
   useEffect(() => {
     const field = search.current
     if (!field) return
@@ -138,16 +145,25 @@ export function TreePicker<T extends string>({ label, items, value, onChange, te
   id?: string
   className?: string
 }) {
-  const [open, setOpen] = useState<{ query: string } | null>(null)
+  // (`n`: each opening its own panel, so one opened again while the last is still closing starts afresh, the other fading out beside it)
+  const [open, setOpen] = useState<{ query: string; n: number } | null>(null)
+  const opened = useRef(0)
   const [max, setMax] = useState<string | undefined>(typeof listMax === 'string' ? listMax : undefined)
-  const root = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement | null>(null)
+  // (the newest panel's: a closing one going away doesn't take it)
+  const setPanel = useCallback((el: HTMLDivElement | null) => { if (el) panel.current = el }, [])
+  const isOpen = useRef(false)
+  isOpen.current = !!open
+  const laidOut = useRef(onLaidOut)
+  laidOut.current = onLaidOut
   const chosen = items.find((i) => i.value === value) ?? null
 
   useLayoutEffect(() => {
     if (!open || !panel.current) return
     if (typeof listMax === 'function') setMax(listMax(panel.current))
-  }, [!!open]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open?.n]) // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { if (open && panel.current) onLaidOut?.(panel.current) })
+  const listed = useCallback(() => { if (isOpen.current && panel.current) laidOut.current?.(panel.current) }, [])
   // (a click anywhere else closes it)
   useEffect(() => {
     if (!open) return
@@ -156,7 +172,7 @@ export function TreePicker<T extends string>({ label, items, value, onChange, te
     return () => document.removeEventListener('pointerdown', away)
   }, [!!open]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const show = (query = '') => setOpen({ query })
+  const show = (query = '') => setOpen({ query, n: ++opened.current })
   const shut = (focus = true) => { setOpen(null); if (focus) button.current?.focus() }
   const onButtonKey = (e: KeyboardEvent) => {
     if (!items.length || open) return
@@ -179,16 +195,16 @@ export function TreePicker<T extends string>({ label, items, value, onChange, te
         </span>
         <ChevronDown className={cn('text-muted-foreground ease-out-soft size-4 shrink-0 transition-[rotate,color] duration-200', open && 'text-primary rotate-180')} />
       </button>
-      <AnimatePresence initial={false} onExitComplete={() => onLaidOut?.(null)}>
+      <AnimatePresence initial={false} onExitComplete={() => { if (!isOpen.current) onLaidOut?.(null) }}>
         {open && (
           <motion.div
-            ref={panel} key="panel" className="absolute -inset-x-1 top-full z-20 overflow-hidden px-1 pb-2"
+            ref={setPanel} key={open.n} className="absolute -inset-x-1 top-full z-20 overflow-hidden px-1 pb-2"
             initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
             transition={stillNow() ? { duration: 0 } : { ...transitions.panel, duration: 0.26 }}
           >
             <TreeList
               label={label} items={items} value={value} text={text} query={open.query} maxIndent={maxIndent} listMax={max} className="mt-1"
-              onPick={(v) => { onChange(v); shut() }} onClose={shut}
+              onPick={(v) => { onChange(v); shut() }} onClose={shut} onList={listed}
             />
           </motion.div>
         )}

@@ -46,11 +46,11 @@ export function settle(panel: HTMLElement, done?: () => void) {
   clearTimeout(timers.get(panel))
   timers.set(panel, window.setTimeout(() => { delete panel.dataset.fold; done?.() }, ANIM_MS))
 }
-/** Its words fading, then `then` */
-export function fadeWords(panel: HTMLElement, then: () => void) {
+/** Its words fading, then `then` (after `ms`: less than FADE_MS when the fade was asked for a while ago) */
+export function fadeWords(panel: HTMLElement, then: () => void, ms = FADE_MS) {
   clearTimeout(timers.get(panel))
   panel.dataset.fold = 'fading'
-  timers.set(panel, window.setTimeout(then, FADE_MS))
+  timers.set(panel, window.setTimeout(then, ms))
 }
 
 /**
