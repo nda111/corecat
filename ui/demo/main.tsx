@@ -238,9 +238,31 @@ function PagesDoc({ id, docs, setDocs, area }: { id: string; docs: Record<string
     <section className="flex flex-col gap-1 py-2">
       <h4 className="text-muted-foreground px-1 text-xs">Document {id} · {keys.length} pages</h4>
       <GlideList items={places} width={PAGE.cols * (PAGE.w + PAGE.gap)} height={rows * (PAGE.h + PAGE.gap)} list={{ ...list.props, 'data-doc': id } as never} item={(it) => list.item(it.key) as never}>
-        {(it) => <div className="bg-muted grid size-full cursor-default place-items-center rounded text-[10px] select-none in-data-picked:outline-primary in-data-picked:outline-2">{it.key}</div>}
+        {(it) => (
+          // (a page as pdfcat draws one: on a canvas, in a rounded cell whose look is its own, the item itself see-through)
+          <div className="bg-muted relative size-full cursor-default overflow-hidden rounded-lg text-[10px] select-none in-data-picked:outline-primary in-data-picked:outline-2">
+            <canvas width={40} height={52} className="absolute inset-0 size-full" ref={(c) => { const g = c?.getContext('2d'); if (g) { g.fillStyle = '#d31510'; g.fillRect(6, 30, 28, 4); g.fillStyle = '#888'; g.fillText(it.key, 4, 16) } }} />
+          </div>
+        )}
       </GlideList>
     </section>
+  )
+}
+// (a list in a dialog: a box drawn on it shows over the dialog)
+const inDialog = createSelection('in-dialog')
+function ListInDialog() {
+  const keys = ['One', 'Two', 'Three', 'Four']
+  const list = useList({ drag, pick: inDialog, id: 'in-dialog', keys })
+  return (
+    <Dialog>
+      <DialogTrigger asChild><Button variant="outline" id="list-dialog-open">A list in a dialog</Button></DialogTrigger>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Pick by a box</DialogTitle><DialogDescription>Draw a box on the list's empty space.</DialogDescription></DialogHeader>
+        <ul {...list.props} id="list-in-dialog" className="min-h-48 rounded-md border p-1 pb-24 text-sm">
+          {keys.map((k) => <li key={k} {...list.item(k)} className="cursor-default rounded px-2 py-1 select-none data-picked:bg-accent">{k}</li>)}
+        </ul>
+      </DialogContent>
+    </Dialog>
   )
 }
 function Pages() {
@@ -359,7 +381,7 @@ function Demo() {
         </Row>
         <Row label="Sideways scroll"><Sideways /></Row>
         <Row label="Lists"><Lists /></Row>
-        <Row label="Pages"><Pages /></Row>
+        <Row label="Pages"><Pages /><ListInDialog /></Row>
         <Row label="Vault"><Vault /></Row>
         <Row label="Board"><BoardDemo /></Row>
         <Row label="Drawer">

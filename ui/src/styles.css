@@ -228,7 +228,7 @@
 @layer components { [data-pick] { transition: background-color var(--motion-fast) ease-out, box-shadow var(--motion-fast) ease-out; } }
 [data-list]:focus-visible { outline: none; }
 [data-list]:focus-visible [data-cursor] { box-shadow: inset 0 0 0 2px var(--ring); }
-.corecat-marquee { position: fixed; z-index: 40; pointer-events: none; border: 1px solid var(--primary); background: color-mix(in oklab, var(--primary) 12%, transparent); border-radius: 3px; }
+.corecat-marquee { position: fixed; inset: auto; margin: 0; padding: 0; z-index: 60; pointer-events: none; border: 1px solid var(--primary); background: color-mix(in oklab, var(--primary) 12%, transparent); border-radius: 3px; }
 
 /* One of several ways, asked (components/choice-dialog.tsx): each a card, the one picked in the app's colour, a dangerous one in red */
 .corecat-choices { display: flex; flex-direction: column; gap: 6px; }

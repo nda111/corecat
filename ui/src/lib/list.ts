@@ -235,8 +235,9 @@ export function useList<P>(options: ListOptions<P>) {
       pick.grab(key, mods)
       return make(pickedKeys(), id)
     }, {
-      label: o.current.label?.([...pick.get()]) ?? self.textContent ?? '',
-      count: pick.get().size,
+      // (what's carried, once what's pressed is picked with them, or alone: as it starts)
+      label: () => o.current.label?.([...pick.get()]) ?? self.textContent ?? '',
+      count: () => pick.get().size,
       scroller: o.current.scroller?.(),
       carry: () => { const els = pickedInPage(); return [self, ...els.filter((x) => x !== self)] },
       click: onControl ? undefined : () => {

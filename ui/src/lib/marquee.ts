@@ -22,7 +22,12 @@ export function marquee(e: { button: number; pointerType: string; clientX: numbe
   let drawn = false
   const move = (ev: PointerEvent) => {
     if (!drawn && Math.hypot(ev.clientX - x0, ev.clientY - y0) < slack) return
-    if (!drawn) { drawn = true; document.body.append(el) }
+    if (!drawn) {
+      drawn = true
+      document.body.append(el)
+      // (in the top layer, over everything: a list in a dialog draws its box over the dialog, not under it)
+      if ('showPopover' in el) { el.popover = 'manual'; el.showPopover() }
+    }
     const r = { left: Math.min(x0, ev.clientX), top: Math.min(y0, ev.clientY), right: Math.max(x0, ev.clientX), bottom: Math.max(y0, ev.clientY) }
     Object.assign(el.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.right - r.left}px`, height: `${r.bottom - r.top}px` })
     told(r, ev, el)

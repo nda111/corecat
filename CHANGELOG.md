@@ -4,6 +4,15 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.2.1 (2026-12-13)
+
+**@corecat/ui**
+- A thing lifted for a drag keeps what's drawn on its canvases (a PDF's page showed blank).
+- One with no background of its own, whose look is drawn by what's in it (a rounded page cell), is carried see-through, not on a
+  square card with a square shadow.
+- The count beside the pointer says what's carried: Ctrl held from the press on a thing not picked said `+0`.
+- A box drawn to pick shows over a dialog (it's in the top layer), for a list in a dialog.
+
 ## 1.2.0 (2026-12-13)
 
 **corecat-server**

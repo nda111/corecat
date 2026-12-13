@@ -72,11 +72,12 @@ export function createDrag<P>({ kind = () => '' }: { kind?: (p: P) => string } =
     useDragging: () => useSyncExternalStore(subscribe, () => dragging, () => null),
 
     /** On pointerdown on something that can be dragged: `payload` (worked out as it starts; null: not a drag); `carry`: the things
-     *  themselves to carry (worked out as it starts, the one pressed first), or else a chip of `label` and `count`; `click`: let go
-     *  without moving. Returns what calls it off. */
-    start(e: Down, payload: P | (() => P | null), { label, count, scroller, click, carry }: {
-      label: string; count?: number; scroller?: HTMLElement | null; click?: () => void; carry?: () => Element[]
+     *  themselves to carry (worked out as it starts, the one pressed first), or else a chip of `label` and `count` (each may be worked
+     *  out as it starts, after `payload`: what's carried then); `click`: let go without moving. Returns what calls it off. */
+    start(e: Down, payload: P | (() => P | null), { label: labelOf, count: countOf, scroller, click, carry }: {
+      label: string | (() => string); count?: number | (() => number); scroller?: HTMLElement | null; click?: () => void; carry?: () => Element[]
     }) {
+      let label = '', count: number | undefined
       let chip: HTMLElement | null = null
       let lifted: Lifted | null = null
       let drop: Drop | null = null
@@ -102,6 +103,8 @@ export function createDrag<P>({ kind = () => '' }: { kind?: (p: P) => string } =
         start: () => {
           const p = typeof payload === 'function' ? (payload as () => P | null)() : payload
           if (p == null) return
+          label = typeof labelOf === 'function' ? labelOf() : labelOf
+          count = typeof countOf === 'function' ? countOf() : countOf
           dragging = p
           document.documentElement.dataset.dragging = kind(p) || ''
           const things = carry?.().filter((el): el is HTMLElement => el instanceof HTMLElement && el.isConnected) ?? []
@@ -254,12 +257,26 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
     if (i) copy.replaceChildren() // (those under the first: a stack of cards, without words showing through it)
     copy.setAttribute('aria-hidden', 'true')
     copy.inert = true
-    // (as it looked where it was; a popover's own look, which it'd have otherwise, isn't its)
-    const solid = look.backgroundColor === 'rgba(0, 0, 0, 0)' || look.backgroundColor === 'transparent'
+    // (what's drawn on its canvases (a PDF's page), which a copy of the element doesn't have)
+    if (!i) {
+      const drawn = [el, ...el.querySelectorAll('canvas')].filter((c): c is HTMLCanvasElement => c instanceof HTMLCanvasElement)
+      const blank = [copy, ...copy.querySelectorAll('canvas')].filter((c): c is HTMLCanvasElement => c instanceof HTMLCanvasElement)
+      drawn.forEach((c, j) => {
+        const to = blank[j]
+        if (!to || !c.width || !c.height) return
+        to.width = c.width; to.height = c.height
+        try { to.getContext('2d')?.drawImage(c, 0, 0) } catch { /* (one that can't be read: left blank) */ }
+      })
+    }
+    // (as it looked where it was; a popover's own look, which it'd have otherwise, isn't its. One with no background of its own: the
+    // card's, unless what's in it draws its look (a page cell: a page with a rounded background), when it stays see-through)
+    const clear = (s: CSSStyleDeclaration) => (s.backgroundColor === 'rgba(0, 0, 0, 0)' || s.backgroundColor === 'transparent') && s.backgroundImage === 'none'
+    const solid = clear(look)
+    const inner = solid && [...el.querySelectorAll('*')].slice(0, 40).some((x) => !clear(getComputedStyle(x)))
     Object.assign(copy.style, {
       position: 'fixed', inset: 'auto', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: '0',
       boxSizing: 'border-box', padding: look.padding, border: look.border, borderRadius: look.borderRadius, color: look.color, overflow: 'hidden',
-      background: solid ? 'var(--card)' : look.background, font: look.font, zIndex: String(60 - i), translate: '', transition: '',
+      background: inner ? 'transparent' : solid ? 'var(--card)' : look.background, ...(inner && { boxShadow: 'none' }), font: look.font, zIndex: String(60 - i), translate: '', transition: '',
       // (where it's seen is where it was put: what moved it there (a GlideList's item is placed by a transform) isn't the copy's)
       transform: 'none',
     })
