@@ -57,6 +57,8 @@ def make(store, o: dict, name: str = '') -> bool:
             for h, _ in json.loads(o['blocks']):
                 f.write(store.blocks.get(o['account'], h))
         ok = _run(kind, src, dst)
+        if ok is None:
+            return False  # (no reader here at all: nothing marked, tried again once there is)
         if ok and dst.is_file() and 0 < dst.stat().st_size < 2 * 1024 * 1024:
             os.replace(dst, out)
             return True
@@ -73,14 +75,23 @@ def _limits():
         pass
 
 
-def _run(kind: str, src: Path, dst: Path) -> bool:
+_said = set()
+
+
+def _run(kind: str, src: Path, dst: Path) -> bool | None:
+    """Made (True), or this file can't be (False); None: what reads it isn't installed (Pillow, pypdfium2), said once in the log"""
     try:
         r = subprocess.run([sys.executable, '-m', 'corecat.storage.thumbs', kind, str(src), str(dst)], timeout=SECONDS,
                            capture_output=True, preexec_fn=_limits if os.name == 'posix' else None,
                            env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'})
-        return r.returncode == 0
     except (subprocess.TimeoutExpired, OSError):
         return False
+    if r.returncode == 3:
+        if kind not in _said:
+            _said.add(kind)
+            print(f'corecat: no small pictures of {kind}s: {r.stderr.decode(errors="replace").strip()[-200:]} (pillow and pypdfium2 are corecat-server\'s: uv sync)')
+        return None
+    return r.returncode == 0
 
 
 def missing(store, limit: int = 200) -> dict:
@@ -110,7 +121,13 @@ def missing(store, limit: int = 200) -> dict:
 
 # ---------- the process that reads one: python -m corecat.storage.thumbs <image|pdf> <in> <out> ----------
 def _main(kind: str, src: str, dst: str):
-    from PIL import Image, ImageOps
+    try:
+        from PIL import Image, ImageOps
+        if kind == 'pdf':
+            import pypdfium2  # noqa: F401
+    except ImportError as e:
+        print(f'not installed: {e.name}', file=sys.stderr)
+        raise SystemExit(3)
     Image.MAX_IMAGE_PIXELS = 50_000_000
     if kind == 'image':
         with Image.open(src, formats=['JPEG', 'PNG', 'GIF', 'WEBP']) as im:
