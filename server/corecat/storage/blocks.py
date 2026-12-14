@@ -1,0 +1,89 @@
+"""Blocks: an account's bytes, kept once per account under their SHA-256, on a backend. The backend is small on purpose: a disk now,
+several disks or an S3-compatible store later, behind the same few calls. Nothing above it knows where the bytes are.
+
+Each account is its own dedup domain: the same block of two accounts is kept twice. A block shared across accounts would let one
+learn, from an instant "already here", that another keeps a given file."""
+import hashlib
+import os
+import re
+import secrets
+from pathlib import Path
+
+MAX_BLOCK = 8 * 1024 * 1024   # (the largest block taken: a request of one block stays small, through the hub and the guard)
+HASH = re.compile(r'^[0-9a-f]{64}$')
+
+
+class BlockError(Exception):
+    pass
+
+
+class LocalBlocks:
+    """Blocks in a folder: <root>/<account>/<aa>/<hash>. Written to a temp file beside it, fsynced, renamed in: never half a block
+    under a hash. A block's bytes are checked against its hash as they're written."""
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+
+    def _path(self, account: int, h: str) -> Path:
+        if not HASH.match(h):
+            raise BlockError('not a block hash')
+        return self.root / str(int(account)) / h[:2] / h
+
+    def put(self, account: int, h: str, data: bytes) -> int:
+        """The block, kept (if it isn't already). Its size. BlockError: not what its hash says, or too big."""
+        if len(data) > MAX_BLOCK:
+            raise BlockError(f'a block is {MAX_BLOCK} bytes at most')
+        if hashlib.sha256(data).hexdigest() != h:
+            raise BlockError('the block is not what its hash says')
+        p = self._path(account, h)
+        if p.is_file() and p.stat().st_size == len(data):
+            return len(data)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(f'.{h}.{secrets.token_hex(4)}.part')
+        try:
+            with open(tmp, 'wb') as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, p)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return len(data)
+
+    def get(self, account: int, h: str, start: int = 0, end: int | None = None) -> bytes:
+        """The block's bytes [start, end). BlockError: not there."""
+        p = self._path(account, h)
+        try:
+            with open(p, 'rb') as f:
+                f.seek(start)
+                return f.read(-1 if end is None else max(0, end - start))
+        except FileNotFoundError:
+            raise BlockError('no such block') from None
+
+    def has(self, account: int, h: str) -> bool:
+        return self._path(account, h).is_file()
+
+    def delete(self, account: int, h: str):
+        self._path(account, h).unlink(missing_ok=True)
+
+    def check(self, account: int, h: str) -> bool:
+        """Read back and found whole (its hash still its name)"""
+        try:
+            return hashlib.sha256(self.get(account, h)).hexdigest() == h
+        except BlockError:
+            return False
+
+    def tidy(self):
+        """Half-written blocks left by a stop in the middle: gone (at start)"""
+        if self.root.is_dir():
+            for p in self.root.glob('*/*/.*.part'):
+                p.unlink(missing_ok=True)
+
+    def free(self) -> int:
+        """Bytes free on the disk it's on"""
+        self.root.mkdir(parents=True, exist_ok=True)
+        st = os.statvfs(self.root) if hasattr(os, 'statvfs') else None
+        if st:
+            return st.f_bavail * st.f_frsize
+        import shutil
+        return shutil.disk_usage(self.root).free

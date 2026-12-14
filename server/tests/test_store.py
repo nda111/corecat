@@ -1,0 +1,262 @@
+"""The storage service's core (storage/store.py, blocks.py), with no web server: uploads in blocks (resumed, deduped within an
+account, never across), the tree (folders, rename, move, copy, the trash), versions and conflicts, who may (an app's own space, the
+files app, grants, shares, locked files), quotas and the disk's floor, the change feed.
+
+Run: uv run python tests/test_store.py"""
+import hashlib
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import time
+
+from corecat.db import DB
+from corecat.storage.blocks import LocalBlocks
+from corecat.storage.store import GB, Store, StoreError, Who
+
+failed = []
+
+
+def check(cond, msg):
+    print(('PASS ' if cond else 'FAIL ') + msg, flush=True)
+    if not cond:
+        failed.append(msg)
+
+
+def raises(fn, status):
+    try:
+        fn()
+    except StoreError as e:
+        return e.status == status or e.status
+    return False
+
+
+d = pathlib.Path(tempfile.mkdtemp())
+db = DB(d / 'corecat.db')
+blocks = LocalBlocks(d / 'store' / 'blocks')
+told = []
+st = Store(db, blocks, notify=lambda uids, kind, data=None: told.append((tuple(uids), kind)))
+now = time.time()
+for name in ('ann', 'ben', 'cal'):
+    db.run('insert into users (username, password, created_at) values (?, ?, ?)', name, 'x', now)
+ann, ben, cal = (db.one('select * from users where username = ?', n) for n in ('ann', 'ben', 'cal'))
+drive = Who(ann, 'dbcat', drive=True)
+bib, pdf = Who(ann, 'bibcat'), Who(ann, 'pdfcat')
+ben_drive, ben_bib = Who(ben, 'dbcat', drive=True), Who(ben, 'bibcat')
+
+
+def cut(data: bytes, size=1024 * 1024):
+    parts = [data[i:i + size] for i in range(0, len(data), size)] or [b'']
+    return [[hashlib.sha256(p).hexdigest(), len(p)] for p in parts], parts
+
+
+def upload(who, data, name='a.bin', parent=None, locked=False, send=True, **kw):
+    bl, parts = cut(data)
+    u = st.begin(who, parent=parent, name=name, size=len(data), type='application/octet-stream', locked=locked,
+                 sha256=None if locked else hashlib.sha256(data).hexdigest(), blocks=bl, **kw)
+    if send:
+        for (h, _), p in zip(bl, parts):
+            if h in u['missing']:
+                st.put_block(who, u['upload'], h, p)
+        return st.finish(who, u['upload'])
+    return u, bl, parts
+
+
+def read(who, nid, start=0, end=None):
+    o = st.object_of(who, nid)
+    return b''.join(st.read(o, start, end))
+
+
+# ---------- uploads ----------
+data = os.urandom(3 * 1024 * 1024 + 123)
+f = upload(bib, data, 'paper.pdf')
+check(f['size'] == len(data) and f['space'] == 'apps/bibcat' and f['name'] == 'paper.pdf', f"an app's upload: in its own space ({f['space']})")
+check(read(bib, f['id']) == data and read(bib, f['id'], 1000, 2048 * 1024 + 7) == data[1000:2048 * 1024 + 7], 'read back whole, and a range across blocks')
+used = st.used(ann['id'])
+u, bl, parts = upload(pdf, data, 'same.pdf', send=False)
+check(u['missing'] == [], f'the same bytes again in the account (another app): nothing to send ({len(u["missing"])})')
+g = st.finish(pdf, u['upload'])
+check(st.used(ann['id']) == used and g['object'] != f['object'], 'kept once (its blocks), as a file of its own')
+u, bl, parts = upload(ben_bib, data, 'theirs.pdf', send=False)
+check(len(u['missing']) == len(bl), 'another account: every block to send (no dedup across accounts)')
+# (resumed: one block sent, a cut, then the rest)
+st.put_block(ben_bib, u['upload'], bl[0][0], parts[0])
+check(len(st.status(ben_bib, u['upload'])['missing']) == len(bl) - 1, 'resumed: the server says what it still needs')
+check(raises(lambda: st.finish(ben_bib, u['upload']), 409) is True, 'finished too soon: refused (409)')
+for (h, _), p in zip(bl[1:], parts[1:]):
+    st.put_block(ben_bib, u['upload'], h, p)
+check(st.finish(ben_bib, u['upload'])['size'] == len(data), 'then made')
+u, bl, parts = upload(bib, b'abc', 'x', send=False)
+check(raises(lambda: st.put_block(bib, u['upload'], bl[0][0], b'abd'), 400) is True, 'a block not as its hash says: refused')
+check(raises(lambda: st.put_block(pdf, u['upload'], bl[0][0], b'abc'), 404) is True, "another app's upload: not there for it")
+bad = os.urandom(100)
+u2 = st.begin(bib, name='lie', size=100, sha256='0' * 64, blocks=cut(bad)[0])
+st.put_block(bib, u2['upload'], cut(bad)[0][0][0], bad)
+check(raises(lambda: st.finish(bib, u2['upload']), 400) is True, 'an open file whose whole is not its hash: refused')
+check(raises(lambda: st.begin(bib, name='x', size=5, blocks=[['a' * 64, 3]]), 400) is True, "blocks that don't add up: refused")
+
+# ---------- who may ----------
+check(raises(lambda: read(pdf, f['id']), 404) is True, "pdfcat: not bibcat's file (not even said to be there)")
+check(read(drive, f['id']) == data, "the files app: all of the account's")
+check(raises(lambda: read(ben_drive, f['id']), 404) is True, "another account: nothing")
+st.grant(bib, f['id'], 'pdfcat', 'read')
+check(read(pdf, f['id']) == data, 'handed to pdfcat (read): it reads it')
+check(raises(lambda: st.rename(pdf, f['id'], 'mine.pdf'), 404) is True, '...but not write')
+st.ungrant(bib, f['id'], 'pdfcat')
+check(raises(lambda: read(pdf, f['id']), 404) is True, 'taken back: gone for it')
+
+# ---------- the tree ----------
+docs = st.mkdir(drive, None, 'Docs')
+sub = st.mkdir(drive, docs['id'], 'Sub')
+check(raises(lambda: st.mkdir(drive, None, 'docs'), 409) is True, 'a name taken (case aside): refused')
+dup = st.mkdir(drive, None, 'docs', conflict='rename')
+check(dup['name'] == 'docs (2)', f"or renamed ({dup['name']})")
+moved = st.move(drive, f['id'], sub['id'])
+check(moved['space'] == 'files' and read(bib, f['id']) == data, "an app's file moved into My files by the person: the app still reads it (by its id)")
+check(raises(lambda: st.move(drive, docs['id'], sub['id']), 400) is True, 'a folder into itself: refused')
+c = st.copy(drive, f['id'], docs['id'])
+check(c['object'] == st.node(f['id'])['object'] and c['name'] == 'paper.pdf', 'a copy: a new file on the same content, free')
+r = st.rename(drive, c['id'], 'copy.pdf')
+check(r['name'] == 'copy.pdf' and raises(lambda: st.rename(drive, c['id'], 'a/b'), 400) is True, 'renamed; a name with / refused')
+lst = st.list(drive, docs['id'])
+check([n['name'] for n in lst['nodes']] == ['Sub', 'copy.pdf'], f"a folder listed: folders first ({[n['name'] for n in lst['nodes']]})")
+
+# ---------- the trash ----------
+st.trash(drive, docs['id'])
+check(raises(lambda: read(drive, f['id']), 404) is True and raises(lambda: read(bib, f['id']), 404) is True, "in a folder in the trash: not there, for anyone")
+check([n['name'] for n in st.trashed(drive)] == ['Docs'], 'the trash lists the folder')
+st.mkdir(drive, None, 'Docs')
+back = st.restore(drive, docs['id'])
+check(back['name'] == 'Docs (3)' and read(bib, f['id']) == data, f"restored (its name taken meanwhile, and 'docs (2)' too, case aside: renamed), and what was in it ({back['name']})")
+st.trash(drive, c['id'])
+st.purge(ann['id'], c['id'])
+check(raises(lambda: st.node(c['id']), 404) is True and read(bib, f['id']) == data, 'emptied from the trash: gone; the content another file has, kept')
+
+# ---------- versions and conflicts ----------
+v1 = st.node(f['id'])['object']
+new = os.urandom(5000)
+bl, parts = cut(new)
+u = st.begin(bib, replace=f['id'], base=v1, size=len(new), sha256=hashlib.sha256(new).hexdigest(), blocks=bl)
+st.put_block(bib, u['upload'], bl[0][0], parts[0])
+f2 = st.finish(bib, u['upload'])
+check(read(bib, f['id']) == new and f2['versions'] == 1, 'a new version: the file has it, the old one kept')
+check(raises(lambda: st.begin(bib, replace=f['id'], base=v1, size=len(new), blocks=bl), 409) is True, 'made from an older version: a conflict (409)')
+st.restore_version(drive, f['id'], v1)
+check(read(drive, f['id']) == data and len(st.versions(drive, f['id'])) == 1, 'an old version put back (the other kept as a version)')
+
+# ---------- shares and locked files ----------
+shared = st.mkdir(drive, None, 'Shared with ben')
+inside = upload(drive, b'for ben', 'note.txt', parent=shared['id'])
+sealed = upload(drive, os.urandom(300), 'c2VhbGVk', parent=shared['id'], locked=True, name_locked=True)
+db.run("insert into store_shares (node, user_id, role, app, at) values (?, ?, 'viewer', null, ?)", shared['id'], ben['id'], now)
+check(read(ben_drive, inside['id']) == b'for ben', 'shared with ben (the files app): he reads what is in it')
+check(raises(lambda: read(ben_bib, inside['id']), 404) is True, "...not through an app the share wasn't made by")
+check(raises(lambda: read(ben_drive, sealed['id']), 404) is True, 'a locked file in it: not his to read (its key is ann\'s vault)')
+check(raises(lambda: st.rename(ben_drive, inside['id'], 'x'), 404) is True, 'a viewer: no writing')
+db.run("update store_shares set role = 'editor' where node = ?", shared['id'])
+check(st.rename(ben_drive, inside['id'], 'note2.txt')['name'] == 'note2.txt', 'an editor: may rename')
+check(raises(lambda: st.trash(ben_drive, inside['id']), 403) is True, '...but only the owner deletes')
+
+# ---------- quotas and the floor ----------
+db.run('update users set store_quota = ? where id = ?', 1024, cal['id'])
+cal_drive = Who(cal, 'dbcat', drive=True)
+check(raises(lambda: upload(cal_drive, os.urandom(2048), 'big'), 507) is True, 'over the account\'s quota: refused (507)')
+db.run('update users set store_quota = -1 where id = ?', cal['id'])
+check(upload(cal_drive, os.urandom(2048), 'big')['size'] == 2048, 'quota none (-1): taken')
+check(st.quota(ben['id']) == 5 * GB, f"the default quota: 5 GB ({st.quota(ben['id'])})")
+real_free = blocks.free
+blocks.free = lambda: 1 * GB
+check(raises(lambda: upload(cal_drive, b'z' * 10, 'tiny'), 507) is True, 'the disk below the floor: refused')
+blocks.free = real_free
+
+# ---------- the change feed ----------
+ch = st.changes(ann['id'], 0)
+kinds = [x['kind'] for x in ch['changes']]
+check(ch['head'] >= 10 and {'made', 'moved', 'renamed', 'trashed', 'restored', 'deleted', 'changed'} <= set(kinds), f'the change feed: numbered, each kind ({sorted(set(kinds))})')
+check(st.changes(ann['id'], ch['head'])['changes'] == [], 'nothing after the head')
+check(any(k == 'files' and ann['id'] in uids for uids, k in told) and any(ben['id'] in uids for uids, k in told), 'told: the account, and those it shares with')
+
+# ---------- shares through the API of the store ----------
+from corecat.storage import jobs  # noqa: E402
+box = st.mkdir(bib, None, 'Collection')
+pdf_in = upload(bib, b'%PDF shared', 'shared.pdf', parent=box['id'])
+st.share(bib, box['id'], ben['id'], 'viewer')
+check(read(ben_bib, pdf_in['id']) == b'%PDF shared', "shared by bibcat: ben's bibcat reads it")
+check(read(ben_drive, pdf_in['id']) == b'%PDF shared', "...and ben's files app")
+check(raises(lambda: read(Who(ben, 'pdfcat'), pdf_in['id']), 404) is True, "...not ben's pdfcat")
+check([x['name'] for x in st.shared_with(ben_bib)] == ['Collection'], "ben's Shared, through bibcat: the collection")
+st.unshare(ben_bib, box['id'], ben['id'])
+check(raises(lambda: read(ben_bib, pdf_in['id']), 404) is True, 'ben left it: gone for him')
+
+# ---------- links ----------
+lk = st.link(drive, inside['id'])
+check(st.opened(lk['token'])['id'] == inside['id'], 'a link opens its file')
+lk2 = st.link(drive, shared['id'], password='open sesame', expires=time.time() + 60)
+check(raises(lambda: st.opened(lk2['token']), 401) is True and raises(lambda: st.opened(lk2['token'], 'wrong'), 401) is True, 'a password asked: none, or wrong, refused (401)')
+check(st.opened(lk2['token'], 'open sesame', [inside['id']])['id'] == inside['id'], "the right one: the folder, and a file in it")
+check(raises(lambda: st.opened(lk2['token'], 'open sesame', [sealed['id']]), 404) is True, 'a locked file within: not opened by a link')
+check(raises(lambda: st.opened(lk2['token'], 'open sesame', [f['id']]), 404) is True, 'a file not in that folder: not reached through it')
+check(raises(lambda: st.link(drive, sealed['id']), 400) is True, 'a link to a locked file: refused')
+check(raises(lambda: st.link(drive, inside['id'], expires=time.time() - 1), 400) is True, 'expiring in the past: refused')
+st.unlink(drive, lk['id'])
+check(raises(lambda: st.opened(lk['token']), 404) is True, 'taken back: no longer opens')
+check(raises(lambda: st.opened('nonsense'), 404) is True, 'no such link: 404')
+
+# ---------- signed addresses ----------
+secret = os.urandom(32)
+sig = st.sign(bib, f['id'], secret)
+o, n = st.signed(sig, secret)
+check(o['id'] == st.node(f['id'])['object'] and n['id'] == f['id'], 'a signature: its file and content')
+check(raises(lambda: st.signed(sig[:-1] + ('0' if sig[-1] != '0' else '1'), secret), 404) is True, 'changed by a character: refused')
+check(raises(lambda: st.signed(sig, os.urandom(32)), 404) is True, 'another server\'s: refused')
+old = st.sign(bib, f['id'], secret, minutes=-1)
+check(raises(lambda: st.signed(old, secret), 404) is True, 'expired: refused')
+check(raises(lambda: st.sign(pdf, f['id'], secret), 404) is True, "pdfcat can't get one for bibcat's file")
+
+# ---------- the jobs ----------
+gone_node = upload(drive, os.urandom(4096), 'to go.bin')
+gone_blocks = json.loads(st.db.one('select blocks from store_objects where id = ?', gone_node['object'])['blocks'])
+st.trash(drive, gone_node['id'])
+db.run('update store_nodes set trashed = ? where id = ?', time.time() - 31 * 86400, gone_node['id'])
+check(jobs.purge_trash(st) >= 1 and raises(lambda: st.node(gone_node['id']), 404) is True, 'the trash past 30 days: emptied')
+r = jobs.gc(st)
+check(blocks.has(ann['id'], gone_blocks[0][0]), f'GC: its block still there (younger than the backups reach) ({r})')
+r = jobs.gc(st, older_than=0)
+check(not blocks.has(ann['id'], gone_blocks[0][0]) and r['blocks'] >= 1, f"GC with no wait: the unused block gone ({r})")
+check(read(drive, f['id']) == data and read(drive, inside['id']) == b'note2.txt'[:0] + b'for ben', 'what files still use: untouched')
+# (versions past the rule)
+db.run("update settings set value = '1' where key = 'store_versions_keep'")
+for i in range(3):
+    x = os.urandom(100 + i)
+    bl_, parts_ = cut(x)
+    u = st.begin(drive, replace=f['id'], size=len(x), blocks=bl_)
+    st.put_block(drive, u['upload'], bl_[0][0], parts_[0])
+    st.finish(drive, u['upload'])
+db.run('update store_versions set at = ? where node = ?', time.time() - 40 * 86400, f['id'])
+check(jobs.prune_versions(st) >= 2 and len(st.versions(drive, f['id'])) == 1, f"versions past the rule: the last one kept ({len(st.versions(drive, f['id']))})")
+# (backup, then the scrub mending a damaged block from it)
+target = d / 'backup'
+db.set_setting('store_backup', str(target))
+b = jobs.backup(st)
+check(b['copied'] > 0 and b['left'] == 0, f'the backup: every block copied ({b})')
+check(jobs.backup(st)['copied'] == 0, '...and only new ones the next time')
+h = json.loads(st.db.one('select blocks from store_objects where id = ?', st.node(inside['id'])['object'])['blocks'])[0][0]
+p = blocks._path(ann['id'], h)
+p.write_bytes(b'rot')
+db.run('update store_blocks set checked = null')
+s_ = jobs.scrub(st, 10000)
+check(s_['fixed'] == 1 and s_['bad_total'] == 0 and read(drive, inside['id']) == b'for ben', f'the scrub: a damaged block found and put back from the backup ({s_})')
+(target / str(ann['id']) / h[:2] / h).unlink()
+p.write_bytes(b'rot')
+db.run('update store_blocks set checked = null')
+check(jobs.scrub(st, 10000)['bad_total'] == 1, 'with no copy in the backup: marked bad, for the admin page to say')
+# (uploads left: expired)
+u = st.begin(drive, name='left', size=3, blocks=cut(b'abc')[0])
+db.run('update store_uploads set expires = ? where id = ?', time.time() - 1, u['upload'])
+check(jobs.expire_uploads(db) == 1, 'an upload left past its day: forgotten')
+out = jobs.run_all(st)
+check(set(out) == {'uploads', 'trash', 'versions', 'gc', 'backup', 'scrub'} and not any('error' in (v if isinstance(v, dict) else {}) for v in out.values()), f'all of them, in a row ({list(out)})')
+
+print('all passed' if not failed else f'{len(failed)} failed')
+sys.exit(1 if failed else 0)

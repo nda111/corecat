@@ -252,6 +252,8 @@ def make(app, config, db, plugins) -> SimpleNamespace:
             return MAX_SYNC_BODY
         if re.match(r'^/api/[^/]+/mail/send$', path):
             return MAX_MAIL_BODY
+        if re.match(r'^/api/[^/]+/files/uploads/[^/]+/blocks/[^/]+$', path):
+            return 8 * 1024 * 1024 + 1024  # (a block of the store: 8 MB at most, see storage/blocks.py)
         return plugins.limit_for(path) or MAX_BODY  # (an app's route may take more: see plugin.Routes)
 
     async def body(request: Request) -> dict:

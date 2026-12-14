@@ -97,7 +97,7 @@ class App:
     """One app's part of the server: its routes (/api/<name>/...), its tables, what it answers other apps (caps)."""
 
     def __init__(self, name: str, version: str, caps=(), corecat: str = '>=1,<2', volatile=(), sync: bool = False, web=None, framed: bool = False,
-                 repo: str | None = None):
+                 repo: str | None = None, drive: bool = False):
         if not NAME.match(name or '') or name in RESERVED:
             raise ValueError(f'not a usable app name: {name!r} (a-z, 0-9, -; not {", ".join(sorted(RESERVED))})')
         self.name, self.version, self.corecat = name, version, corecat
@@ -116,6 +116,9 @@ class App:
         self.framed = framed
         # (where its releases are, 'owner/name' on GitHub: the product's command tells of a newer one (manage.py). None: not looked up)
         self.repo = repo
+        # (the files app: it sees all of an account's storage, the person's own view (storage/store.py); the other apps, their own space
+        # and what's handed to them)
+        self.drive = drive
 
     def __repr__(self):
         return f'<App {self.name} {self.version}>'

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# The local stage: the files a release would carry (the server's wheel, the three packages' .tgz), built from this working copy into a
+# folder outside the repository, for the apps and hubcat to try before anything is released (see .claude/tasks/63, 14.2).
+#
+#   tools/stage                 build into ~/.cache/csw-studio/stage/corecat/<branch>/ and print that folder
+#   CORECAT_STAGE=$(tools/stage) npm run test:stage    (in an app or hubcat, once they have it)
+#
+# Nothing in the repository changes: package.json, the lock files and pyproject are as they are. Built the way release.yml builds.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+branch="$(git -C "$here" rev-parse --abbrev-ref HEAD | tr '/' '-')"
+out="${CORECAT_STAGE_ROOT:-$HOME/.cache/csw-studio/stage}/corecat/$branch"
+export PATH="$here/.venv/bin:$PATH"
+rm -rf "$out.tmp" && mkdir -p "$out.tmp"
+(cd "$here" && npm pack -w @corecat/ui -w @corecat/client -w @corecat/extension --pack-destination "$out.tmp" >/dev/null 2>&1)
+(cd "$here/server" && uv build --wheel -q -o "$out.tmp")
+# (what it was built from, for whoever reads the folder)
+git -C "$here" log -1 --format='%H %s' > "$out.tmp/FROM"
+git -C "$here" status --short >> "$out.tmp/FROM"
+rm -rf "$out" && mv "$out.tmp" "$out"
+echo "$out"

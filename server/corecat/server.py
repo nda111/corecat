@@ -14,7 +14,7 @@ import time
 from . import __version__, core, site, tailscale
 from .db import DB
 from .plugin import Plugins
-from .routes import account, admin, backups, bus, connect, find, live, pages, shares, signin, sync
+from .routes import account, admin, backups, bus, connect, files, find, live, pages, shares, signin, sync
 
 
 def create_app(config, apps=None) -> FastAPI:
@@ -32,7 +32,7 @@ def create_app(config, apps=None) -> FastAPI:
     c = core.make(app, config, db, plugins)
     app.state.core = c
     plugins.mount(c)  # (first: their hooks are there as the server first tidies up, in backups.install)
-    for part in (pages, signin, account, connect, bus, find, admin, live, sync, shares, backups):
+    for part in (pages, signin, account, connect, bus, find, admin, live, sync, shares, files, backups):
         part.install(c)
 
     @app.api_route('/api/{rest:path}', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])

@@ -218,13 +218,123 @@ def _v5(conn):
     conn.execute("alter table mail add column note text not null default ''")
 
 
+def _v6(conn):
+    """The storage service (storage/: see .claude/tasks/63). Three layers:
+    - blocks: an account's bytes, cut into blocks and kept once per account under their SHA-256 (on disk, in the store's folder;
+      here only what's there);
+    - objects: a file's content, its blocks in order; never changed (a new version is a new object);
+    - nodes: what people and apps see, a tree per space ('files': the person's; 'apps/<app>': an app's own), with the trash,
+      versions, shares with accounts, links anyone may open, apps' grants, and a change feed.
+    Also the uploads under way (resumable), and each account's quota (users.store_quota: null, the server's default; -1, none)."""
+    # (one statement at a time: executescript would end the migration's transaction)
+    for stmt in '''
+create table store_blocks (        -- a block of an account's, on disk once (its SHA-256 is of the bytes as sent: plain or sealed)
+  account integer not null references users(id) on delete cascade,
+  hash text not null,
+  size integer not null,
+  at real not null,
+  backed real,                     -- (copied to the backup target)
+  checked real,                    -- (last read back and found whole: the scrub)
+  bad integer not null default 0,  -- (found damaged)
+  primary key (account, hash)
+);
+create table store_objects (       -- a file's content: never changed
+  id text primary key,
+  account integer not null references users(id) on delete cascade,
+  size integer not null,
+  type text not null default '',
+  sha256 text,                     -- (of the whole, for an open file: checked as it's made)
+  locked integer not null default 0, -- (sealed in the browser with the vault: the server can't read it)
+  blocks text not null,            -- (JSON: [[hash, size], ...] in order)
+  at real not null
+);
+create index store_objects_account on store_objects(account);
+create table store_nodes (         -- a folder or a file
+  id text primary key,
+  account integer not null references users(id) on delete cascade,
+  space text not null,             -- 'files' | 'apps/<app>'
+  parent text references store_nodes(id) on delete cascade,  -- (null: the space's root)
+  kind text not null,              -- 'folder' | 'file'
+  name text not null,              -- (sealed text, if name_locked)
+  name_locked integer not null default 0,
+  object text references store_objects(id),
+  made real not null,
+  changed real not null,
+  trashed real,                    -- (in the trash since; a node within a trashed folder isn't marked itself)
+  trashed_from text                -- (its parent then, to put it back)
+);
+create index store_nodes_parent on store_nodes(parent, name);
+create index store_nodes_account on store_nodes(account, space);
+create index store_nodes_trashed on store_nodes(account, trashed);
+create table store_versions (      -- a file's earlier contents
+  node text not null references store_nodes(id) on delete cascade,
+  object text not null references store_objects(id),
+  at real not null,
+  primary key (node, object)
+);
+create table store_grants (        -- an app given a node (and what's in it) outside its own space
+  node text not null references store_nodes(id) on delete cascade,
+  app text not null,
+  mode text not null,              -- 'read' | 'write'
+  at real not null,
+  primary key (node, app)
+);
+create table store_shares (        -- a node shared with another account of the server
+  node text not null references store_nodes(id) on delete cascade,
+  user_id integer not null references users(id) on delete cascade,
+  role text not null,              -- 'viewer' | 'editor'
+  app text,                        -- (made by an app (bibcat's shared collection): that app of theirs may read it too; else the files app only)
+  at real not null,
+  primary key (node, user_id)
+);
+create table store_links (         -- a node anyone with the link may read
+  id text primary key,
+  token text not null unique,      -- (stored hashed)
+  node text not null references store_nodes(id) on delete cascade,
+  account integer not null references users(id) on delete cascade,
+  password text,                   -- (hashed, if it has one)
+  expires real,
+  at real not null,
+  opened integer not null default 0
+);
+create table store_uploads (       -- an upload under way: resumable until it's done or expires
+  id text primary key,
+  account integer not null references users(id) on delete cascade,
+  app text not null,
+  parent text,                     -- (where the new file goes) or
+  replace text,                    -- (the file it's a new version of)
+  base text,                       -- (the object it was made from, for a new version: a newer one meanwhile is a conflict)
+  name text not null,
+  size integer not null,
+  type text not null default '',
+  locked integer not null default 0,
+  sha256 text,
+  blocks text not null,            -- (JSON: [[hash, size], ...], as the client cut it)
+  at real not null,
+  expires real not null
+);
+create table store_changes (       -- each account's tree, changed: numbered, for others to follow (a cursor)
+  account integer not null references users(id) on delete cascade,
+  seq integer not null,
+  at real not null,
+  kind text not null,              -- 'made' | 'changed' | 'renamed' | 'moved' | 'trashed' | 'restored' | 'deleted' | 'shared'
+  node text not null,
+  primary key (account, seq)
+)
+'''.split(';\n'):
+        conn.execute(stmt)
+    conn.execute('alter table users add column store_quota integer')
+
+
 # Each version's step from the one before (index n takes version n to n + 1). Versions:
 #   1  corecat 1.0.0
 #   2  corecat 1.0.0: users.merged_passwords (moving 1.x servers in)
 #   3  corecat 1.0.0: sync_saved (an account's data saved before something that could lose it)
 #   4  corecat 1.1.0: users.vault (the account's vault: its salt and check)
 #   5  corecat 1.3.0: mail.body, mail.note (mail an app carries)
-MIGRATIONS = [_v1, _v2, _v3, _v4, _v5]
+#   6  corecat 1.6.0: the storage service (store_*: blocks, objects, nodes, versions, grants, shares, links, uploads, changes;
+#      users.store_quota)
+MIGRATIONS = [_v1, _v2, _v3, _v4, _v5, _v6]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

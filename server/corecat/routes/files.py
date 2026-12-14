@@ -1,0 +1,350 @@
+"""The storage service's API (corecat 1.6.0; the store itself: storage/).
+
+- /api/<app>/files/...: each app's, mounted for every app that runs, so the hub's rule (an app's page asks only its own API) says
+  which app asks. The account is the one signed in (a hub's token, or a server page's cookie).
+- /api/core/files/blob/<signature>: a file's bytes straight from the server, with Range, for a browser to download or play (the
+  signature from .../files/{node}/url: minutes long, for that content only). No sign-in: the signature is the whole of it.
+- /api/core/links/<token>[...]: what a link opens, for anyone who has it (a password if it has one, sent as X-Link-Password).
+- /api/core/admin/storage: the admin's view (usage per account, the settings, the jobs' last run), and its settings.
+
+Uploads go block by block (begin, the blocks the server lacks, done): each request small, resumable, deduped within the account."""
+import json
+import re
+import secrets
+import threading
+import time
+
+from fastapi import HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response, StreamingResponse
+
+from ..storage import jobs
+from ..storage.blocks import LocalBlocks, MAX_BLOCK
+from ..storage.store import DEFAULTS, Store, StoreError, Who
+
+RANGE = re.compile(r'^bytes=(\d*)-(\d*)$')
+
+
+def install(c):
+    app, db, body, config = c.app, c.db, c.body, c.config
+    store = Store(db, LocalBlocks(config.data_dir / 'store' / 'blocks'), notify=c.notify)
+    c.store = store
+    jobs.tidy_disk(store)
+    if not db.setting('store_secret'):
+        db.set_setting('store_secret', secrets.token_hex(32))
+    secret = lambda: bytes.fromhex(db.setting('store_secret'))
+
+    def fail(e: StoreError):
+        raise HTTPException(e.status, e.detail)
+
+    async def run(fn, *a, **kw):
+        try:
+            return await run_in_threadpool(fn, *a, **kw)
+        except StoreError as e:
+            fail(e)
+
+    # ---------- the jobs: uploads left behind forgotten at start; all of them every hour (a thread, as backups.py's) ----------
+    jobs.expire_uploads(db)
+
+    def upkeep():
+        while True:
+            time.sleep(3600)
+            try:
+                jobs.run_all(store)
+            except Exception as e:  # (never the end of it: next hour again)
+                print(f'{config.name}: could not look after the storage: {e}')
+    threading.Thread(target=upkeep, daemon=True).start()
+
+    # ---------- a file's bytes, streamed (with Range) ----------
+    def serve(o: dict, n: dict, request: Request, download: bool):
+        size, start, end, status = o['size'], 0, o['size'], 200
+        rng = request.headers.get('range')
+        headers = {'Accept-Ranges': 'bytes', 'ETag': f'"{o["id"]}"', 'Cache-Control': 'private, max-age=0, must-revalidate',
+                   'X-Content-Type-Options': 'nosniff'}
+        if rng:
+            m = RANGE.match(rng.strip())
+            if not m or (not m.group(1) and not m.group(2)):
+                return Response(status_code=416, headers={'Content-Range': f'bytes */{size}'})
+            if m.group(1):
+                start, end = int(m.group(1)), (int(m.group(2)) + 1 if m.group(2) else size)
+            else:
+                start, end = max(0, size - int(m.group(2))), size
+            end = min(end, size)
+            if start >= size or start >= end:
+                return Response(status_code=416, headers={'Content-Range': f'bytes */{size}'})
+            status = 206
+            headers['Content-Range'] = f'bytes {start}-{end - 1}/{size}'
+        headers['Content-Length'] = str(end - start)
+        if o['locked']:
+            kind = 'application/octet-stream'  # (sealed: the page opens it)
+        else:
+            kind = o['type'] or 'application/octet-stream'
+            if not n['name_locked']:
+                from urllib.parse import quote
+                headers['Content-Disposition'] = f"{'attachment' if download else 'inline'}; filename*=UTF-8''{quote(n['name'])}"
+        # (what a page's own type could be run as is never shown inline: kept a download)
+        if not download and re.match(r'^(text/html|image/svg|application/(xhtml|xml|javascript))', kind):
+            headers['Content-Disposition'] = headers.get('Content-Disposition', 'attachment').replace('inline', 'attachment')
+        if request.method == 'HEAD':
+            return Response(status_code=status, headers=headers, media_type=kind)
+        return StreamingResponse(store.read(o, start, end), status_code=status, headers=headers, media_type=kind)
+
+    # ---------- each app's ----------
+    def mount(name: str, drive: bool):
+        base = f'/api/{name}/files'
+
+        def who(request: Request) -> Who:
+            return Who(c.sync_user(request), name, drive)
+
+        @app.get(base)
+        async def list_root(request: Request, folder: str = '', offset: int = 0, limit: int = 500):
+            w = who(request)
+            return await run(store.list, w, folder or None, offset, limit)
+
+        @app.get(base + '/usage')
+        async def usage(request: Request):
+            return store.usage(who(request).uid)
+
+        @app.get(base + '/changes')
+        async def changes(request: Request, after: int = 0):
+            return store.changes(who(request).uid, after)
+
+        @app.get(base + '/trash')
+        async def trash(request: Request):
+            return {'nodes': await run(store.trashed, who(request))}
+
+        @app.get(base + '/shared')
+        async def shared(request: Request):
+            return {'nodes': await run(store.shared_with, who(request))}
+
+        @app.post(base + '/folders')
+        async def mkdir(request: Request):
+            w, d = who(request), await body(request)
+            return await run(store.mkdir, w, d.get('parent'), d.get('name'), bool(d.get('name_locked')), d.get('conflict', 'fail'))
+
+        # (uploads)
+        @app.post(base + '/uploads')
+        async def begin(request: Request):
+            w, d = who(request), await body(request)
+            return await run(store.begin, w, parent=d.get('parent'), replace=d.get('replace'), base=d.get('base'), name=d.get('name', ''),
+                             size=d.get('size'), type=str(d.get('type') or ''), locked=bool(d.get('locked')), sha256=d.get('sha256'),
+                             blocks=d.get('blocks'), name_locked=bool(d.get('name_locked')), conflict=d.get('conflict', 'rename'))
+
+        @app.get(base + '/uploads/{upload}')
+        async def upload_status(upload: str, request: Request):
+            return await run(store.status, who(request), upload)
+
+        @app.put(base + '/uploads/{upload}/blocks/{h}')
+        async def put_block(upload: str, h: str, request: Request):
+            w = who(request)
+            data = bytearray()
+            async for chunk in request.stream():
+                data += chunk
+                if len(data) > MAX_BLOCK:
+                    raise HTTPException(413, f'a block is {MAX_BLOCK} bytes at most')
+            return await run(store.put_block, w, upload, h, bytes(data))
+
+        @app.post(base + '/uploads/{upload}/done')
+        async def done(upload: str, request: Request):
+            return await run(store.finish, who(request), upload)
+
+        # (a node)
+        @app.get(base + '/{node}')
+        async def get_node(node: str, request: Request):
+            w = who(request)
+            n = await run(store.need, w, node)
+            out = store.info(n)
+            if n['kind'] == 'folder':
+                out |= await run(store.list, w, node)
+            return out
+
+        @app.get(base + '/{node}/content')
+        async def content(node: str, request: Request, version: str = '', download: int = 0):
+            w = who(request)
+            o = await run(store.object_of, w, node, version or None)
+            return serve(o, store.node(node), request, bool(download))
+
+        @app.post(base + '/{node}/url')
+        async def url(node: str, request: Request):
+            """A short-lived address of its own for the file (or a version), straight from the server: the page hands it to the browser
+            (a download, a player, a PDF viewer reading the pages it needs), which doesn't go through the hub"""
+            w, d = who(request), await body(request)
+            sig = await run(store.sign, w, node, secret(), 10, d.get('version') or None)
+            return {'path': f'/api/core/files/blob/{sig}', 'expires': int(time.time()) + 600}
+
+        @app.patch(base + '/{node}')
+        async def change(node: str, request: Request):
+            w, d = who(request), await body(request)
+            out = None
+            if 'parent' in d:
+                out = await run(store.move, w, node, d['parent'], d.get('conflict', 'fail'))
+            if 'name' in d:
+                out = await run(store.rename, w, node, d['name'], bool(d.get('name_locked')))
+            if out is None:
+                raise HTTPException(400, 'name, or parent')
+            return out
+
+        @app.post(base + '/{node}/copy')
+        async def copy(node: str, request: Request):
+            w, d = who(request), await body(request)
+            return await run(store.copy, w, node, d.get('to'), d.get('conflict', 'rename'))
+
+        @app.delete(base + '/{node}')
+        async def delete(node: str, request: Request):
+            return await run(store.trash, who(request), node)
+
+        @app.post(base + '/{node}/restore')
+        async def restore(node: str, request: Request):
+            return await run(store.restore, who(request), node)
+
+        @app.delete(base + '/{node}/forever')
+        async def purge(node: str, request: Request):
+            w = who(request)
+            n = await run(store.need, w, node, 'write', True)
+            if n['account'] != w.uid:
+                raise HTTPException(403, 'only its owner')
+            await run(store.purge, w.uid, node)
+            return {'ok': True}
+
+        @app.get(base + '/{node}/versions')
+        async def versions(node: str, request: Request):
+            return {'versions': await run(store.versions, who(request), node)}
+
+        @app.post(base + '/{node}/versions/{obj}/restore')
+        async def restore_version(node: str, obj: str, request: Request):
+            return await run(store.restore_version, who(request), node, obj)
+
+        @app.put(base + '/{node}/grants/{to}')
+        async def grant(node: str, to: str, request: Request):
+            w, d = who(request), await body(request)
+            if to not in c.plugins.apps:
+                raise HTTPException(404, 'no such app here')
+            return await run(store.grant, w, node, to, d.get('mode', 'read'))
+
+        @app.delete(base + '/{node}/grants/{to}')
+        async def ungrant(node: str, to: str, request: Request):
+            return await run(store.ungrant, who(request), node, to)
+
+        @app.get(base + '/{node}/shares')
+        async def shares(node: str, request: Request):
+            return {'shares': await run(store.shares, who(request), node)}
+
+        @app.put(base + '/{node}/shares/{username}')
+        async def share(node: str, username: str, request: Request):
+            w, d = who(request), await body(request)
+            u = db.one('select id from users where username = ? and disabled = 0', username)
+            if not u:
+                raise HTTPException(404, 'no such account')
+            return await run(store.share, w, node, u['id'], d.get('role', 'viewer'))
+
+        @app.delete(base + '/{node}/shares/{username}')
+        async def unshare(node: str, username: str, request: Request):
+            w = who(request)
+            u = db.one('select id from users where username = ?', username)
+            if not u:
+                raise HTTPException(404, 'no such account')
+            return await run(store.unshare, w, node, u['id'])
+
+        @app.get(base + '/{node}/links')
+        async def links(node: str, request: Request):
+            return {'links': await run(store.links, who(request), node)}
+
+        @app.post(base + '/{node}/links')
+        async def make_link(node: str, request: Request):
+            w, d = who(request), await body(request)
+            return await run(store.link, w, node, d.get('expires'), d.get('password'))
+
+        @app.delete(base + '/links/{link}')
+        async def drop_link(link: str, request: Request):
+            return await run(store.unlink, who(request), link)
+
+    for a in c.plugins.apps.values():
+        mount(a.name, bool(getattr(a, 'drive', False)))
+
+    # ---------- signed: straight from the server ----------
+    @app.api_route('/api/core/files/blob/{sig}', methods=['GET', 'HEAD'])
+    async def blob(sig: str, request: Request, download: int = 0):
+        try:
+            o, n = store.signed(sig, secret())
+        except StoreError as e:
+            fail(e)
+        return serve(o, n, request, bool(download))
+
+    # ---------- links: anyone with one ----------
+    async def linked(token: str, request: Request, path: str):
+        steps = [x for x in path.split('/') if x] if path else []
+        try:
+            return await run_in_threadpool(store.opened, token, request.headers.get('x-link-password'), steps)
+        except StoreError as e:
+            fail(e)
+
+    @app.get('/api/core/links/{token}')
+    async def link_info(token: str, request: Request, path: str = ''):
+        n = await linked(token, request, path)
+        out = {k: v for k, v in store.info(n).items() if k in ('id', 'kind', 'name', 'size', 'type', 'changed')}
+        if n['kind'] == 'folder':
+            rows = db.q("select * from store_nodes where parent = ? and trashed is null and name_locked = 0 order by kind desc, name collate nocase limit 2000", n['id'])
+            out['nodes'] = [{k: v for k, v in store.info(r).items() if k in ('id', 'kind', 'name', 'size', 'type', 'changed')} for r in rows
+                            if not (r['kind'] == 'file' and store.info(r).get('locked'))]
+        return out
+
+    @app.api_route('/api/core/links/{token}/content', methods=['GET', 'HEAD'])
+    async def link_content(token: str, request: Request, path: str = '', download: int = 0):
+        n = await linked(token, request, path)
+        if n['kind'] != 'file':
+            raise HTTPException(400, 'not a file')
+        return serve(db.one('select * from store_objects where id = ?', n['object']), n, request, bool(download))
+
+    # ---------- the admin's ----------
+    SETTINGS = {'store_quota': (-1, 1 << 50), 'store_floor': (0, 1 << 50), 'store_trash_days': (1, 3650),
+                'store_versions_keep': (0, 1000), 'store_versions_days': (0, 3650)}
+
+    @app.get('/api/core/admin/storage')
+    def admin_storage(request: Request):
+        c.need_admin(request)
+        rows = db.q('select u.id, u.username, u.store_quota, (select coalesce(sum(size), 0) from store_blocks b where b.account = u.id) used from users u order by used desc')
+        return {
+            'accounts': [{'id': r['id'], 'username': r['username'], 'used': r['used'], 'quota': store.quota(r['id']), 'own_quota': r['store_quota']} for r in rows],
+            'settings': {k: store.setting(k) for k in DEFAULTS},
+            'backup': db.setting('store_backup') or '',
+            'free': store.blocks.free(),
+            'blocks': db.one('select count(*) n, coalesce(sum(size), 0) bytes, sum(bad) bad, sum(case when backed is null then 1 else 0 end) unbacked from store_blocks'),
+            'jobs': json.loads(db.setting('store_jobs_last') or 'null'),
+        }
+
+    @app.put('/api/core/admin/storage')
+    async def admin_storage_set(request: Request):
+        me = c.need_admin(request)
+        d = await body(request)
+        for k, v in d.items():
+            if k in SETTINGS:
+                lo, hi = SETTINGS[k]
+                if not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi:
+                    raise HTTPException(400, f'{k}: a whole number from {lo} to {hi}')
+                db.set_setting(k, str(v))
+            elif k == 'store_backup':
+                if v and (not isinstance(v, str) or not v.startswith('/') and not re.match(r'^[A-Za-z]:\\', v)):
+                    raise HTTPException(400, 'store_backup: a full path, or empty')
+                db.set_setting(k, v or '')
+            else:
+                raise HTTPException(400, f'no such setting: {k}')
+        c.log('settings_changed', request, actor=me, detail='storage: ' + ', '.join(d))
+        return admin_storage(request)
+
+    @app.put('/api/core/admin/users/{uid}/quota')
+    async def admin_quota(uid: int, request: Request):
+        me = c.need_admin(request)
+        q = (await body(request)).get('quota')
+        if q is not None and (not isinstance(q, int) or isinstance(q, bool) or q < -1):
+            raise HTTPException(400, 'quota: bytes, -1 for none, or null for the server\'s default')
+        if not db.one('select 1 from users where id = ?', uid):
+            raise HTTPException(404, 'no such account')
+        db.run('update users set store_quota = ? where id = ?', q, uid)
+        c.log('settings_changed', request, actor=me, detail=f'storage quota of {uid}: {q}')
+        return {'quota': store.quota(uid)}
+
+    @app.post('/api/core/admin/storage/jobs')
+    async def admin_jobs(request: Request):
+        c.need_admin(request)
+        return await run_in_threadpool(jobs.run_all, store)
+
