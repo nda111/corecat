@@ -16,8 +16,11 @@
 // all again.
 import { hub, type Progress } from '../app'
 import { cut, type Block } from './chunk'
+import { blockLocker, openBlocks } from './lock'
+import { sealText, type VaultKey } from '../vault/seal'
 
 export { cut, MAX, MIN, AVG, type Block, type Cut } from './chunk'
+export { blockLocker, openBlocks, LockedError } from './lock'
 
 export type Node = {
   id: string; kind: 'folder' | 'file'; name: string; name_locked: boolean; parent: string | null; space: string
@@ -47,7 +50,10 @@ type UploadOptions = {
   type?: string
   /** a name taken: 'rename' (default: "name (2).pdf") or 'fail' */
   conflict?: 'rename' | 'fail'
-  /** locked in the browser: each block sealed by the app before it's sent (the same bytes for the same block), the name sealed too */
+  /** locked in the browser with the account's vault: its key, and the app's words for what it is (`about`, as pdfcat's 'file:<id>':
+   *  bound in, the same to open it). The name is locked too unless `sealedName` says otherwise */
+  lock?: { key: VaultKey; about: string }
+  /** (or a sealer of the app's own: each block sealed before it's sent, the same bytes for the same block) */
   seal?: (block: Uint8Array) => Promise<Uint8Array>
   sealedName?: string
   /** how far: reading and hashing ('hash'), then sending ('send'), in bytes */
@@ -86,8 +92,12 @@ export function createFiles(app: string, call: Call = (m, p, b) => hub.api(m, p,
   }
 
   async function upload(file: Blob, o: UploadOptions = {}): Promise<Node> {
-    const name = o.sealedName ?? o.name ?? (file instanceof File ? file.name : '')
+    const plainName = o.name ?? (file instanceof File ? file.name : '')
     const c = await cut(file, { onProgress: (d, a) => o.onProgress?.('hash', d, a) })
+    if (o.lock) {
+      o = { ...o, seal: await blockLocker(o.lock.key, o.lock.about, c.sha256), sealedName: o.sealedName ?? await sealName(o.lock.key, plainName, o.lock.about) }
+    }
+    const name = o.sealedName ?? plainName
     const parts = o.seal ? await sealed(file, c.blocks, o.seal) : c.blocks.map((b) => ({ ...b, plain: b.size }))
     const size = parts.reduce((s, b) => s + b.size, 0)
     const begun = await ask<{ upload: string; missing: string[] }>('POST', '/uploads', {
@@ -131,10 +141,20 @@ export function createFiles(app: string, call: Call = (m, p, b) => hub.api(m, p,
     return `${server}${r.path}${o.download ? '?download=1' : ''}`
   }
 
+  /** A locked file, opened in the browser (the vault's key, and the `about` it was locked with): its plain bytes, as a Blob, read
+   *  straight from the server and opened block by block as they come. LockedError: another key or `about`, or not a locked file */
+  async function openLocked(node: string, key: VaultKey, about: string, o: { version?: string; onProgress?: (done: number, all: number) => void } = {}): Promise<Blob> {
+    const r = await fetch(await url(node, { version: o.version }))
+    if (!r.ok || !r.body) throw new FilesError(r.status, 'not read')
+    const all = +(r.headers.get('content-length') ?? 0)
+    return openBlocks(key, about, r.body, (d) => o.onProgress?.(d, all))
+  }
+
   return {
     app,
     upload,
     url,
+    openLocked,
     /** A small file's bytes through the hub (for a big one, `url`) */
     read: async (node: string, o: { version?: string; onProgress?: Progress } = {}) => {
       const r = await hub.download(`${base}/${node}/content${q({ version: o.version })}`, { onProgress: o.onProgress })
@@ -149,6 +169,8 @@ export function createFiles(app: string, call: Call = (m, p, b) => hub.api(m, p,
     changes: (after: number) => ask<{ changes: Change[]; head: number; more: boolean }>('GET', `/changes${q({ after })}`),
     trash: () => ask<{ nodes: Node[] }>('GET', '/trash').then((r) => r.nodes),
     shared: () => ask<{ nodes: Node[] }>('GET', '/shared').then((r) => r.nodes),
+    /** What the account used lately (opened or read by any app, made, changed, renamed, moved), the latest first */
+    recent: (limit = 50) => ask<{ nodes: Node[] }>('GET', `/recent?limit=${limit}`).then((r) => r.nodes),
     /** The account's starred nodes it still reaches, the latest starred first */
     starred: () => ask<{ nodes: Node[] }>('GET', '/starred').then((r) => r.nodes),
     /** Starred by this account, or not (any node it reaches); the node as a list shows it */
@@ -178,6 +200,19 @@ export function createFiles(app: string, call: Call = (m, p, b) => hub.api(m, p,
   }
 }
 export type Files = ReturnType<typeof createFiles>
+
+/** A name locked with the vault, as a node keeps it (name_locked: the server never reads it): 'v1.' and the sealed text */
+export async function sealName(key: VaultKey, name: string, about: string): Promise<string> {
+  const s = await sealText(key, name, `name|${about}`)
+  return `v1.${s.iv}.${s.data}`
+}
+/** A locked name opened (VaultError: another key or `about`) */
+export async function openName(key: VaultKey, sealed: string, about: string): Promise<string> {
+  const [v, iv, data] = sealed.split('.')
+  if (v !== 'v1' || !iv || !data) throw new Error('not a locked name')
+  const { openText } = await import('../vault/seal')
+  return openText(key, { iv, data }, `name|${about}`)
+}
 
 /** Someone a node is shared with */
 export type Shared = { user: number; username: string; name: string; role: 'viewer' | 'editor'; app: string | null; at: number; color: string; avatar: string | null }

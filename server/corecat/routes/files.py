@@ -19,19 +19,23 @@ from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
+from ..plugin import color_of, logo_of
 from ..storage import jobs, move as moving
 from ..storage.blocks import LocalBlocks, MAX_BLOCK
 from ..storage.store import DEFAULTS, Store, StoreError, Who
 
 RANGE = re.compile(r'^bytes=(\d*)-(\d*)$')
-# the family's colours, light and dark (as @corecat/ui's themes/*.css --primary), for a link's page in its app's look
-COLORS = {'tabcat': ('#7c3aed', '#a78bfa'), 'pdfcat': ('#d31510', '#ff6f61'), 'bibcat': ('#17703a', '#6cc98f'), 'dbcat': ('#1d5fbf', '#7aa9ee')}
 
 
 def install(c):
     app, db, body, config = c.app, c.db, c.body, c.config
     store = Store(db, LocalBlocks(config.store_path), notify=c.notify)
     c.store = store
+    # (a file or folder shared with an account: mail for it, in the mailbox of the app it was shared through (a files app's, or an app
+    # with sync's: one with a mailbox), saying what it is; the app's page shows it (MailboxDialog's appMail) and opens it)
+    mailboxes = {a.name for a in c.plugins.apps.values() if a.sync or getattr(a, 'drive', False)}
+    drive = next((a.name for a in c.plugins.apps.values() if getattr(a, 'drive', False)), None)
+    store.mail = lambda app, to, frm, body: c.send_mail(app if app in mailboxes else drive, to, frm, body) if (app in mailboxes or drive) else None
     jobs.tidy_disk(store)
     if not db.setting('store_secret'):
         db.set_setting('store_secret', secrets.token_hex(32))
@@ -130,6 +134,10 @@ def install(c):
             w = who(request)
             return {'nodes': await run(lambda: store.marks(w, store.shared_with(w)))}
 
+        @app.get(base + '/recent')
+        async def recent(request: Request, limit: int = 50):
+            return {'nodes': await run(store.recent, who(request), limit)}
+
         @app.get(base + '/starred')
         async def starred(request: Request):
             return {'nodes': await run(store.starred, who(request))}
@@ -187,6 +195,9 @@ def install(c):
         async def content(node: str, request: Request, version: str = '', download: int = 0):
             w = who(request)
             o = await run(store.object_of, w, node, version or None)
+            rng = request.headers.get('range', '')
+            if not rng or rng.startswith('bytes=0-'):  # (opened: once, not each range a viewer reads after)
+                store.touched(w.uid, node)
             return serve(o, store.node(node), request, bool(download))
 
         @app.post(base + '/{node}/url')
@@ -195,6 +206,7 @@ def install(c):
             (a download, a player, a PDF viewer reading the pages it needs), which doesn't go through the hub"""
             w, d = who(request), await body(request)
             sig = await run(store.sign, w, node, secret(), 10, d.get('version') or None)
+            store.touched(w.uid, node)  # (asked for: to be opened, downloaded or played)
             return {'path': f'/api/core/files/blob/{sig}', 'expires': int(time.time()) + 600}
 
         @app.patch(base + '/{node}')
@@ -309,9 +321,6 @@ def install(c):
         name = n['space'][5:] if n['space'].startswith('apps/') else next((a.name for a in apps.values() if getattr(a, 'drive', False)), None)
         return apps.get(name) if name else None
 
-    def logo_of(a) -> Path | None:
-        f = Path(a.web) / 'icons' / 'logo.svg' if a is not None and getattr(a, 'web', None) else None
-        return f if f and f.is_file() else None
 
     @app.get('/api/core/links/{token}/about')
     async def link_about(token: str):
@@ -322,7 +331,7 @@ def install(c):
             fail(e)
         if a is None:
             return {'app': None}
-        return {'app': a.name, 'color': list(getattr(a, 'color', None) or COLORS.get(a.name) or ()) or None,
+        return {'app': a.name, 'color': list(color_of(a) or ()) or None,
                 'logo': f'/_server/apps/{a.name}/logo.svg' if logo_of(a) else None, 'repo': getattr(a, 'repo', None)}
 
     @app.get('/_server/apps/{name}/logo.svg')

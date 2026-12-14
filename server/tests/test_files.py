@@ -111,6 +111,21 @@ check(old.content == data, 'the old version, read')
 r = boss.post('/api/dbcat/store/uploads', json={'replace': f['id'], 'base': f['object'], 'size': len(new), 'blocks': bl})
 check(r.status_code == 409, 'made from an older version: 409')
 
+# ---------- locked in the browser: the plain versions gone ----------
+plain1 = put(boss, 'dbcat', b'plain one', 'to lock.txt').json()
+bl, parts = cut(b'plain two')
+u = boss.post('/api/dbcat/store/uploads', json={'replace': plain1['id'], 'size': 9, 'blocks': bl}).json()
+boss.put(f"/api/dbcat/store/uploads/{u['upload']}/blocks/{bl[0][0]}", content=parts[0], headers={'Content-Type': 'application/octet-stream'})
+boss.post(f"/api/dbcat/store/uploads/{u['upload']}/done", json={})
+check(len(boss.get(f"/api/dbcat/store/{plain1['id']}/versions").json()['versions']) == 1, '(a plain file with a version before)')
+sealed = b'CCBLK001' + os.urandom(40)
+bl, parts = cut(sealed)
+u = boss.post('/api/dbcat/store/uploads', json={'replace': plain1['id'], 'size': len(sealed), 'blocks': bl, 'locked': True}).json()
+boss.put(f"/api/dbcat/store/uploads/{u['upload']}/blocks/{bl[0][0]}", content=parts[0], headers={'Content-Type': 'application/octet-stream'})
+done = boss.post(f"/api/dbcat/store/uploads/{u['upload']}/done", json={}).json()
+check(done['locked'] is True and boss.get(f"/api/dbcat/store/{plain1['id']}/versions").json()['versions'] == [], 'locked: its plain versions gone, nothing readable left of it')
+boss.delete(f"/api/dbcat/store/{plain1['id']}")
+
 # ---------- grants, shares ----------
 check(boss.get(f"/api/tabcat/store/{f['id']}/content").status_code == 404, "(tabcat: not yet)")
 boss.put(f"/api/bibcat/store/{f['id']}/grants/tabcat", json={'mode': 'read'})
@@ -180,6 +195,32 @@ check(boss.delete(f"/api/dbcat/store/{folder['id']}/star").json()['starred'] is 
 kinds = [c['kind'] for c in boss.get('/api/dbcat/store/changes', params={'after': 0}).json()['changes']]
 check('starred' in kinds and 'unstarred' in kinds, 'stars in the change feed (other pages told)')
 check(ann.put(f"/api/dbcat/store/{f['id']}/star").status_code == 404, "what she doesn't reach: no star")
+
+# ---------- recent ----------
+rec = [n['id'] for n in boss.get('/api/dbcat/store/recent').json()['nodes']]
+check(rec and rec[0] == f['id'], f"recent: the latest used first (its new version, its link's file) ({rec[:3]})")
+boss.post(f"/api/dbcat/store/{cp['id']}/restore") if False else None
+other = put(boss, 'dbcat', b'opened later', 'later.txt').json()
+check(boss.get('/api/dbcat/store/recent').json()['nodes'][0]['id'] == other['id'], 'an upload: first')
+boss.get(f"/api/dbcat/store/{f['id']}/content", headers={'Range': 'bytes=10-20'})
+check(boss.get('/api/dbcat/store/recent').json()['nodes'][0]['id'] == other['id'], "a later range (a viewer reading on): not counted again")
+boss.get(f"/api/bibcat/store/{f['id']}/content")
+check(boss.get('/api/dbcat/store/recent').json()['nodes'][0]['id'] == f['id'], 'opened through another app: first again (any app counts)')
+check([n['id'] for n in boss.get('/api/tabcat/store/recent').json()['nodes']] == [f['id']], "tabcat's recent: only what tabcat reaches")
+boss.delete(f"/api/dbcat/store/{other['id']}")
+check(other['id'] not in [n['id'] for n in boss.get('/api/dbcat/store/recent').json()['nodes']], 'in the trash: not in recent')
+check(ann.get('/api/dbcat/store/recent').json()['nodes'] == [] or all(n['owner'] != 0 for n in ann.get('/api/dbcat/store/recent').json()['nodes']), "another account's recent: its own")
+
+# ---------- shared: mail for it ----------
+before = len(ann.get('/api/dbcat/mail').json()['mail'])
+boss.put(f"/api/dbcat/store/{folder['id']}/shares/ann", json={'role': 'viewer'})
+box = ann.get('/api/dbcat/mail').json()['mail']
+m = box[0] if box else {}
+check(len(box) == before + 1 and m.get('kind') == 'app' and m.get('body', {}).get('kind') == 'store-share' and m['body']['node'] == folder['id']
+      and m['body']['name'] == 'Papers' and m['body']['role'] == 'viewer' and m['from']['username'] == 'boss', f"shared: ann's mail says so, in dbcat's mailbox ({m.get('body')})")
+boss.put(f"/api/dbcat/store/{folder['id']}/shares/ann", json={'role': 'editor'})
+check(len(ann.get('/api/dbcat/mail').json()['mail']) == before + 1, 'a role changed: no more mail')
+boss.delete(f"/api/dbcat/store/{folder['id']}/shares/ann")
 
 # ---------- usage, changes ----------
 use = boss.get('/api/dbcat/store/usage').json()

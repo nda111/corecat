@@ -337,6 +337,18 @@ def _v7(conn):
     conn.execute('create index store_stars_node on store_stars(node)')
 
 
+def _v8(conn):
+    """Recent: what an account used lately (a file opened or read by any app, a node it made, changed, renamed or moved), the latest
+    time each. Kept short: an account's oldest past 500 go (storage/store.py, used)"""
+    conn.execute('''create table store_recent (
+  account integer not null references users(id) on delete cascade,
+  node text not null references store_nodes(id) on delete cascade,
+  at real not null,
+  primary key (account, node)
+)''')
+    conn.execute('create index store_recent_at on store_recent(account, at)')
+
+
 # Each version's step from the one before (index n takes version n to n + 1). Versions:
 #   1  corecat 1.0.0
 #   2  corecat 1.0.0: users.merged_passwords (moving 1.x servers in)
@@ -346,7 +358,8 @@ def _v7(conn):
 #   6  corecat 1.6.0: the storage service (store_*: blocks, objects, nodes, versions, grants, shares, links, uploads, changes;
 #      users.store_quota)
 #   7  corecat 1.6.0: store_stars (an account's starred nodes; apart from 6, which a dev build was already tried on)
-MIGRATIONS = [_v1, _v2, _v3, _v4, _v5, _v6, _v7]
+#   8  corecat 1.6.0: store_recent (what an account used lately: opened, read, made or changed)
+MIGRATIONS = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

@@ -690,14 +690,30 @@ select:hover { border-color: color-mix(in srgb, var(--border), var(--text) 18%);
 /* the admin's storage: an account's quota, picked, and its GB beside it */
 .store-pick { flex-wrap: nowrap; justify-content: flex-end; }
 .store-gb-wrap { display: inline-flex; }
-.store-gb-wrap .stepper { width: 110px; }
+.store-gb-wrap .stepper { width: 110px; height: 32px; margin-top: 0; }
+.store-gb-wrap .stepper input { height: 100%; padding-top: 0; padding-bottom: 0; font-size: 13px; }
 .store-gb-wrap[hidden] { display: none; }
-.store-pick-btn { min-width: 132px; display: inline-flex; justify-content: space-between; align-items: center; gap: 8px; }
+.store-pick-btn { height: 32px; box-sizing: border-box; min-width: 132px; display: inline-flex; justify-content: space-between; align-items: center; gap: 8px; }
 .store-pick-btn .chev { font-size: 11px; opacity: .6; }
-.sub-title { font-size: 14px; margin: 18px 0 2px; }
+.sub-title { font-size: 14px; margin: 2px 0 2px; } /* (under the card's message line, which keeps its own room) */
 /* (the accounts: as many as there are, in a box of their own that scrolls, not a page growing without end) */
 .store-accounts-box { max-height: 340px; overflow: auto; margin-top: 8px; border-top: 1px solid var(--border); overscroll-behavior: contain; }
 .fields .store-unlimited { margin-bottom: 14px; }
 .field-title { font-weight: 600; margin: 4px 0 6px; }
 .store-where { gap: 6px; margin: -4px 0 10px; }
 .store-where code { overflow-wrap: anywhere; }
+
+/* the apps the server hosts (the admin page): three to a row at most, each a card with its logo in its colour; a short last row is
+   just shorter, nothing in the cells it doesn't fill */
+.app-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
+@media (max-width: 640px) { .app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 420px) { .app-grid { grid-template-columns: 1fr; } }
+.app-card { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.app-card.off { opacity: .7; }
+.app-icon { --app-color: var(--accent); flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--app-color) 16%, transparent); color: var(--app-color); font-weight: 700; font-size: 14px; }
+.app-icon.has-logo { border-radius: 0; background: var(--app-color); -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
+.app-what { display: flex; flex-direction: column; min-width: 0; flex: 1; text-align: left; }
+.app-what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-name { font-weight: 600; }
+.app-card .btn { flex: none; }

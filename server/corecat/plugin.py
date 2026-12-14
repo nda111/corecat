@@ -41,6 +41,7 @@ import json
 import time
 import re
 from importlib.metadata import entry_points
+from pathlib import Path
 
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
@@ -289,9 +290,11 @@ class Plugins:
         return next((n for p, n in self.limits if p.match(path)), None)
 
     def info(self) -> list:
-        """For the admin page: each app, running, turned off by an admin (`admin_off`), or off because it can't run (and why)."""
+        """For the admin page: each app, running, turned off by an admin (`admin_off`), or off because it can't run (and why); with
+        its colour (light, dark) and its logo's address, when known, for the page to show it as the app looks."""
         off = self.admin_off()
-        on = [{'name': a.name, 'version': a.version, 'caps': list(a.caps), 'on': a.name not in off, **({'admin_off': True} if a.name in off else {})}
+        on = [{'name': a.name, 'version': a.version, 'caps': list(a.caps), 'on': a.name not in off, **({'admin_off': True} if a.name in off else {}),
+               'color': list(color_of(a) or ()) or None, 'logo': f'/_server/apps/{a.name}/logo.svg' if logo_of(a) else None}
               for a in self.apps.values()]
         return on + [{'name': n, 'on': False, 'why': why} for n, why in self.off.items()]
 
@@ -343,3 +346,18 @@ def _endpoint(fn, core):
     endpoint.__name__ = fn.__name__
     endpoint.__doc__ = fn.__doc__
     return endpoint
+
+
+# the family's colours, light and dark (as @corecat/ui's themes/*.css --primary): the server's pages showing an app as it looks
+COLORS = {'tabcat': ('#7c3aed', '#a78bfa'), 'pdfcat': ('#d31510', '#ff6f61'), 'bibcat': ('#17703a', '#6cc98f'), 'dbcat': ('#1d5fbf', '#7aa9ee')}
+
+
+def color_of(a):
+    """An app's colour (light, dark): its own (App(color=...)), else the family's, else none"""
+    return getattr(a, 'color', None) or COLORS.get(getattr(a, 'name', ''))
+
+
+def logo_of(a):
+    """An app's logo, one colour (its build's icons/logo.svg), if it has one"""
+    f = Path(a.web) / 'icons' / 'logo.svg' if a is not None and getattr(a, 'web', None) else None
+    return f if f and f.is_file() else None

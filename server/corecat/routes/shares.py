@@ -578,6 +578,7 @@ def install(c):
                 notify([u['id']], 'mail')
             return {'ids': done}
 
+    # (and the files app (drive=True): no synced data of its own, but a mailbox, for the files shared with the account (storage/store.py))
     for a in c.plugins.apps.values():
-        if a.sync:
+        if a.sync or getattr(a, 'drive', False):
             mount(a.name)

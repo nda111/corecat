@@ -542,11 +542,7 @@ async function info() {
       i.here ? null : h('span', { class: 'muted small' }, t('dbOnlyHere')))],
     // (the apps on it: each with its version and a switch to turn it off for a while (or on again: 1.5.0); or, off because it can't
     // run, why (another corecat needed, its tables newer...))
-    ['apps', i.apps?.length ? h('span', { class: 'db-where' }, ...i.apps.map((a) => a.why
-      ? h('span', { class: 'tag', title: a.why }, `${a.name} · ${t('appOff', { why: a.why })}`)
-      : h('span', { class: 'app-row', 'data-app': a.name },
-        h('span', { class: a.on ? 'tag' : 'tag muted' }, a.on ? `${a.name} ${a.version}` : `${a.name} ${a.version} · ${t('appAdminOff')}`),
-        h('button', { type: 'button', class: 'btn small', 'data-turn': a.name, onclick: () => turnApp(a.name, !a.on) }, t(a.on ? 'appTurnOff' : 'appTurnOn', { name: a.name }))))) : t('noOne')],
+    ['apps', i.apps?.length ? h('div', { class: 'app-grid' }, ...i.apps.map(appCard)) : t('noOne')],
   ].filter(Boolean);
   const dl = (el, rows) => el.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', {}, t(k)), h('dd', {}, v)]));
   dl($('#info'), rows);
@@ -554,6 +550,20 @@ async function info() {
   dl($('#startup'), [['setupFrom', addresses(i.setup_from)], ['adminFrom', addresses(i.admin_from)], ['helloFrom', addresses(i.hello_from)], ['trustedProxies', addresses(i.trusted_proxies)]]);
 }
 // ---------- an app turned off for a while, or on again ----------
+// An app the server hosts, as a card (three to a row, see .app-grid): its logo in its colour (light, dark), its name and version, and
+// its switch (off for a while, or on again: 1.5.0); or, off because it can't run, why
+function appCard(a) {
+  const icon = h('span', { class: 'app-icon', 'aria-hidden': 'true' }, a.logo ? null : a.name.slice(0, 1).toUpperCase());
+  if (a.color) icon.style.setProperty('--app-color', `light-dark(${a.color[0]}, ${a.color[1]})`);
+  if (a.logo) { icon.classList.add('has-logo'); icon.style.webkitMaskImage = icon.style.maskImage = `url(${a.logo})`; }
+  return h('div', { class: `app-card${a.on ? '' : ' off'}`, 'data-app': a.name, title: a.why || undefined },
+    icon,
+    h('span', { class: 'app-what' },
+      h('span', { class: 'app-name' }, a.name),
+      h('span', { class: 'muted small' }, a.why ? t('appOff', { why: a.why }) : a.on ? a.version : `${a.version} · ${t('appAdminOff')}`)),
+    a.why ? null : h('button', { type: 'button', class: 'btn small', 'data-turn': a.name, title: t(a.on ? 'appTurnOff' : 'appTurnOn', { name: a.name }),
+      onclick: () => turnApp(a.name, !a.on) }, t(a.on ? 'appOffShort' : 'appOnShort')));
+}
 async function turnApp(name, on) {
   if (!on && !(await modal({ title: t('appTurnOff', { name }), text: t('appTurnOffSure', { name }), ok: t('appTurnOff', { name }), danger: true }))) return;
   try { await api(`admin/apps/${encodeURIComponent(name)}`, { method: 'PUT', body: { on } }); await info(); }

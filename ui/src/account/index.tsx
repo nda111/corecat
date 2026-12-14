@@ -13,7 +13,7 @@
 //
 // `conn` is the app's view of the hub (its hub.ts): `loaded` (the hub was looked for), the hub's state, the account (GET /api/core/me)
 // and the sync's status ('waiting': the first-connect question put off: createSync's LATER).
-import { AlertTriangle, Check, CloudOff, KeyRound, LogOut, Server, Shield, User, UserRoundCog } from 'lucide-react'
+import { AlertTriangle, Check, CloudOff, HardDrive, KeyRound, LogOut, Server, Shield, User, UserRoundCog } from 'lucide-react'
 import { useEffect, useState, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react'
 import { accountPage, hub, type HubState } from '@corecat/client'
 import type { SyncStatus } from '@corecat/client/sync'
@@ -41,6 +41,8 @@ const WORDS = {
     localNetwork: 'Chrome needs your permission for this page to reach your server, which is on your local network (or tailnet). Click the icon at the left of the address bar, turn on “Local network access”, then reload the page.',
     unreachable: 'Your server can’t be reached now. Changes made here wait, and go once it’s back.',
     problem: 'Your server can’t be asked now ({why}).',
+    storage: 'Storage', storageUsed: '{used} of {quota}', storageUsedNoLimit: '{used} used', storageTrash: '{n} in the trash',
+    storageUploading: 'Uploading {n}…', storageAllUp: 'Everything is on the server',
   },
   ko: {
     account: '계정', close: '닫기', connect: '서버에 연결',
@@ -53,6 +55,8 @@ const WORDS = {
     localNetwork: '이 페이지가 로컬 네트워크(또는 tailnet)에 있는 서버에 닿으려면 크롬의 허락이 필요해요. 주소창 왼쪽의 아이콘을 눌러 “로컬 네트워크 접근”을 켠 뒤 페이지를 새로 고쳐 주세요.',
     unreachable: '지금 서버에 닿을 수 없어요. 여기서 바꾼 것은 기다렸다가 서버가 돌아오면 보내요.',
     problem: '지금 서버에 물을 수 없어요({why}).',
+    storage: '저장 공간', storageUsed: '{quota} 중 {used}', storageUsedNoLimit: '{used} 사용', storageTrash: '휴지통에 {n}개',
+    storageUploading: '{n}개 올리는 중…', storageAllUp: '모두 서버에 있어요',
   },
 } as const
 export type AccountWordKey = keyof typeof WORDS.en
@@ -118,6 +122,9 @@ export type AccountDialogProps = {
   onAskAgain?: () => void
   /** shown with the sync (none: no sync line) */
   sync?: boolean
+  /** an app over the server's storage, with no sync of its own (the files app): what's kept there, in the sync's place. Bytes; quota
+   *  -1: none; `uploading`: files on their way up from this page */
+  storage?: { used: number; quota: number; trashed?: number; uploading?: number }
   /** how disconnecting is asked once more (default: corecat's confirm, in the page's ConfirmHost) */
   confirm?: (o: ConfirmAsk) => Promise<boolean>
   words?: AccountWords
@@ -162,6 +169,7 @@ function Body(p: AccountDialogProps) {
           {s === 'waiting' && p.onAskAgain && <Button size="sm" variant="outline" id="account-choose" onClick={() => { onClose(); p.onAskAgain!() }}>{w('choose')}</Button>}
         </div>
       )}
+      {p.storage && !p.sync && <StorageLine s={p.storage} w={w} lang={p.lang} />}
       {/* (the vault password, changed or started anew on the account's page: one vault for every app) */}
       {vault && <Button asChild variant="outline" size="sm" className="self-start"><a id="account-vault" href={vault} target="_blank" rel="noopener" onClick={(e) => closeAtOnce(e, onClose)}><KeyRound />{w('vault')}</a></Button>}
       {problem && (
@@ -232,5 +240,37 @@ export function AccountButton({ conn: c, lang, photo, onOpen, words, labelClassN
       </span>
       <span data-rail-label="" {...labelProps} className={cn(labelClassName, labelProps?.className)}>{name || w('account')}</span>
     </RowButton>
+  )
+}
+
+const bytesOf = (n: number, lang: AccountLang) => {
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']
+  let i = 0, v = n
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++ }
+  return `${new Intl.NumberFormat(lang, { maximumFractionDigits: i === 0 || v >= 10 ? 0 : 1 }).format(v)} ${u[i]}`
+}
+
+/** The storage, in the sync's place, for an app with no sync of its own: how much of the account's quota is used (a bar), what's in
+ *  the trash, and what's on its way up */
+function StorageLine({ s, w, lang }: { s: NonNullable<AccountDialogProps['storage']>; w: (k: AccountWordKey, v?: Record<string, string>) => string; lang: AccountLang }) {
+  const part = s.quota > 0 ? Math.min(1, s.used / s.quota) : 0
+  const up = s.uploading ?? 0
+  return (
+    <div id="account-storage" className="flex flex-col gap-1.5 text-sm">
+      <div className="text-muted-foreground flex items-center gap-2 [&_svg]:size-4">
+        <span className="grid shrink-0 place-items-center">{up ? <Spinner className="size-4" /> : <HardDrive />}</span>
+        <span className="grow">{w('storage')}</span>
+        <span id="account-storage-used" className="text-foreground">{s.quota >= 0 ? w('storageUsed', { used: bytesOf(s.used, lang), quota: bytesOf(s.quota, lang) }) : w('storageUsedNoLimit', { used: bytesOf(s.used, lang) })}</span>
+      </div>
+      {s.quota >= 0 && (
+        <div className="bg-muted h-1.5 overflow-hidden rounded-full" role="meter" aria-valuemin={0} aria-valuemax={s.quota} aria-valuenow={s.used} aria-label={w('storage')}>
+          <div className={part > .9 ? 'bg-destructive h-full rounded-full transition-[width] duration-300' : 'bg-primary h-full rounded-full transition-[width] duration-300'} style={{ width: `${part * 100}%` }} />
+        </div>
+      )}
+      <div className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
+        <CrossFade of={up ? 'up' : 'done'} className="relative">{up ? w('storageUploading', { n: String(up) }) : w('storageAllUp')}</CrossFade>
+        {!!s.trashed && <span>{w('storageTrash', { n: String(s.trashed) })}</span>}
+      </div>
+    </div>
   )
 }

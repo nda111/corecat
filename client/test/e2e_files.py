@@ -131,6 +131,20 @@ try:
         check(f(X, f"f.sealedCheck('{n['id']}', {blocks})") == f(X, f"f.sha('secret.bin', 0, {12 * MB + 5})"), 'read back and opened in the browser: the same bytes')
         check(f(X, f"f.linkTo('{n['id']}')") == 400, 'a link to a locked file: refused')
 
+        # ---------- locked with the vault ----------
+        f(X, f"f.make('vault.bin', {17 * MB + 3})")
+        r = f(X, f"f.vaultLocked('vault.bin', {{ stopAt: {5 * MB}, at: 1 }})")
+        check('error' in r['node'], 'locked with the vault: cut off part way')
+        r = f(X, "f.vaultLocked('vault.bin')")
+        n = r['node']
+        check(n.get('locked') is True and n.get('name_locked') is True and n.get('name', '').startswith('v1.') and 'vault' not in n['name'], f"kept locked, its name too ({n.get('name', '')[:12]}…) {n.get('error', '')}")
+        check(0 < r['sent'][1] < 17 * MB, f"begun again after the cut: only the rest sent ({r['sent'][1] // MB} MB): the same blocks locked the same way")
+        o = f(X, f"f.openLocked('{n['id']}')")
+        check(o['size'] == 17 * MB + 3 and o['sha'] == f(X, f"f.sha('vault.bin', 0, {17 * MB + 3})") and o['steps'] > 1, f"opened in the browser, block by block as it came: the same bytes ({o['steps']} steps)")
+        check(f(X, f"f.openLockedWrong('{n['id']}')").startswith('Error:it does not open'), 'with another `about`: it does not open')
+        nm = f(X, "f.names('Holiday photos 사진.jpg')")
+        check(nm['back'] == 'Holiday photos 사진.jpg' and 'Holiday' not in nm['sealed'], 'a name locked and opened again')
+
         # ---------- a link, opened by anyone: its page ----------
         token = f(X, 'f.linked()')
         L = browser.new_context(accept_downloads=True).new_page()  # (no account, no hub: someone sent the link)

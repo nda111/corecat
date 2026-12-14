@@ -43,6 +43,13 @@ goes to version 6 as the server first starts.
   the latest first; in the change feed). Lists, `get`, `shared` and `trash` say of each node `starred`, `linked` (a link that hasn't
   ended) and `shared` (with someone). The database goes to version 7 (`store_stars`).
 - Who a node is shared with comes with each one's photo and colour.
+- Recent (dbcat's): what an account used lately (a file opened or read through any app, one it made, changed, renamed or moved),
+  the latest first (`GET …/store/recent`). The database goes to version 8 (`store_recent`).
+- A file or folder shared with an account sends it mail, in the mailbox of the app it was shared through (a files app has a mailbox
+  now, as an app with sync does): `{kind: 'store-share', node, name, node_kind, role}`. A role changed sends none.
+- A plain file replaced by a locked version (locked in the browser) loses its plain versions: nothing readable of it stays.
+- The admin page: the apps the server hosts as cards, three to a row, each with its logo in its colour (light, dark); the number box
+  of an account's quota as tall as its menu; less room above "Each account".
 - A refusal from the server's guard (413, 429, 503) can be read by the page that asked (CORS), not seen as "not reached".
 
 **@corecat/client**
@@ -52,13 +59,20 @@ goes to version 6 as the server first starts.
   - `upload` cuts a file by its content (FastCDC) and sends only the blocks the server lacks, with progress; begun again, it sends
     only the rest. `seal` locks each block in the browser.
   - `url`: a signed address.
-  - `star`, `starred`; `nodeShares` (NodeShareDialog's backend).
+  - `star`, `starred`, `recent`; `nodeShares` (NodeShareDialog's backend).
+  - Locked with the vault: `upload(file, { lock: { key, about } })` locks each block in the browser (the same block of the same file
+    the same way each time: resumed uploads send only the rest), and the name; `openLocked(node, key, about)` reads it straight from
+    the server and opens it block by block; `sealName`, `openName`.
   - `spaces`: the spaces the app reaches, each its root (the files app: My files and every app's).
   - Also `list`, `mkdir`, `rename`, `move`, `copy`, `remove`, `restore`, `purge`, `versions`, `grant`, `share`, `link`, `usage`,
     `changes`.
 
 **@corecat/ui**
 - `themes/dbcat.css`: dbcat's blue.
+- The account dialog takes `storage` ({used, quota, trashed, uploading}): for an app over the storage with no sync of its own (dbcat),
+  what's kept on the server, in the sync's place.
+- A dialog closing keeps its title and words as they were till it's gone (`useKept`, in `lib/kept`): the confirm fades out rather
+  than going at once, NodeShareDialog keeps its name when the app has already let go of it.
 - The system's Back: every `useBack` in a page is one, so the drawer's own (`<Drawer back>`) and an app's side by side share one step of
   history. Before, the drawer, shut, took back the step an app's panel had put there, and the next Back left the page (dbcat's report).
   The latest opened is closed first.

@@ -17,6 +17,7 @@ import { Grows } from '../components/grows'
 import { Input } from '../components/input'
 import { ScrollArea } from '../components/scroll-area'
 import { Select } from '../components/select'
+import { useKept } from '../lib/kept'
 import { transitions } from '../motion'
 import { Avatar, grows, Marked, whoOf } from './parts'
 import { fill, WORDS, type WordKey } from './words'
@@ -50,7 +51,8 @@ type Props = {
 const SEARCH_WAIT = 120
 const ROLES: NodeRole[] = ['editor', 'viewer']
 
-export function NodeShareDialog({ open, onClose, name, lang, backend, words, ask = confirm, onChange }: Props) {
+export function NodeShareDialog({ open, onClose, name: named, lang, backend, words, ask = confirm, onChange }: Props) {
+  const name = useKept(named, open) // (closing: the title as it was, whatever the app has let go of)
   const w = (key: WordKey, vars: Record<string, string | number> = {}) => fill(words?.[key] ?? WORDS[lang][key] ?? WORDS.en[key], vars)
   const [members, setMembers] = useState<NodeMember[] | null>(null)
   const [user, setUser] = useState(''), [role, setRole] = useState<NodeRole>('viewer')

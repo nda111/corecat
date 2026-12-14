@@ -99,7 +99,7 @@ export function NodeSharing() {
   return (
     <>
       <Button variant="outline" id="demo-node-share" onClick={() => setOpen(true)}>Share a file</Button>
-      <NodeShareDialog open={open} onClose={() => setOpen(false)} name="Holiday photos" lang={lang} backend={backend} />
+      <NodeShareDialog open={open} onClose={() => setOpen(false)} name={open ? "Holiday photos" : ""} lang={lang} backend={backend} />
     </>
   )
 }

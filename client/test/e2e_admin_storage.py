@@ -14,7 +14,13 @@ from plugins import tabcat_like, bibcat_like
 from corecat import config as C
 from corecat.server import create_app
 import uvicorn
-uvicorn.run(create_app(C.load({DATA!r}, port={PORT}), apps=[tabcat_like.app, bibcat_like.app]), port={PORT}, log_level='warning')
+import pathlib
+from corecat import App
+web = pathlib.Path({DATA!r}) / 'dbcat-web' / 'icons'; web.mkdir(parents=True)
+(web / 'logo.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="15" rx="3"/></svg>')
+dbcat = App(name='dbcat', version='1.0.0', drive=True, web=str(web.parent))
+pdfcat = App(name='pdfcat', version='2.0.6')
+uvicorn.run(create_app(C.load({DATA!r}, port={PORT}), apps=[tabcat_like.app, bibcat_like.app, pdfcat, dbcat]), port={PORT}, log_level='warning')
 """
 srv = subprocess.Popen(['uv', 'run', 'python', '-c', SERVE], cwd=CORECAT / 'server', env={**os.environ, 'CORECAT_NO_UPDATES': '1', 'CORECAT_NO_MDNS': '1', 'CORECAT_NO_TAILSCALE': '1'})
 fails = []
@@ -62,6 +68,10 @@ try:
         time.sleep(1.5)
         acc = {a['username']: a for a in pg.request.get(SRV + '/api/core/admin/storage').json()['accounts']}
         check(acc['ann']['quota'] == 12 * 1024 ** 3, f"ann: 12 GB ({acc['ann']['quota']})")
+        hs = ann.evaluate("r => [r.querySelector('.store-gb-wrap .stepper').getBoundingClientRect().height, r.querySelector('.store-pick-btn').getBoundingClientRect().height]")
+        check(abs(hs[0] - hs[1]) < 1, f'the number box and the menu: one height ({hs})')
+        gap = pg.evaluate("document.querySelector('.sub-title').getBoundingClientRect().top - document.querySelector('#store-backup-form').getBoundingClientRect().bottom")
+        check(gap < 48, f'no wide room above Each account ({gap:.0f}px)')
         check(pg.evaluate("getComputedStyle(document.querySelector('.store-accounts-box')).maxHeight") == '340px', 'the accounts in a box of their own (scrolls, never grows without end)')
         pg.check('#store-unlimited'); time.sleep(.8)
         check(pg.request.get(SRV + '/api/core/admin/storage').json()['settings']['store_quota'] == -1 and pg.is_disabled('#store-quota'), 'the default: no limit')
@@ -77,6 +87,19 @@ try:
         pg.click('#store-jobs'); pg.wait_for_selector('#store-last:not(:empty)'); time.sleep(.5)
         check(pathlib.Path(DATA, 'store-copy').exists() and 'Last tidied' in pg.text_content('#store-last'), f"jobs run from the page; files copied ({pg.text_content('#store-last')})")
         if SHOTS: sec.screenshot(path=str(SHOTS / 'admin-storage-light2.png'))
+        # (the apps it hosts: three to a row, each with its logo in its colour)
+        grid = pg.locator('.app-grid')
+        grid.scroll_into_view_if_needed(); time.sleep(.3)
+        cards = grid.locator('.app-card').evaluate_all('cs => cs.map(c => [c.dataset.app, Math.round(c.getBoundingClientRect().top)])')
+        rows = sorted({t for _, t in cards})
+        check(len(cards) == 4 and len(rows) == 2 and sum(1 for _, t in cards if t == rows[0]) == 3, f'the apps: three to a row, the fourth on the next ({cards})')
+        icon = grid.locator('[data-app=dbcat] .app-icon')
+        check(icon.evaluate("e => e.getBoundingClientRect().width") > 20, "dbcat's icon: there, drawn (not hidden by the server pages' own .logo rule)")
+        check('logo.svg' in icon.evaluate("e => getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage") and icon.evaluate("e => getComputedStyle(e).backgroundColor") == 'rgb(29, 95, 191)',
+              "dbcat's card: its logo, in its blue")
+        check(grid.locator('[data-app=pdfcat] .app-icon').evaluate("e => getComputedStyle(e).color") == 'rgb(211, 21, 16)', "pdfcat's (no logo here): its letter, in its red")
+        time.sleep(1)
+        if SHOTS: grid.screenshot(path=str(SHOTS / 'admin-apps.png'))
         # (moving the files: from the server's own computer (127.0.0.1 here); refused where they are; then to another folder)
         before = pg.text_content('#store-path')
         pg.click('#store-move-open'); pg.fill('#store-move-path', before + '/inner'); pg.click('#store-move-form button[type=submit]')

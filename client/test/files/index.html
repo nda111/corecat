@@ -4,7 +4,7 @@
 // @corecat/client/files in a page, driven by e2e_files.py through window.f: uploads through the hub (cut, hashed, only what the server
 // lacks sent, resumed), signed addresses read straight from the server (another origin: CORS, ranges), and a file over 5 GB.
 import { hub } from '../../src/index.ts'
-import { createFiles } from '../../src/files/index.ts'
+import { createFiles, sealName, openName } from '../../src/files/index.ts'
 const app = location.hostname.split('.')[0]
 const files = createFiles(app)
 const f = {}
@@ -59,6 +59,18 @@ Object.assign(f, {
   readBack: async (id) => { const b = await files.read(id); return { size: b.size, blob: b } },
   sealedCheck: async (id, blocks) => openSealed(await files.read(id), blocks),
   linkTo: (id) => files.link(id).then((r) => 'made', (e) => e.status),
+  // (locked with the vault's key (one made here: the vault's own is the same kind, AES-GCM, not taken out), as an app locks a file)
+  vaultLocked: async (name, o = {}) => {
+    window.vkey ??= await crypto.subtle.importKey('raw', new Uint8Array(32).fill(9), 'AES-GCM', false, ['encrypt', 'decrypt'])
+    return f.upload(name, { ...o, lock: { key: window.vkey, about: 'file:test' } })
+  },
+  openLocked: async (id, about = 'file:test') => {
+    let steps = 0
+    const b = await files.openLocked(id, window.vkey, about, { onProgress: () => steps++ })
+    return { size: b.size, sha: hex(await crypto.subtle.digest('SHA-256', await b.arrayBuffer())), steps }
+  },
+  openLockedWrong: (id) => files.openLocked(id, window.vkey, 'file:other').then(() => 'opened', (e) => e.name + ':' + e.message),
+  names: async (name) => { const s = await sealName(window.vkey, name, 'file:test'); return { sealed: s, back: await openName(window.vkey, s, 'file:test') } },
   // (a folder with a file and a folder in it, linked with a password, for the link's page)
   linked: async () => {
     const top = await files.mkdir('Shared stuff', { conflict: 'rename' })

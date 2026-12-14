@@ -5,6 +5,7 @@
 //   if (await confirm({ title, text, ok: 'Delete', danger: true })) …
 //
 // KeptAside (first-connect) takes `confirm` as it is.
+import { useKept } from '../lib/kept'
 import { useSyncExternalStore } from 'react'
 import { Button } from './button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './dialog'
@@ -39,11 +40,13 @@ export function confirm(o: ConfirmAsk): Promise<boolean> {
 
 /** The dialog `confirm()` asks in: once in the page */
 export function ConfirmHost({ lang = 'en', id = 'confirm' }: { lang?: 'en' | 'ko'; id?: string }) {
-  const a = useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn) } }, () => ask, () => null)
+  const now = useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn) } }, () => ask, () => null)
+  // (answered: the question as it was while the dialog fades out, not gone at once)
+  const a = useKept(now, now !== null)
   if (!a) return null
   const close = (yes: boolean) => { if (ask !== a) return; ask = null; told(); a.done(yes) }
   return (
-    <Dialog open onOpenChange={(on) => { if (!on) close(false) }}>
+    <Dialog open={now !== null} onOpenChange={(on) => { if (!on) close(false) }}>
       <DialogContent id={id} className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>{a.title}</DialogTitle>

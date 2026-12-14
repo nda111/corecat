@@ -290,7 +290,9 @@ function AccountDemo() {
       <AccountButton conn={conn} lang="en" photo={photo} onOpen={() => setOpen(true)} className="gap-2" data-tip-at="side" />
       <Button variant="outline" id="account-toggle" onClick={() => setOn((x) => !x)}>{on ? 'Disconnected' : 'Connected'}</Button>
       <AccountDialog open={open} onClose={() => setOpen(false)} conn={conn} lang="en" app="demo" intro="The demo keeps your data in this browser. Connect it to your server to have it in all your browsers."
-        photo={photo} onConnect={() => toast('To the hub…')} hubName="hubcat.ghyeok.com" manageUrl="#" sync onAskAgain={() => toast('Asked again')} />
+        photo={photo} onConnect={() => toast('To the hub…')} hubName="hubcat.ghyeok.com" manageUrl="#" onAskAgain={() => toast('Asked again')}
+        // (?storage: as the files app has it, the storage in the sync's place)
+        {...(params.get('storage') !== null ? { storage: { used: 3.2 * 1024 ** 3, quota: 5 * 1024 ** 3, trashed: 4, uploading: +(params.get('storage') || 0) } } : { sync: true })} />
     </>
   )
 }
@@ -509,17 +511,19 @@ createRoot(document.getElementById('root')!).render(<StrictMode><Demo /></Strict
 function RemovableRows() {
   const [rows, setRows] = useState(['First', 'Second', 'Third'])
   return (
-    <div id="demo-removable" className="grid gap-1">
-      <AnimatePresence initial={false}>
-        {rows.map((r) => (
-          <motion.div key={r} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
-            <ActionMenu groups={[[{ label: 'Remove', icon: RemoveIcon, run: () => { setTimeout(() => setRows((x) => x.filter((y) => y !== r)), +(new URLSearchParams(location.search).get('wait') ?? 60)) } }]]}>
-              <div className="rounded border px-2 py-1" data-row={r}>{r}</div>
-            </ActionMenu>
-          </motion.div>
-        ))}
-      </AnimatePresence>
-    </div>
+    <ScrollArea slim className="h-32 w-56 rounded border">
+      <div id="demo-removable" className="grid gap-1 p-1">
+        <AnimatePresence initial={false}>
+          {rows.map((r) => (
+            <motion.div key={r} layout="position" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
+              <ActionMenu groups={[[{ label: 'Remove', icon: RemoveIcon, run: () => { setTimeout(() => setRows((x) => x.filter((y) => y !== r)), +(new URLSearchParams(location.search).get('wait') ?? 60)) } }]]}>
+                <div data-row={r}><button type="button" className="w-full rounded border px-2 py-1 text-left">{r}</button></div>
+              </ActionMenu>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+    </ScrollArea>
   )
 }
 

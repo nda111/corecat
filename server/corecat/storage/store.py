@@ -30,7 +30,7 @@ DEFAULTS = {
 }
 UPLOAD_HOURS = 24
 NAME_MAX = 255
-SEALED_MAX = 1024                       # (a sealed name: base64 text of the sealed bytes)
+SEALED_MAX = 2048                       # (a sealed name: base64 text of the sealed bytes)
 BAD_NAME = re.compile(r'[\x00-\x1f/\\]')
 
 
@@ -73,6 +73,7 @@ class Store:
     def __init__(self, db, blocks, notify=None):
         self.db, self.blocks = db, blocks
         self.notify = notify or (lambda uids, kind, data=None: None)
+        self.mail = None  # (mail an account is sent (app, to, from, body): routes/files.py gives core.send_mail)
         for k, v in DEFAULTS.items():
             if db.one('select 1 from settings where key = ?', k) is None:
                 db.set_setting(k, v)
@@ -486,7 +487,14 @@ class Store:
                 if u['base'] and n['object'] != u['base']:
                     self.db.run('delete from store_uploads where id = ?', u['id'])
                     raise StoreError(409, 'changed meanwhile: a newer version is there')
-                self._new_version(n, oid)
+                was = self.db.one('select locked from store_objects where id = ?', n['object']) if n['object'] else None
+                if u['locked'] and was is not None and not was['locked']:
+                    # (locked now: nothing of it readable may stay, so its plain versions go, the one it replaces too (decided
+                    # 2026-12-14); their blocks left to GC. Locked versions, from before, can stay: the server can't read them anyway)
+                    self.db.run('delete from store_versions where node = ? and object in (select id from store_objects where locked = 0)', n['id'])
+                    self.db.run('update store_nodes set object = ?, changed = ? where id = ?', oid, now, n['id'])
+                else:
+                    self._new_version(n, oid)
                 nid, kind = n['id'], 'changed'
             else:
                 p = self.node(u['parent'])
@@ -552,8 +560,14 @@ class Store:
             raise StoreError(403, 'only its owner shares it')
         if user_id == who.uid or not self.db.one('select 1 from users where id = ? and disabled = 0', user_id):
             raise StoreError(404, 'no such account')
+        new = not self.db.one('select 1 from store_shares where node = ? and user_id = ?', n['id'], user_id)
         self.db.run('insert into store_shares (node, user_id, role, app, at) values (?, ?, ?, ?, ?) on conflict(node, user_id) do update set role = excluded.role, app = excluded.app',
                     n['id'], user_id, role, None if who.drive else (app or who.app), time.time())
+        # (shared now, not a role changed: mail for it, to the one it's shared with. Its name only if it isn't locked: the server can't
+        # read a locked one, and the page that can opens it from the node itself)
+        if new and getattr(self, 'mail', None):
+            self.mail(who.app, user_id, who.user, {'kind': 'store-share', 'node': n['id'], 'name': None if n['name_locked'] else n['name'],
+                                                   'node_kind': n['kind'], 'role': role})
         self.changed(n['account'], 'shared', n['id'])
         self.notify([user_id], 'files', {'shared': True})
         return {'shares': self.shares(who, nid)}
@@ -623,6 +637,30 @@ class Store:
         links = {r['node'] for r in self.db.q(f'select distinct node from store_links where node in ({q}) and (expires is null or expires > ?)', *ids, time.time())}
         shares = {r['node'] for r in self.db.q(f'select distinct node from store_shares where node in ({q})', *ids)}
         return [x | {'starred': x['id'] in stars, 'linked': x['id'] in links, 'shared': x['id'] in shares} for x in infos]
+
+    # ---------- recent: what an account used lately ----------
+    RECENT_KEEP = 500
+
+    def touched(self, uid: int, nid: str, tell: bool = True):
+        """Used just now by this account (opened, read, made, changed): first in its Recent; its other pages told (no entry in the
+        change feed for a file only opened)"""
+        self.db.run('insert into store_recent (account, node, at) values (?, ?, ?) on conflict(account, node) do update set at = excluded.at',
+                    uid, nid, time.time())
+        self.db.run('delete from store_recent where account = ? and node not in (select node from store_recent where account = ? order by at desc limit ?)',
+                    uid, uid, self.RECENT_KEEP)
+        if tell:
+            self.notify([uid], 'files', {'recent': True})
+
+    def recent(self, who: Who, limit: int = 50) -> list:
+        """What this account used lately, the latest first: only what it still reaches, not in the trash"""
+        out = []
+        for r in self.db.q('select n.* from store_recent s join store_nodes n on n.id = s.node where s.account = ? order by s.at desc limit ?',
+                           who.uid, max(1, min(int(limit), 200)) * 2):
+            if len(out) >= limit:
+                break
+            if not self.in_trash(r) and self.may(who, r):
+                out.append(self.info(r))
+        return self.marks(who, out)
 
     # ---------- links: anyone with one may read ----------
     def link(self, who: Who, nid: str, expires: float | None = None, password: str | None = None) -> dict:
@@ -719,3 +757,18 @@ class Store:
         if not n or self.in_trash(n) or (n['object'] != oid and not self.db.one('select 1 from store_versions where node = ? and object = ?', nid, oid)):
             raise StoreError(404, 'no such file')
         return self.db.one('select * from store_objects where id = ?', oid), n
+
+
+# (made or changed by an account: in its Recent. Wrapped here, once, rather than a line in each: each gives back the node it left)
+def _recent(fn):
+    def wrapped(self, who, *a, **kw):
+        out = fn(self, who, *a, **kw)
+        if isinstance(out, dict) and out.get('id') and out.get('kind') == 'file':
+            self.touched(who.uid, out['id'])
+        return out
+    wrapped.__name__, wrapped.__doc__ = fn.__name__, fn.__doc__
+    return wrapped
+
+
+for _name in ('rename', 'move', 'copy', 'restore_version', 'finish'):
+    setattr(Store, _name, _recent(getattr(Store, _name)))
