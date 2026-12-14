@@ -35,10 +35,10 @@ const WORDS = {
   ko: { install: '앱 설치', settings: '설정', about: '정보' },
 } as const
 
-/** The sidebar's head: the app's logo (its own colour, 28px) and its name beside it (its colour, 18px, bold), 8px apart, 48px tall */
+/** The sidebar's head: the app's logo (whatever it is, an svg or a masked span: its own colour, 28px) and its name beside it (its colour, 18px, bold), 8px apart, 48px tall */
 export function SideHead({ logo, name, className, children }: { logo: ReactNode; name: string; className?: string; children?: ReactNode }) {
   return (
-    <div className={cn('text-primary flex h-12 shrink-0 items-center gap-2 px-3 [&>svg]:size-7 [&>svg]:shrink-0', className)} data-side-head="">
+    <div className={cn('text-primary flex h-12 shrink-0 items-center gap-2 px-3 [&>:first-child]:size-7 [&>:first-child]:shrink-0', className)} data-side-head="">
       {logo}
       <span className="text-lg font-bold" data-rail-label="">{name}</span>
       {children}
