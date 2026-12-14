@@ -93,6 +93,10 @@ try:
         cards = grid.locator('.app-card').evaluate_all('cs => cs.map(c => [c.dataset.app, Math.round(c.getBoundingClientRect().top)])')
         rows = sorted({t for _, t in cards})
         check(len(cards) == 4 and len(rows) == 2 and sum(1 for _, t in cards if t == rows[0]) == 3, f'the apps: three to a row, the fourth on the next ({cards})')
+        top = pg.evaluate("(() => { const dd = document.querySelector('dd:has(> .app-grid)'), dt = dd.previousElementSibling, name = dd.querySelector('.app-name'); return [dt.getBoundingClientRect().top + parseFloat(getComputedStyle(dt).paddingTop), name.getBoundingClientRect().top] })()")
+        check(abs(top[0] - top[1]) < 4, f'the Apps label: level with the first row of cards ({top})')
+        gap = pg.evaluate("document.querySelector('#store-jobs').getBoundingClientRect().top - document.querySelector('.store-accounts-box').getBoundingClientRect().bottom")
+        check(gap >= 14, f'room above Tidy and check now ({gap:.0f}px)')
         icon = grid.locator('[data-app=dbcat] .app-icon')
         check(icon.evaluate("e => e.getBoundingClientRect().width") > 20, "dbcat's icon: there, drawn (not hidden by the server pages' own .logo rule)")
         check('logo.svg' in icon.evaluate("e => getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage") and icon.evaluate("e => getComputedStyle(e).backgroundColor") == 'rgb(29, 95, 191)',

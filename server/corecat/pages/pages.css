@@ -717,3 +717,7 @@ select:hover { border-color: color-mix(in srgb, var(--border), var(--text) 18%);
 .app-what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-name { font-weight: 600; }
 .app-card .btn { flex: none; }
+/* (the Apps label beside its cards: at the top, level with the first row's names; the upkeep's button apart from the accounts above) */
+dt:has(+ dd > .app-grid) { align-self: start; min-height: 0; padding-top: 12px; }
+dd:has(> .app-grid) { align-self: start; }
+.store-accounts-box + .row { margin-top: 16px; }
