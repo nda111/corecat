@@ -59,6 +59,10 @@ goes to version 6 as the server first starts.
 
 **@corecat/ui**
 - `themes/dbcat.css`: dbcat's blue.
+- The system's Back: every `useBack` in a page is one, so the drawer's own (`<Drawer back>`) and an app's side by side share one step of
+  history. Before, the drawer, shut, took back the step an app's panel had put there, and the next Back left the page (dbcat's report).
+  The latest opened is closed first.
+- The drawer takes a finger's pull while a menu only just closed is still in the page (it asked for any `[role=menu]`, open or not).
 - `NodeShareDialog` (`@corecat/ui/share`): a file or folder of the storage shared, as ShareDialog looks and moves (the people found as
   a name is typed, photos, roles, rows growing in and out), at once rather than by invites; no ShareUiProvider needed. Its backend:
   `nodeShares(files, id)` from `@corecat/client/files`.

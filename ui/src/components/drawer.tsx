@@ -69,7 +69,7 @@ export function useFollow(open: boolean, width: number, onOpen: (() => void) | u
   useEffect(() => { latest.current = { open, width, onOpen, onClose } })
   useEffect(() => {
     let start: { x: number; y: number; from: number } | null = null, following = false, last = { x: 0, t: 0 }, speed = 0, at = 0
-    const blocked = () => !!document.querySelector('[role=dialog][data-state=open]:not([data-drawer]), [role=menu]')
+    const blocked = () => !!document.querySelector('[role=dialog][data-state=open]:not([data-drawer]), [role=menu][data-state=open]') // (a menu open: one only closed, its content not yet gone, doesn't count)
     const put = (px: number | null) => {
       const panel = box.current, under = shade.current
       if (!panel || !under) return

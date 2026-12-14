@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 import { Avatar, PALETTE } from '../src/components/avatar'
 import { Button } from '../src/components/button'
 import { Drawer } from '../src/components/drawer'
+import { useBack } from '../src/lib/back'
 import { FirstConnectDialog } from '../src/first-connect'
 import { Checkbox } from '../src/components/checkbox'
 import { ChoiceMenu } from '../src/components/choice-menu'
@@ -26,9 +27,11 @@ import { Slider } from '../src/components/slider'
 import { Spinner } from '../src/components/spinner'
 import { Loading } from '../src/components/loading'
 import { NodeSharing, Sharing } from './share-demo'
+import { ActionMenu } from '../src/components/action-menu'
+import { Trash2 as RemoveIcon } from 'lucide-react'
 import { AccountButton, AccountDialog, type AccountConn } from '../src/account'
 import { confirm, ConfirmHost } from '../src/components/confirm'
-import { AnimatePresence } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
 import { Toaster } from '../src/components/toaster'
 import { Tooltips } from '../src/components/tooltips'
 import { setApp } from '../src/lib/app'
@@ -434,6 +437,7 @@ function Demo() {
           <Drawer open={drawer} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)} label="Menu">
             {() => <div className="p-4 text-sm" id="drawer-body">A side panel. Pull it with a finger; Back closes it.</div>}
           </Drawer>
+          <PanelWithBack />
         </Row>
         <Row label="Tooltips">
           <Button variant="outline" id="tip-plain" title={'Open all\nOpens every link of this group in a tab group'}>Plain</Button>
@@ -473,6 +477,7 @@ function Demo() {
         <Row label="Loading"><Loadings /></Row>
         <Row label="Sharing"><Sharing /></Row>
         <Row label="Sharing a file"><NodeSharing /></Row>
+        <Row label="A menu removing its row"><RemovableRows /></Row>
         <Row label="Inline row"><InlineRow /></Row>
         <Row label="Account"><AccountDemo /></Row>
         <Row label="Confirm"><Button variant="outline" id="confirm-open" onClick={async () => toast((await confirm({ title: 'Delete this?', text: 'It can’t be brought back.', ok: 'Delete', danger: true })) ? 'Deleted' : 'Kept')}>Ask</Button></Row>
@@ -499,3 +504,33 @@ function Demo() {
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><Demo /></StrictMode>)
+
+// (a right-click menu whose choice takes away the row it was opened on: the menu goes with it, nothing of it left in the page)
+function RemovableRows() {
+  const [rows, setRows] = useState(['First', 'Second', 'Third'])
+  return (
+    <div id="demo-removable" className="grid gap-1">
+      <AnimatePresence initial={false}>
+        {rows.map((r) => (
+          <motion.div key={r} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
+            <ActionMenu groups={[[{ label: 'Remove', icon: RemoveIcon, run: () => { setTimeout(() => setRows((x) => x.filter((y) => y !== r)), +(new URLSearchParams(location.search).get('wait') ?? 60)) } }]]}>
+              <div className="rounded border px-2 py-1" data-row={r}>{r}</div>
+            </ActionMenu>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+// (a panel of the app's own, closed by Back as the drawer is: both useBack in one page, one step of history between them)
+function PanelWithBack() {
+  const [open, setOpen] = useState(false)
+  useBack(true, open, () => setOpen(false))
+  return (
+    <>
+      <Button variant="outline" id="panel-open" onClick={() => setOpen(true)}>Open a panel</Button>
+      {open && <span id="panel" className="text-sm">The app's own panel: Back closes it</span>}
+    </>
+  )
+}
