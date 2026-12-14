@@ -192,6 +192,19 @@ def install(c):
         log('invite_deleted', request, actor=me_)
         return {'ok': True}
 
+    @app.put('/api/core/admin/apps/{name}')
+    async def turn_app(name: str, request: Request):
+        """An app turned off for a while (`on: false`), or on again: its data kept as it is (1.5.0; see plugin.Plugins.turn)."""
+        me_ = need_admin(request)
+        on = (await body(request)).get('on')
+        if not isinstance(on, bool):
+            raise HTTPException(400, 'on: true or false')
+        if name not in c.plugins.apps:
+            raise HTTPException(404 if name not in c.plugins.off else 409, 'no such app here' if name not in c.plugins.off else "it can't run: nothing to turn")
+        if c.plugins.turn(name, on):
+            log('app_on' if on else 'app_off', request, actor=me_, detail=name)
+        return {'apps': c.plugins.info()}
+
     @app.get('/api/core/admin/info')
     def info(request: Request):
         need_admin(request)

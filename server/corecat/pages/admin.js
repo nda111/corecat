@@ -422,15 +422,24 @@ async function info() {
       i.here ? h('button', { type: 'button', class: 'btn small', id: 'db-change', onclick: openMove }, t('dbChange')) : null,
       h('a', { class: 'btn small', href: '/api/core/admin/backup', download: '', title: t('backup') }, t('backupShort')),
       i.here ? null : h('span', { class: 'muted small' }, t('dbOnlyHere')))],
-    // (the apps on it: each with its version, or turned off, and why (another corecat needed, its tables newer...))
-    ['apps', i.apps?.length ? h('span', { class: 'db-where' }, ...i.apps.map((a) => a.on
-      ? h('span', { class: 'tag' }, `${a.name} ${a.version}`)
-      : h('span', { class: 'tag', title: a.why }, `${a.name} · ${t('appOff', { why: a.why })}`))) : t('noOne')],
+    // (the apps on it: each with its version and a switch to turn it off for a while (or on again: 1.5.0); or, off because it can't
+    // run, why (another corecat needed, its tables newer...))
+    ['apps', i.apps?.length ? h('span', { class: 'db-where' }, ...i.apps.map((a) => a.why
+      ? h('span', { class: 'tag', title: a.why }, `${a.name} · ${t('appOff', { why: a.why })}`)
+      : h('span', { class: 'app-row', 'data-app': a.name },
+        h('span', { class: a.on ? 'tag' : 'tag muted' }, a.on ? `${a.name} ${a.version}` : `${a.name} ${a.version} · ${t('appAdminOff')}`),
+        h('button', { type: 'button', class: 'btn small', 'data-turn': a.name, onclick: () => turnApp(a.name, !a.on) }, t(a.on ? 'appTurnOff' : 'appTurnOn', { name: a.name }))))) : t('noOne')],
   ].filter(Boolean);
   const dl = (el, rows) => el.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', {}, t(k)), h('dd', {}, v)]));
   dl($('#info'), rows);
   dl($('#sessions'), [['activeSessions', t('sessionsCount', { n: i.sessions })]]);
   dl($('#startup'), [['setupFrom', addresses(i.setup_from)], ['adminFrom', addresses(i.admin_from)], ['helloFrom', addresses(i.hello_from)], ['trustedProxies', addresses(i.trusted_proxies)]]);
+}
+// ---------- an app turned off for a while, or on again ----------
+async function turnApp(name, on) {
+  if (!on && !(await modal({ title: t('appTurnOff', { name }), text: t('appTurnOffSure', { name }), ok: t('appTurnOff', { name }), danger: true }))) return;
+  try { await api(`admin/apps/${encodeURIComponent(name)}`, { method: 'PUT', body: { on } }); await info(); }
+  catch (e) { toast(e.message || String(e)); }
 }
 // ---------- updating the server ----------
 function updateWay(i) {

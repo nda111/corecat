@@ -361,6 +361,25 @@ function Loadings() {
 }
 
 // (a row of tabs that scrolls sideways, with give)
+// (a sideways row inside a page that scrolls up and down: each takes only its own way, the wheel's up and down the page's)
+function InlineRow() {
+  const row = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null)
+  useEffect(() => { const f = scrollFeel(row.current!, bar.current!, { axis: 'x', inline: true }); return () => f.destroy() }, [])
+  return (
+    <ScrollArea className="h-56 w-72 rounded-md border" label="Inline page">
+      <div id="inline-page" className="flex flex-col gap-3 p-3 text-sm">
+        <p>Above the row.</p>
+        <div className="relative overflow-hidden rounded-md border">
+          <div ref={row} id="inline-row" className="flex gap-2 overflow-x-auto p-2 [scrollbar-width:none]">
+            {Array.from({ length: 14 }, (_, i) => <span key={i} className="bg-muted shrink-0 rounded-full px-3 py-3 text-xs">Card {i + 1}</span>)}
+          </div>
+          <div ref={bar} className="corecat-thumb" hidden><div /></div>
+        </div>
+        {Array.from({ length: 12 }, (_, i) => <p key={i}>A line of the page, {i + 1}.</p>)}
+      </div>
+    </ScrollArea>
+  )
+}
 function Sideways() {
   const row = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null)
   useEffect(() => { const f = scrollFeel(row.current!, bar.current!, { axis: 'x' }); return () => f.destroy() }, [])
@@ -452,6 +471,7 @@ function Demo() {
         <Row label="Spinner"><Spinner /></Row>
         <Row label="Loading"><Loadings /></Row>
         <Row label="Sharing"><Sharing /></Row>
+        <Row label="Inline row"><InlineRow /></Row>
         <Row label="Account"><AccountDemo /></Row>
         <Row label="Confirm"><Button variant="outline" id="confirm-open" onClick={async () => toast((await confirm({ title: 'Delete this?', text: 'It can’t be brought back.', ok: 'Delete', danger: true })) ? 'Deleted' : 'Kept')}>Ask</Button></Row>
         <Row label="CopyBox"><CopyBox text="https://hubcat.ghyeok.com/connect" label="Copy" done="Copied" className="w-80" /></Row>

@@ -37,6 +37,8 @@ An app made with sync=True gets the server's sync engine under its own path: /ap
 The server checks each app's `corecat` range against its own version as it starts: an app that doesn't fit (or
 whose tables are from a newer version of it) is turned off, the rest run, and the admin page says why."""
 import inspect
+import json
+import time
 import re
 from importlib.metadata import entry_points
 
@@ -94,7 +96,8 @@ class Routes:
 class App:
     """One app's part of the server: its routes (/api/<name>/...), its tables, what it answers other apps (caps)."""
 
-    def __init__(self, name: str, version: str, caps=(), corecat: str = '>=1,<2', volatile=(), sync: bool = False, web=None, framed: bool = False):
+    def __init__(self, name: str, version: str, caps=(), corecat: str = '>=1,<2', volatile=(), sync: bool = False, web=None, framed: bool = False,
+                 repo: str | None = None):
         if not NAME.match(name or '') or name in RESERVED:
             raise ValueError(f'not a usable app name: {name!r} (a-z, 0-9, -; not {", ".join(sorted(RESERVED))})')
         self.name, self.version, self.corecat = name, version, corecat
@@ -111,6 +114,8 @@ class App:
         # (its pages there may be framed by any page, a file: one too (pdfcat's viewer over a PDF's own tab, put there by its
         # extension). Else framed by none but themselves. Its API is as ever: the hub's, never framed)
         self.framed = framed
+        # (where its releases are, 'owner/name' on GitHub: the product's command tells of a newer one (manage.py). None: not looked up)
+        self.repo = repo
 
     def __repr__(self):
         return f'<App {self.name} {self.version}>'
@@ -197,6 +202,8 @@ class Plugins:
         self.hooks = {k: [] for k in HOOKS}
         self.limits = []     # (pattern, max_body)
         self.core = None
+        self.db = None       # (the database, once migrated: where the apps turned off by an admin are kept)
+        self._off_at, self._off = 0.0, frozenset()
         for a in (discover() if apps is None else apps):
             if isinstance(a, tuple):
                 self.off[a[0]] = str(a[1])
@@ -225,6 +232,38 @@ class Plugins:
                 self.off[a.name] = str(e)
                 del self.apps[a.name]
         db.volatile_more = {t for a in self.apps.values() for t in a.volatile}
+        self.db = db
+
+    # ---------- turned off by an admin (1.5.0) ----------
+    # An app that runs may be turned off for a while, and on again: nothing of it deleted, its tables as they are. While off, its API
+    # answers 503, it isn't among the apps the server tells of (hello, the bus), and its pages at the server's own site say so. Kept in
+    # the settings ('apps_off', a JSON list), so the admin page and the product's command (manage.py, which writes the database
+    # straight) both turn it, and the running server sees it within a second, with no restart.
+    def admin_off(self) -> frozenset:
+        now = time.monotonic()
+        if self.db is not None and now - self._off_at > 1.0:
+            self._off_at = now
+            try:
+                names = json.loads(self.db.setting('apps_off') or '[]')
+                self._off = frozenset(n for n in names if isinstance(n, str))
+            except Exception:
+                self._off = frozenset()
+        return self._off
+
+    def is_off(self, name: str) -> bool:
+        """Not running for people now: turned off by an admin (an app that can't run isn't in `apps` at all)"""
+        return name in self.admin_off()
+
+    def turn(self, name: str, on: bool) -> bool:
+        """Turn an app on or off (an admin's choice): True if that changed anything. KeyError: no such app here"""
+        if name not in self.apps and name not in self.off:
+            raise KeyError(name)
+        names = set(self.admin_off()) if self.db is not None else set()
+        was = name in names
+        (names.discard if on else names.add)(name)
+        self.db.set_setting('apps_off', json.dumps(sorted(names)))
+        self._off_at, self._off = time.monotonic(), frozenset(names)
+        return was == on
 
     def mount(self, core):
         """Each app's routes on the server, under /api/<name>/, and its hooks."""
@@ -244,19 +283,22 @@ class Plugins:
         return next((n for p, n in self.limits if p.match(path)), None)
 
     def info(self) -> list:
-        """For the admin page: each app, running or off (and why)."""
-        on = [{'name': a.name, 'version': a.version, 'caps': list(a.caps), 'on': True} for a in self.apps.values()]
+        """For the admin page: each app, running, turned off by an admin (`admin_off`), or off because it can't run (and why)."""
+        off = self.admin_off()
+        on = [{'name': a.name, 'version': a.version, 'caps': list(a.caps), 'on': a.name not in off, **({'admin_off': True} if a.name in off else {})}
+              for a in self.apps.values()]
         return on + [{'name': n, 'on': False, 'why': why} for n, why in self.off.items()]
 
     def caps(self) -> dict:
-        return {a.name: list(a.caps) for a in self.apps.values()}
+        off = self.admin_off()
+        return {a.name: list(a.caps) for a in self.apps.values() if a.name not in off}
 
     def ask(self, to: str, type: str, user, body=None, frm: str | None = None):
         """Another app's answer to a message, in the server itself (what the bus calls). CapError: no such app here,
         or not something it answers."""
         a = self.apps.get(to)
-        if not a:
-            raise CapError(f'no app {to!r} here')
+        if not a or self.is_off(to):
+            raise CapError(f'no app {to!r} here' if not a else f'{to} is turned off on this server')
         if type not in a.caps or type not in a.answers:
             raise CapError(f'{to} does not answer {type!r}')
         fn = a.answers[type]

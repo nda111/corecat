@@ -21,8 +21,12 @@ export type ScrollFeel = {
 
 /** `el` scrolls; its parent clips it, and holds `thumb`. `keys`: the scrolling keys are handled here too. `under`: px at its top that the
  *  scrollbar stays below. `axis`: 'x' for a row that scrolls sideways (a bar of tabs): the wheel's up and down move it too, the thumb
- *  lies along its bottom (data-axis="x"). */
-export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, under = 0, axis = 'y' as 'x' | 'y' } = {}): ScrollFeel {
+ *  lies along its bottom (data-axis="x"). `inline`: a sideways row inside a page that scrolls up and down (1.5.0): the wheel's up and
+ *  down are the page's, not the row's.
+ *
+ *  A touch is this one's only if it goes along its axis: the first few px tell which way it goes, and one going the other way (a
+ *  page's up and down over a sideways row, a sideways swipe at a page's top) is left to whatever scrolls that way. */
+export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, under = 0, axis = 'y' as 'x' | 'y', inline = false } = {}): ScrollFeel {
   const X = axis === 'x'
   // (the axis it scrolls along: its position, its room, its size, moving to a place)
   const at = () => (X ? el.scrollLeft : el.scrollTop)
@@ -125,6 +129,8 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || (!X && e.shiftKey) || e.altKey) return
     // (sideways: the wheel's own sideways turn, else its up and down, which a row of tabs takes as sideways too)
     const sideways = X && Math.abs(e.deltaX) <= Math.abs(e.deltaY)
+    // (inline: its up and down are the page's, whatever this row is at)
+    if (inline && sideways) return
     const raw = X ? (sideways ? e.deltaY : e.deltaX) : e.deltaY
     const dy = raw * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? seen() : 1)
     if (!dy || (!X && Math.abs(e.deltaX) > Math.abs(e.deltaY))) return
@@ -191,17 +197,32 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
 
   // A finger that pushes out past an end pulls, and that touch is this code's from then on: drawn back, it follows the
   // finger to rest, and beyond that scrolls the list (the browser won't scroll a touch whose start it was refused).
-  let touchY: number | null = null, owned = false
+  // (which way a touch goes, told by its first few px: one going across this one's axis isn't this one's)
+  const LOCK = 6
+  let touchY: number | null = null, owned = false, decided = false, start: [number, number] = [0, 0]
   el.addEventListener('touchstart', (e) => {
     // (not one on what a finger drags rather than scrolls: a handle, or a page being drawn on)
     if (e.touches.length !== 1 || dragsThere(e.target)) return void (touchY = null)
-    touchY = X ? e.touches[0]!.clientX : e.touches[0]!.clientY
+    const t = e.touches[0]!
+    touchY = X ? t.clientX : t.clientY
+    start = [t.clientX, t.clientY]
     touching = true
     owned = false
+    decided = false
   }, { passive: true, signal })
   el.addEventListener('touchmove', (e) => {
     if (touchY === null || e.touches.length !== 1 || still.matches) return
-    const y = X ? e.touches[0]!.clientX : e.touches[0]!.clientY, dy = y - touchY
+    const t = e.touches[0]!
+    if (!decided) {
+      const along = Math.abs((X ? t.clientX : t.clientY) - (X ? start[0] : start[1])), across = Math.abs((X ? t.clientY : t.clientX) - (X ? start[1] : start[0]))
+      if (Math.max(along, across) < LOCK) return
+      // (across: let go of, for what scrolls that way; along: this one's, from where the finger is now)
+      if (across > along) { touchY = null; touching = false; return }
+      decided = true
+      touchY = X ? t.clientX : t.clientY
+      return
+    }
+    const y = X ? t.clientX : t.clientY, dy = y - touchY
     touchY = y
     if (owned) {
       if (e.cancelable) e.preventDefault()

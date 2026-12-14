@@ -97,6 +97,31 @@ check(c.get(f'/api/bibcat/files/{"0" * 64}').status_code == 404 and c.get('/api/
 check(c.put(f'/api/bibcat/files/{h}', content=b'x', headers={'Content-Length': str(600 * 1024 * 1024)}).status_code == 413, 'past its own limit (512 MB), as said: turned away before it is read')
 check(c.delete(f'/api/bibcat/files/{h}').status_code == 200 and c.get(f'/api/bibcat/files/{h}').status_code == 404, 'deleted')
 
+# ---------- an app turned off for a while by an admin, and on again (1.5.0) ----------
+import time as _t
+check(c.put('/api/core/admin/apps/bibcat', json={'on': False}).status_code == 200, 'an admin turns bibcat off')
+st = c.get('/api/bibcat/files')
+check(st.status_code == 503 and 'turned off' in st.json()['detail'], f"its API: 503, turned off on this server ({st.status_code})")
+check(c.get('/api/tabcat/tabs').status_code == 200, "the others: as they were")
+hello = c.get('/api/core/hello').json()['apps']
+check('bibcat' not in hello and 'tabcat' in hello, f"not among the apps the server tells of ({hello})")
+bib = {a['name']: a for a in c.get('/api/core/admin/info').json()['apps']}['bibcat']
+check(bib['on'] is False and bib.get('admin_off') is True and 'why' not in bib, f"the admin page: turned off by an admin, not \"can't run\" ({bib})")
+check(c.get(f'/api/bibcat/files/{h}').status_code == 503, '(its files too: nothing answers)')
+check(anon.put('/api/core/admin/apps/bibcat', json={'on': True}).status_code in (401, 403), 'someone not an admin: refused')
+check(c.put('/api/core/admin/apps/nothere', json={'on': False}).status_code == 404 and c.put('/api/core/admin/apps/bibcat', json={'on': 'no'}).status_code == 400,
+      'no such app, or not on/off: refused')
+c.put('/api/core/admin/apps/bibcat', json={'on': True})
+check(c.post('/api/bibcat/added', json={'works': [{'title': 'C'}]}).status_code == 200 and 'bibcat' in c.get('/api/core/hello').json()['apps'], 'on again: as it was')
+kinds = [e['kind'] for e in c.get('/api/core/admin/events').json()['events'][:4]]
+check('app_off' in kinds and 'app_on' in kinds, f'both in the security record ({kinds})')
+# (the command on the server's computer writes the database straight: the running server sees it within a second, no restart)
+db_ = app.state.db
+db_.set_setting('apps_off', '["bibcat"]'); _t.sleep(1.1)
+check(c.get('/api/bibcat/files').status_code == 503, 'turned off in the database itself (the command): the server sees it within a second')
+db_.set_setting('apps_off', '[]'); _t.sleep(1.1)
+check(c.get('/api/bibcat/files').status_code == 200, 'and on again the same way')
+
 # ---------- their tables: schema steps ----------
 db = app.state.db
 check({'device_tabs', 'added'} <= {r['name'] for r in db.q("select name from sqlite_master where type = 'table'")}, "each app's tables made as it first runs")

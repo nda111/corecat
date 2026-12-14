@@ -177,6 +177,8 @@ def install(c):
             return f'not from {frm}: this token is not for it'
         if to not in c.plugins.apps:
             return f'no app {to} here'
+        if c.plugins.is_off(to) or c.plugins.is_off(frm):
+            return f'{to if c.plugins.is_off(to) else frm} is turned off on this server'
         if msg.get('at') not in (None, 'page', 'extension') or not (msg.get('device') is None or (isinstance(msg['device'], str) and 0 < len(msg['device']) <= 64)):
             return "at: 'page' or 'extension'; device: a browser's id"
         if kind == 'reply':

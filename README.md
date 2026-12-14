@@ -78,6 +78,19 @@ alone, as before.
   shows in a chat app (KakaoTalk, Slack): a PNG, 1200 x 630, on white, the logo big at the left and the name beside it, made with
   `uv run python ui/icons/make.py LOGO.svg --color '#000' --preview hubcat --preview-to preview.png` (a site's `og:image` too;
   `\n` in the name makes two lines, `'Cats Save\nthe World'`).
+- **Looking after it, on its own computer** (1.5.0): the product's second command (hubcat's `hubcat`). A menu in a terminal
+  (whether the server runs, its versions, each app; an app turned off for a while or on again; updates; start, stop, restart and
+  logs, as its installer runs it; the repairs), or one thing at a time for scripts (`status --json`, `apps off bibcat`,
+  `update --check`, `restart`, `logs`). The product names its service as its installer made it:
+
+  ```python
+  from corecat import manage
+  manage.main(name='hubcat', defaults={...}, services={'systemd': 'hubcat-server', 'launchd': 'com.ghyeok.hubcat-server', 'windows': 'hubcat server'})
+  ```
+
+  An app's plugin may say where its releases are (`App(..., repo='nda111/bibcat')`), for the command to tell of a newer one. An app
+  can also be turned off from the admin page: its data kept, its API answering 503, gone from the apps the server tells of.
+  See [`server/corecat/manage.py`](server/corecat/manage.py).
 - **Moving 1.x servers in** (tabcat-server, bibcat-server): the product's command, one `--from` for each, read only:
 
   ```sh

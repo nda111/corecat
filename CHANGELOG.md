@@ -4,6 +4,28 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.5.0 (2026-12-14)
+
+From corecat's 58 and 60 (hubcat, the user's request).
+
+**corecat-server**
+- An app can be turned off for a while, and on again, by an admin: its data kept as it is, its tables untouched. While off, its
+  API answers 503, it isn't among the apps the server tells of (`/api/core/hello`) nor on the bus, and its pages at the server's own
+  site say so. The admin page has a switch beside each app (`PUT /api/core/admin/apps/<name>`); the security record has `app_off`
+  and `app_on`. Kept in the settings, so the running server sees a change made in the database within a second, with no restart.
+- `corecat.manage`: the product's command for looking after its server on its own computer (hubcat's `hubcat`). A menu in a terminal,
+  moved with the arrow keys, under what's there (whether the server runs, the product's and corecat's versions, how it's installed,
+  each app); or one thing for scripts: `status [--json]`, `apps [on|off APP]`, `update [--check]`, `start`, `stop`, `restart`,
+  `logs`, and the repairs. Start, stop and logs as the product's installer runs it (systemd, launchd, Windows' Task Scheduler: the
+  names the product gives). In English, or Korean by the system's language. It uses no package of its own.
+- `App(..., repo='owner/name')`: where an app's releases are, for the command to tell of a newer one ("comes with the next release",
+  or "waits for a person" for a new major).
+
+**@corecat/ui**
+- `scrollFeel`: a touch is a scroller's only if it goes along its axis (its first few px tell), so a sideways row inside a page that
+  scrolls up and down, and the page, each take only their own. `inline: true`: such a row leaves the wheel's up and down to the
+  page.
+
 ## 1.4.0 (2026-12-14)
 
 From corecat's 53 to 57 (bibcat, tabcat and hubcat).

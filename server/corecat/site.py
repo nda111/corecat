@@ -132,6 +132,11 @@ def install(app, config, plugins, server_url):
             r = JSONResponse(described(), headers={'Cache-Control': 'no-cache', **headers(who)})
         elif scope['method'] not in ('GET', 'HEAD'):
             r = PlainTextResponse('only GET here', 405, headers={'Allow': 'GET, HEAD'})
+        elif who != 'hub' and plugins.is_off(who):
+            r = HTMLResponse(f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{who}</title>'
+                             f'<p>{who} is turned off on this server for now, by its admin. Its data is kept as it was.</p>'
+                             f'<p>{who}은(는) 관리자가 이 서버에서 잠시 꺼 두었습니다. 데이터는 그대로 있습니다.</p>',
+                             503, headers={'Retry-After': '3600', 'Cache-Control': 'no-store', **headers(who)})
         elif root is None:
             what = 'the hub' if who == 'hub' else who
             r = HTMLResponse(f'<!doctype html><meta charset="utf-8"><title>{what}</title><p>{what} can\'t be opened at this address: '

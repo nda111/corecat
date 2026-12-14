@@ -149,7 +149,7 @@ def make(app, config, db, plugins) -> SimpleNamespace:
                    'connected', 'disconnected'),
         'account': ('signup', 'password_changed', 'password_wrong', 'account_deleted', 'twofa_on', 'twofa_off', 'recovery_new', 'vault_made', 'vault_reset', 'vault_changed'),
         'admin': ('setup', 'user_added', 'role_changed', 'suspended', 'unsuspended', 'twofa_reset', 'password_reset', 'user_deleted', 'settings_changed',
-                  'logout_all', 'invite_created', 'invite_deleted', 'db_moved', 'server_updated', 'tailscale_serve',
+                  'logout_all', 'invite_created', 'invite_deleted', 'db_moved', 'server_updated', 'tailscale_serve', 'app_off', 'app_on',
                   'backup_made', 'backup_deleted', 'backup_restored'),
     }
     EVENT_BAD = ('login_fail', 'login_refused', 'twofa_fail', 'password_wrong')
@@ -332,6 +332,10 @@ def make(app, config, db, plugins) -> SimpleNamespace:
                     and not request.headers.get('origin', '').startswith(('chrome-extension://', 'moz-extension://')) and not bearer(request) \
                     and not (request.method == 'POST' and request.url.path == '/api/core/token'):  # (a hub's code for a token: no cookie to it)
                 return JSONResponse({'detail': 'not from another site'}, 403)
+            # (an app turned off by an admin: its whole API, its sync and shares too, says so; nothing of it is touched)
+            part = request.url.path.split('/', 3)[2] if request.url.path.count('/') >= 3 else ''
+            if part in plugins.apps and plugins.is_off(part):
+                return JSONResponse({'detail': f'{part} is turned off on this server'}, 503, headers={'Retry-After': '3600'})
             try:
                 length = int(request.headers.get('content-length') or 0)
             except ValueError:

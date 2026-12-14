@@ -189,5 +189,14 @@ check(st['serving'] and st['url'] == 'https://gh.example.ts.net:10010', f"the ta
 st = tailscale.status(8070, 443, skip={'https://gh.example.ts.net:10000'})
 check(st['url'] == 'https://gh.example.ts.net:10010', f"(its port not the one said: the first not of the site) ({st['url']})")
 
+# ---------- an app turned off by an admin (1.5.0): its pages say so; the hub's and the others' as they were ----------
+import time as _t
+on.app.state.plugins.turn('tabcat', False)
+r = at(on, 'tabcat.example.com', '/')
+check(r.status_code == 503 and b'turned off' in r.content and r.headers.get('content-security-policy'), f"tabcat turned off: its page says so (503), its frame rule kept ({r.status_code})")
+check(at(on, 'hub.example.com', '/').status_code == 200, "the hub's pages: as they were")
+on.app.state.plugins.turn('tabcat', True)
+check(at(on, 'tabcat.example.com', '/').status_code == 200, 'on again: its pages')
+
 print('all passed' if not failed else f'{len(failed)} failed')
 sys.exit(1 if failed else 0)
