@@ -52,7 +52,7 @@ WORDS = {
         'docker_service': "In Docker, starting and stopping is the container's: docker start / stop / restart, docker logs.",
         'done': 'Done.', 'failed': 'That failed: {why}', 'username': 'Username: ', 'back': 'Back',
         'repair_reset-password': 'Reset a password', 'repair_make-admin': 'Make someone an admin again', 'repair_reset-2fa': 'Turn two-step sign-in off',
-        'pick_app': 'Which app?', 'keys': '↑↓ to move, Enter to choose, Esc to go back',
+        'pick_app': 'Which app?', 'keys': '↑↓ to move, Enter to choose, Esc to go back', 'any_key': 'Any key to go back',
     },
     'ko': {
         'title': '{name} 서버', 'running': '실행 중: {url}', 'stopped': '실행 중이 아님', 'data': '데이터 폴더: {dir}',
@@ -75,7 +75,7 @@ WORDS = {
         'docker_service': 'Docker에서는 시작·중지가 컨테이너의 일입니다: docker start / stop / restart, docker logs.',
         'done': '완료.', 'failed': '실패: {why}', 'username': '사용자 이름: ', 'back': '뒤로',
         'repair_reset-password': '비밀번호 초기화', 'repair_make-admin': '관리자로 되돌리기', 'repair_reset-2fa': '2단계 로그인 끄기',
-        'pick_app': '어느 앱?', 'keys': '↑↓ 이동, Enter 선택, Esc 뒤로',
+        'pick_app': '어느 앱?', 'keys': '↑↓ 이동, Enter 선택, Esc 뒤로', 'any_key': '아무 키나 누르면 돌아갑니다',
     },
 }
 
@@ -377,7 +377,20 @@ def choose(title: str, options: list, hint: str = '') -> int | None:
         return int(got) - 1 if got.isdigit() and 0 < int(got) <= len(options) else None
 
 
+def press_any(text: str):
+    """Waits for a key, read as the menu reads them (not a line: Esc, q, an arrow, Enter all go back)"""
+    if not sys.stdin.isatty():
+        return
+    print(f'\n\x1b[2m{text}\x1b[0m', flush=True)
+    try:
+        next(_keys())
+    except (ImportError, OSError):
+        input()
+
+
 def menu(m: Manager):
+    """The menu, until Quit, Esc or q at its top. A choice that shows something waits for a key after it; one let go of (Esc, q),
+    or that showed nothing, goes straight back"""
     while True:
         print('\x1b[2J\x1b[H' if sys.stdout.isatty() else '', end='')
         print(m.status_text() + '\n')
@@ -385,16 +398,19 @@ def menu(m: Manager):
         i = choose('', [m.w(k) for k in items], m.w('keys'))
         if i is None or items[i] == 'menu_quit':
             return
+        shown = False
         try:
             if items[i] == 'menu_apps':
                 apps = [a for a in m.apps() if a['state'] != 'cant']
                 j = choose(m.w('pick_app'), [f"{a['name']} ({m.w('app_on') if a['state'] == 'on' else m.w('app_off')})" for a in apps], m.w('keys'))
                 if j is not None:
                     print(m.turn(apps[j]['name'], apps[j]['state'] == 'off'))
+                    shown = True
             elif items[i] == 'menu_update':
                 print(m.update_text())
                 for line in m.app_releases():
                     print('  ' + line)
+                shown = True
                 tag, newer = m.check()
                 if newer:
                     if updates.updatable():
@@ -407,6 +423,7 @@ def menu(m: Manager):
                 j = choose('', [m.w(f'server_{v}') for v in verbs], m.w('keys'))
                 if j is not None:
                     print(m.service(verbs[j]))
+                    shown = True
             elif items[i] == 'menu_repair':
                 what = ['reset-password', 'make-admin', 'reset-2fa']
                 j = choose('', [m.w(f'repair_{k}') for k in what], m.w('keys'))
@@ -414,12 +431,19 @@ def menu(m: Manager):
                     user = input(m.w('username')).strip()
                     if user:
                         m.repair(what[j], user)
+                        shown = True
         except (LookupError, RuntimeError, OSError) as e:
             print(str(e))
+            shown = True
         except SystemExit as e:
             if e.code not in (None, 0):
                 print(e.code)
-        input(f"\n{m.w('back')} (Enter)")
+                shown = True
+        except EOFError:
+            # (the prompt ended (Ctrl+D): nothing done, back to the menu)
+            print()
+        if shown:
+            press_any(m.w('any_key'))
 
 
 def main(argv=None, name=None, defaults=None, services=None, apps=None):
@@ -440,7 +464,13 @@ def main(argv=None, name=None, defaults=None, services=None, apps=None):
     cmd = a.command
     if cmd is None:
         if sys.stdin.isatty() and sys.stdout.isatty():
-            return menu(m)
+            # (Ctrl+C anywhere in it: out, the terminal as it was (the key reader puts it back as it ends), no traceback; 130, as a
+            # shell says for an interrupt)
+            try:
+                return menu(m)
+            except KeyboardInterrupt:
+                print()
+                sys.exit(130)
         cmd = 'status'
     try:
         if cmd == 'status':

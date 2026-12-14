@@ -127,7 +127,10 @@ import os, pty, select, subprocess  # noqa: E401,E402
 code = (f"import sys; sys.path.insert(0, 'tests'); from plugins import tabcat_like, bibcat_like; from corecat import manage; "
         f"manage.main(['--data-dir', {DATA!r}, '--lang', 'en'], name='hubcat', defaults={{'port': {PORT}}}, apps=[tabcat_like.app, bibcat_like.app])")
 mfd, sfd = pty.openpty()
-p = subprocess.Popen([sys.executable, '-c', code], stdin=sfd, stdout=sfd, stderr=sfd, close_fds=True)
+import fcntl, termios as _termios  # noqa: E401,E402
+# (the terminal its own, as a shell gives one: Ctrl+C there is an interrupt)
+p = subprocess.Popen([sys.executable, '-c', code], stdin=sfd, stdout=sfd, stderr=sfd, close_fds=True, start_new_session=True,
+                     preexec_fn=lambda: fcntl.ioctl(0, _termios.TIOCSCTTY, 0))
 os.close(sfd)
 seen = b''
 def until_seen(text, wait=10):
@@ -147,11 +150,20 @@ time.sleep(.0)
 check(until_seen('Which app?'), 'the arrow keys move, Enter chooses: which app')
 time.sleep(.4); os.write(mfd, b'\x1b[B'); time.sleep(.2); os.write(mfd, b'\r')   # (the second: bibcat)
 check(until_seen('bibcat is turned off'), 'bibcat chosen: turned off')
-os.write(mfd, b'\r'); time.sleep(.3); seen = b''
+check(until_seen('Any key to go back'), 'after what it did: any key to go back')
+time.sleep(.3); seen = b''; os.write(mfd, b'q')   # (q: a key like any other there, not typed as text)
 check(until_seen('turned off by an admin'), 'back at the menu: the status says so')
-os.write(mfd, b'q')
-p.wait(10); os.close(mfd)
-check(p.returncode == 0, f'q: out of it ({p.returncode})')
+# (a submenu let go of with Esc: straight back, no "any key")
+time.sleep(.4); os.write(mfd, b'\x1b[B\x1b[B'); time.sleep(.2); os.write(mfd, b'\r')   # (the third: the server)
+check(until_seen('Restart'), 'the server submenu')
+time.sleep(.4); seen = b''; os.write(mfd, b'\x1b'); time.sleep(.3)
+check(until_seen('Turn an app off or on') and b'Any key' not in seen, 'Esc in a submenu: straight back to the menu')
+# (Ctrl+C: out, quietly, 130)
+time.sleep(.4); seen = b''; os.write(mfd, b'\x03')
+p.wait(10)
+until_seen('nothing', 1)
+os.close(mfd)
+check(p.returncode == 130 and b'Traceback' not in seen and b'KeyboardInterrupt' not in seen, f'Ctrl+C: out, no traceback, exit 130 ({p.returncode})')
 run('apps', 'on', 'bibcat')
 
 srv.should_exit = True

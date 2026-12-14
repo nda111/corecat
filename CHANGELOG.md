@@ -4,6 +4,16 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.5.2 (2026-12-14)
+
+Only the product's command changed (hubcat's `hubcat`); the apps needn't move to it.
+
+**corecat-server**
+- The command's menu: Esc or q in a submenu goes straight back. After something is shown, any key goes back, read as the menu
+  reads keys: no line to type into, where arrows came out as `^[[A` and only Enter worked.
+- Ctrl+C anywhere in the menu leaves it quietly, with the terminal as it was and exit 130, with no traceback. Ctrl+D at the username
+  prompt goes back to the menu (hubcat's report 62).
+
 ## 1.5.1 (2026-12-14)
 
 **@corecat/ui**
