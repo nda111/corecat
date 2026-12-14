@@ -358,6 +358,7 @@ def color_of(a):
 
 
 def logo_of(a):
-    """An app's logo, one colour (its build's icons/logo.svg), if it has one"""
-    f = Path(a.web) / 'icons' / 'logo.svg' if a is not None and getattr(a, 'web', None) else None
-    return f if f and f.is_file() else None
+    """An app's logo, one colour (its build's icons/logo.svg, or logo.svg at its top, as pdfcat's), if it has one"""
+    if a is None or not getattr(a, 'web', None):
+        return None
+    return next((f for f in (Path(a.web) / 'icons' / 'logo.svg', Path(a.web) / 'logo.svg') if f.is_file()), None)
