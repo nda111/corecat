@@ -74,6 +74,8 @@ class Store:
         self.db, self.blocks = db, blocks
         self.notify = notify or (lambda uids, kind, data=None: None)
         self.mail = None  # (mail an account is sent (app, to, from, body): routes/files.py gives core.send_mail)
+        self.thumbs = None  # (where the small pictures are kept (storage/thumbs.py): routes/files.py says; none, none made)
+        self.made = None  # (told of each new object (its row, its name): routes/files.py makes its picture in the background)
         for k, v in DEFAULTS.items():
             if db.one('select 1 from settings where key = ?', k) is None:
                 db.set_setting(k, v)
@@ -215,6 +217,9 @@ class Store:
             o = self.db.one('select size, type, locked, sha256 from store_objects where id = ?', n['object'])
             out |= {'size': o['size'], 'type': o['type'], 'locked': bool(o['locked']), 'sha256': o['sha256'], 'object': n['object'],
                     'versions': self.db.one('select count(*) n from store_versions where node = ?', n['id'])['n']}
+            if self.thumbs:
+                from . import thumbs
+                out['thumb'] = thumbs.has(self, n['account'], n['object'])
         return out
 
     def spaces(self, who: Who) -> list:
@@ -513,6 +518,8 @@ class Store:
                     self._own(who, nid)
             self.db.run('delete from store_uploads where id = ?', u['id'])
         self.changed(u['account'], kind, nid)
+        if self.made:
+            self.made(oid, self.node(nid)['name'])
         return self.info(self.node(nid))
 
     # ---------- reading ----------
@@ -687,6 +694,8 @@ class Store:
                         nid, uid, parent['space'], parent['id'], label, int(name_locked), oid, now, now)
             self._own(who, nid)
         self.changed(uid, 'made', nid)
+        if self.made:
+            self.made(oid, label)
         return self.info(self.node(nid))
 
     # ---------- recent: what an account used lately ----------

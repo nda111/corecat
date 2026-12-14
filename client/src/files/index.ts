@@ -29,6 +29,8 @@ export type Node = {
   role?: 'viewer' | 'editor'; from?: string
   /** (in lists, `get` and `starred`: what this account may know of it) starred by it; a link to it that hasn't ended; shared with someone */
   starred?: boolean; linked?: boolean; shared?: boolean
+  /** it has a small picture (an image, a PDF's first page): files.url(id, { thumb: true }) */
+  thumb?: boolean
 }
 export type Listing = { folder: Node; nodes: Node[]; total: number }
 export type Usage = { used: number; quota: number; spaces: Record<string, number>; trashed: number }
@@ -135,8 +137,9 @@ export function createFiles(app: string, call: Call = (m, p, b) => hub.api(m, p,
 
   /** A short-lived address of the file's own on the server, for the browser itself (a download, a player, a PDF viewer reading its
    *  pages): it doesn't go through the hub, and needs no sign-in. Valid 10 minutes, for that content only */
-  async function url(node: string, o: { version?: string; download?: boolean } = {}): Promise<string> {
-    const r = await ask<{ path: string }>('POST', `/${node}/url`, { version: o.version })
+  async function url(node: string, o: { version?: string; download?: boolean; preview?: boolean; thumb?: boolean } = {}): Promise<string> {
+    // (`thumb`: its small picture (a WebP, 512 px; Node.thumb says whether it has one); `preview`: a look, not a use (not in Recent))
+    const r = await ask<{ path: string }>('POST', `/${node}/url`, { version: o.version, preview: o.preview || undefined, thumb: o.thumb || undefined })
     const server = hub.state.server?.replace(/\/$/, '') ?? ''
     return `${server}${r.path}${o.download ? '?download=1' : ''}`
   }

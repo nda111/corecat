@@ -260,7 +260,7 @@ u = st.begin(drive, name='left', size=3, blocks=cut(b'abc')[0])
 db.run('update store_uploads set expires = ? where id = ?', time.time() - 1, u['upload'])
 check(jobs.expire_uploads(db) == 1, 'an upload left past its day: forgotten')
 out = jobs.run_all(st)
-check(set(out) == {'uploads', 'trash', 'versions', 'gc', 'backup', 'scrub'} and not any('error' in (v if isinstance(v, dict) else {}) for v in out.values()), f'all of them, in a row ({list(out)})')
+check(set(out) == {'uploads', 'trash', 'versions', 'gc', 'backup', 'scrub', 'thumbs'} and not any('error' in (v if isinstance(v, dict) else {}) for v in out.values()), f'all of them, in a row ({list(out)})')
 
 # ---------- moving the blocks to another folder ----------
 from corecat.storage import move as moving  # noqa: E402

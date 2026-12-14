@@ -31,6 +31,29 @@ def install(c):
     app, db, body, config = c.app, c.db, c.body, c.config
     store = Store(db, LocalBlocks(config.store_path), notify=c.notify)
     c.store = store
+    # (the small pictures: kept in the data folder (made again if lost), each made in the background after an upload, one at a time)
+    from ..storage import thumbs
+    import queue
+    store.thumbs = config.data_dir / 'store' / 'thumbs'
+    to_make: queue.Queue = queue.Queue(maxsize=1000)
+
+    def maker():
+        while True:
+            oid, name = to_make.get()
+            try:
+                o = db.one('select * from store_objects where id = ?', oid)
+                if o:
+                    thumbs.make(store, o, name)
+            except Exception as e:
+                print(f'{config.name}: a picture of a file could not be made: {e}')
+    threading.Thread(target=maker, daemon=True).start()
+
+    def made(oid, name):
+        try:
+            to_make.put_nowait((oid, name))
+        except queue.Full:
+            pass  # (the hourly upkeep makes it)
+    store.made = made
     # (a file or folder shared with an account: mail for it, in the mailbox of the app it was shared through (a files app's, or an app
     # with sync's: one with a mailbox), saying what it is; the app's page shows it (MailboxDialog's appMail) and opens it)
     mailboxes = {a.name for a in c.plugins.apps.values() if a.sync or getattr(a, 'drive', False)}
@@ -218,8 +241,11 @@ def install(c):
             (a download, a player, a PDF viewer reading the pages it needs), which doesn't go through the hub"""
             w, d = who(request), await body(request)
             sig = await run(store.sign, w, node, secret(), 10, d.get('version') or None)
-            store.touched(w.uid, node)  # (asked for: to be opened, downloaded or played)
-            return {'path': f'/api/core/files/blob/{sig}', 'expires': int(time.time()) + 600}
+            # (asked for: to be opened, downloaded or played; but a picture (`thumb`), or a look while going through files (`preview`),
+            # isn't a use: Recent isn't filled by a grid scrolled through)
+            if not d.get('thumb') and not d.get('preview'):
+                store.touched(w.uid, node)
+            return {'path': f"/api/core/files/blob/{sig}{'?thumb=1' if d.get('thumb') else ''}", 'expires': int(time.time()) + 600}
 
         @app.patch(base + '/{node}')
         async def change(node: str, request: Request):
@@ -312,11 +338,18 @@ def install(c):
 
     # ---------- signed: straight from the server ----------
     @app.api_route('/api/core/files/blob/{sig}', methods=['GET', 'HEAD'])
-    async def blob(sig: str, request: Request, download: int = 0):
+    async def blob(sig: str, request: Request, download: int = 0, thumb: int = 0):
         try:
             o, n = store.signed(sig, secret())
         except StoreError as e:
             fail(e)
+        if thumb:
+            # (its small picture, if it has one: a WebP the server wrote itself)
+            p = thumbs.path_of(store, o['account'], o['id'])
+            if not p.is_file():
+                raise HTTPException(404, 'no picture of it')
+            return FileResponse(p, media_type='image/webp', headers={'Cache-Control': 'private, max-age=600', 'Referrer-Policy': 'no-referrer',
+                                                                     'X-Content-Type-Options': 'nosniff'})
         return serve(o, n, request, bool(download))
 
     # ---------- links: anyone with one ----------

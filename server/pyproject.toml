@@ -25,6 +25,8 @@ dependencies = [
     "packaging>=23",
     "websockets>=13",
     "rich>=15.0.0",
+    "pillow>=11",          # (thumbnails of images: storage/thumbs.py, in a process of its own)
+    "pypdfium2>=4.30",     # (thumbnails of PDFs, their first page: the same)
 ]
 
 [project.urls]

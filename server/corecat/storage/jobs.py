@@ -123,9 +123,10 @@ def backup(store, limit: int = 5000) -> dict:
 def run_all(store) -> dict:
     """Each job once, in order; one failing doesn't stop the others"""
     out = {}
+    from . import thumbs
     for name, fn in (('uploads', lambda: expire_uploads(store.db)), ('trash', lambda: purge_trash(store)),
                      ('versions', lambda: prune_versions(store)), ('gc', lambda: gc(store)), ('backup', lambda: backup(store)),
-                     ('scrub', lambda: scrub(store))):
+                     ('scrub', lambda: scrub(store)), ('thumbs', lambda: thumbs.missing(store) if store.thumbs else None)):
         try:
             out[name] = fn()
         except Exception as e:

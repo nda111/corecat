@@ -245,6 +245,36 @@ boss.put(f"/api/dbcat/store/{folder['id']}/shares/ann", json={'role': 'editor'})
 check(len(ann.get('/api/dbcat/mail').json()['mail']) == before + 1, 'a role changed: no more mail')
 boss.delete(f"/api/dbcat/store/{folder['id']}/shares/ann")
 
+# ---------- small pictures ----------
+import io as _io  # noqa: E402
+from PIL import Image  # noqa: E402
+pic = _io.BytesIO(); Image.new('RGB', (1600, 900), (29, 95, 191)).save(pic, 'PNG')
+doc = _io.BytesIO(); Image.new('RGB', (600, 800), (211, 21, 16)).save(doc, 'PDF')
+img_node = put(boss, 'dbcat', pic.getvalue(), 'photo.png', type='image/png').json()
+pdf_node = put(boss, 'dbcat', doc.getvalue(), 'paper.pdf', type='application/pdf').json()
+bad_node = put(boss, 'dbcat', b'\x89PNG' + os.urandom(5000), 'broken.png', type='image/png').json()
+for _ in range(100):
+    if all(boss.get(f"/api/dbcat/store/{n['id']}").json().get('thumb') for n in (img_node, pdf_node)):
+        break
+    time.sleep(.2)
+for n, what in ((img_node, 'a picture'), (pdf_node, "a PDF's first page")):
+    info = boss.get(f"/api/dbcat/store/{n['id']}").json()
+    path = boss.post(f"/api/dbcat/store/{n['id']}/url", json={'thumb': True}).json()['path']
+    got = anon.get(path)
+    small = Image.open(_io.BytesIO(got.content)) if got.status_code == 200 else None
+    check(info.get('thumb') is True and got.headers.get('content-type') == 'image/webp' and small and max(small.size) <= 512,
+          f"{what}: a small picture made, by a signed address ({small.size if small else got.status_code})")
+check(abs(Image.open(_io.BytesIO(anon.get(boss.post(f"/api/dbcat/store/{img_node['id']}/url", json={'thumb': True}).json()['path']).content)).size[0] - 512) <= 1, '...512 px at most each way, its shape kept')
+time.sleep(1)
+check(boss.get(f"/api/dbcat/store/{bad_node['id']}").json().get('thumb') is False and boss.get('/api/core/server').status_code == 200,
+      'something only claiming to be a picture: none made, the server fine (read in a process of its own)')
+check(anon.get(boss.post(f"/api/dbcat/store/{bad_node['id']}/url", json={'thumb': True}).json()['path']).status_code == 404, '...and its picture: 404')
+first = boss.get('/api/dbcat/store/recent').json()['nodes'][0]['id']
+boss.post(f"/api/dbcat/store/{img_node['id']}/url", json={'thumb': True}); boss.post(f"/api/dbcat/store/{pdf_node['id']}/url", json={'preview': True})
+check(boss.get('/api/dbcat/store/recent').json()['nodes'][0]['id'] == first, 'a picture, or a look (preview): not counted as a use')
+boss.post(f"/api/dbcat/store/{pdf_node['id']}/url", json={})
+check(boss.get('/api/dbcat/store/recent').json()['nodes'][0]['id'] == pdf_node['id'], 'opened: counted')
+
 # ---------- usage, changes ----------
 use = boss.get('/api/dbcat/store/usage').json()
 check(use['quota'] == 5 * 1024 ** 3 and use['used'] >= len(data) + len(new), f"usage: used, and the 5 GB default ({use['used']})")

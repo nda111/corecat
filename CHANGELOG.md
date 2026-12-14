@@ -57,6 +57,11 @@ goes to version 6 as the server first starts.
   name, ...)` puts a file the server has in the app's space, cut exactly as the browser cuts (`storage/chunk.py`, FastCDC: the same
   blocks, kept once), not held to the quota; the hook `@app.on('store_ready')` gives the plugin the storage once as the server starts,
   in a thread of its own.
+- Small pictures (dbcat's grid): an image made small, a PDF's first page, WebP, 512 px at most each way, made by the server in the
+  background after an upload and by the upkeep (none for locked files, nor videos). Each is read in a process of its own, with a
+  time and memory limit, only the formats named (JPEG, PNG, GIF, WebP; PDF): what an upload may be made to do to a reader stays there.
+  `Node.thumb` says there is one; `files.url(id, { thumb: true })` its signed address. `files.url(id, { preview: true })` (a look while
+  going through files) isn't counted in Recent. corecat-server now needs Pillow and pypdfium2.
 - A refusal from the server's guard (413, 429, 503) can be read by the page that asked (CORS), not seen as "not reached".
 
 **@corecat/client**
