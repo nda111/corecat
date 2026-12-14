@@ -62,6 +62,9 @@ export function ShareUiProvider({ config, children }: { config: ShareUiConfig; c
   return <Context.Provider value={ui}>{children}</Context.Provider>
 }
 
+/** The sharing UI's config if there's a ShareUiProvider around (null if not: a part used on its own, as NodeShareDialog's) */
+export const useShareUiMaybe = () => useContext(Context)
+
 export function useShareUi() {
   const ui = useContext(Context)
   if (!ui) throw new Error('The sharing UI needs a ShareUiProvider around it')

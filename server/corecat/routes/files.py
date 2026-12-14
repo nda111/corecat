@@ -99,10 +99,14 @@ def install(c):
         def who(request: Request) -> Who:
             return Who(c.sync_user(request), name, drive)
 
+        def listed(w, folder, offset=0, limit=500):
+            out = store.list(w, folder, offset, limit)
+            return out | {'nodes': store.marks(w, out['nodes'])}
+
         @app.get(base)
         async def list_root(request: Request, folder: str = '', offset: int = 0, limit: int = 500):
             w = who(request)
-            return await run(store.list, w, folder or None, offset, limit)
+            return await run(listed, w, folder or None, offset, limit)
 
         @app.get(base + '/spaces')
         async def spaces(request: Request):
@@ -118,11 +122,17 @@ def install(c):
 
         @app.get(base + '/trash')
         async def trash(request: Request):
-            return {'nodes': await run(store.trashed, who(request))}
+            w = who(request)
+            return {'nodes': await run(lambda: store.marks(w, store.trashed(w)))}
 
         @app.get(base + '/shared')
         async def shared(request: Request):
-            return {'nodes': await run(store.shared_with, who(request))}
+            w = who(request)
+            return {'nodes': await run(lambda: store.marks(w, store.shared_with(w)))}
+
+        @app.get(base + '/starred')
+        async def starred(request: Request):
+            return {'nodes': await run(store.starred, who(request))}
 
         @app.post(base + '/folders')
         async def mkdir(request: Request):
@@ -160,10 +170,18 @@ def install(c):
         async def get_node(node: str, request: Request):
             w = who(request)
             n = await run(store.need, w, node)
-            out = store.info(n)
+            out = store.marks(w, [store.info(n)])[0]
             if n['kind'] == 'folder':
-                out |= await run(store.list, w, node)
+                out |= await run(listed, w, node)
             return out
+
+        @app.put(base + '/{node}/star')
+        async def star(node: str, request: Request):
+            return await run(store.star, who(request), node, True)
+
+        @app.delete(base + '/{node}/star')
+        async def unstar(node: str, request: Request):
+            return await run(store.star, who(request), node, False)
 
         @app.get(base + '/{node}/content')
         async def content(node: str, request: Request, version: str = '', download: int = 0):

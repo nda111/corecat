@@ -24,6 +24,8 @@ export type Node = {
   made: number; changed: number; trashed: number | null; owner: number
   size?: number; type?: string; locked?: boolean; sha256?: string | null; object?: string; versions?: number
   role?: 'viewer' | 'editor'; from?: string
+  /** (in lists, `get` and `starred`: what this account may know of it) starred by it; a link to it that hasn't ended; shared with someone */
+  starred?: boolean; linked?: boolean; shared?: boolean
 }
 export type Listing = { folder: Node; nodes: Node[]; total: number }
 export type Usage = { used: number; quota: number; spaces: Record<string, number>; trashed: number }
@@ -147,6 +149,10 @@ export function createFiles(app: string, call: Call = (m, p, b) => hub.api(m, p,
     changes: (after: number) => ask<{ changes: Change[]; head: number; more: boolean }>('GET', `/changes${q({ after })}`),
     trash: () => ask<{ nodes: Node[] }>('GET', '/trash').then((r) => r.nodes),
     shared: () => ask<{ nodes: Node[] }>('GET', '/shared').then((r) => r.nodes),
+    /** The account's starred nodes it still reaches, the latest starred first */
+    starred: () => ask<{ nodes: Node[] }>('GET', '/starred').then((r) => r.nodes),
+    /** Starred by this account, or not (any node it reaches); the node as a list shows it */
+    star: (node: string, on = true) => ask<Node>(on ? 'PUT' : 'DELETE', `/${node}/star`),
     mkdir: (name: string, o: { parent?: string; conflict?: 'rename' | 'fail'; sealed?: boolean } = {}) =>
       ask<Node>('POST', '/folders', { parent: o.parent, name, conflict: o.conflict ?? 'fail', name_locked: !!o.sealed }),
     rename: (node: string, name: string, sealed = false) => ask<Node>('PATCH', `/${node}`, { name, name_locked: sealed }),
@@ -162,7 +168,7 @@ export function createFiles(app: string, call: Call = (m, p, b) => hub.api(m, p,
     /** Handed to another app (read, or write), and taken back */
     grant: (node: string, to: string, mode: 'read' | 'write' = 'read') => ask<{ ok: true }>('PUT', `/${node}/grants/${to}`, { mode }),
     ungrant: (node: string, to: string) => ask<{ ok: true }>('DELETE', `/${node}/grants/${to}`),
-    shares: (node: string) => ask<{ shares: { user: number; username: string; name: string; role: string; app: string | null; at: number }[] }>('GET', `/${node}/shares`).then((r) => r.shares),
+    shares: (node: string) => ask<{ shares: Shared[] }>('GET', `/${node}/shares`).then((r) => r.shares),
     share: (node: string, username: string, role: 'viewer' | 'editor' = 'viewer') => ask('PUT', `/${node}/shares/${encodeURIComponent(username)}`, { role }),
     unshare: (node: string, username: string) => ask('DELETE', `/${node}/shares/${encodeURIComponent(username)}`),
     links: (node: string) => ask<{ links: { id: string; expires: number | null; password: boolean; at: number; opened: number }[] }>('GET', `/${node}/links`).then((r) => r.links),
@@ -172,3 +178,21 @@ export function createFiles(app: string, call: Call = (m, p, b) => hub.api(m, p,
   }
 }
 export type Files = ReturnType<typeof createFiles>
+
+/** Someone a node is shared with */
+export type Shared = { user: number; username: string; name: string; role: 'viewer' | 'editor'; app: string | null; at: number; color: string; avatar: string | null }
+/** Who a node is shared with, as @corecat/ui/share's NodeShareDialog asks it (its `backend`): `<NodeShareDialog backend={nodeShares(files, id)} />` */
+export function nodeShares(files: Files, node: string, call: Call = (m, p, b) => hub.api(m, p, b)) {
+  const people = (list: Shared[]) => list.map((s) => ({ id: s.user, username: s.username, name: s.name, avatar: s.avatar, color: s.color, twofa: false, role: s.role }))
+  const now = () => files.shares(node).then(people)
+  return {
+    list: now,
+    add: (username: string, role: 'viewer' | 'editor') => files.share(node, username, role).then(now),
+    setRole: (username: string, role: 'viewer' | 'editor') => files.share(node, username, role).then(now),
+    remove: (username: string) => files.unshare(node, username).then(now),
+    search: async (q: string) => {
+      const r = await call('GET', `/api/core/users/search?${new URLSearchParams({ q })}`)
+      return r.status < 300 ? (r.body as { users: { id: number; username: string; name: string; avatar: string | null; color: string; twofa: boolean }[] }).users : []
+    },
+  }
+}

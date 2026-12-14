@@ -326,6 +326,17 @@ create table store_changes (       -- each account's tree, changed: numbered, fo
     conn.execute('alter table users add column store_quota integer')
 
 
+def _v7(conn):
+    """Stars: an account's own marks on nodes it reaches (its own, an app's, what's shared with it), as a drive's 'starred'"""
+    conn.execute('''create table store_stars (
+  account integer not null references users(id) on delete cascade,
+  node text not null references store_nodes(id) on delete cascade,  -- (purged: its stars with it)
+  at real not null,
+  primary key (account, node)
+)''')
+    conn.execute('create index store_stars_node on store_stars(node)')
+
+
 # Each version's step from the one before (index n takes version n to n + 1). Versions:
 #   1  corecat 1.0.0
 #   2  corecat 1.0.0: users.merged_passwords (moving 1.x servers in)
@@ -334,7 +345,8 @@ create table store_changes (       -- each account's tree, changed: numbered, fo
 #   5  corecat 1.3.0: mail.body, mail.note (mail an app carries)
 #   6  corecat 1.6.0: the storage service (store_*: blocks, objects, nodes, versions, grants, shares, links, uploads, changes;
 #      users.store_quota)
-MIGRATIONS = [_v1, _v2, _v3, _v4, _v5, _v6]
+#   7  corecat 1.6.0: store_stars (an account's starred nodes; apart from 6, which a dev build was already tried on)
+MIGRATIONS = [_v1, _v2, _v3, _v4, _v5, _v6, _v7]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

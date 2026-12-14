@@ -569,8 +569,11 @@ class Store:
 
     def shares(self, who: Who, nid: str) -> list:
         n = self.need(who, nid, 'read')
-        rows = self.db.q('select s.user_id, s.role, s.app, s.at, u.username, u.name from store_shares s join users u on u.id = s.user_id where s.node = ? order by s.at', n['id'])
-        return [{'user': r['user_id'], 'username': r['username'], 'name': r['name'] or '', 'role': r['role'], 'app': r['app'], 'at': r['at']} for r in rows]
+        rows = self.db.q('select s.user_id, s.role, s.app, s.at, u.username, u.name, u.color, u.avatar is not null has_avatar, u.avatar_at from store_shares s '
+                         'join users u on u.id = s.user_id where s.node = ? order by s.at', n['id'])
+        # (each as another account sees them, as core.person: their photo's address, their colour)
+        return [{'user': r['user_id'], 'username': r['username'], 'name': r['name'] or '', 'role': r['role'], 'app': r['app'], 'at': r['at'], 'color': r['color'] or 'purple',
+                 'avatar': f"/api/core/users/{r['user_id']}/avatar?v={int(r['avatar_at'] or 0)}" if r['has_avatar'] else None} for r in rows]
 
     def shared_with(self, who: Who) -> list:
         """What others have shared with this account (their nodes, as they are), for its Shared view"""
@@ -582,6 +585,44 @@ class Store:
             owner = self.db.one('select username from users where id = ?', r['account'])
             out.append(self.info(r) | {'role': r['role'], 'from': owner['username'] if owner else ''})
         return out
+
+    # ---------- stars, and what a list says of each node ----------
+    def star(self, who: Who, nid: str, on: bool = True) -> dict:
+        """Starred by this account (or not): any node it reaches. The change in its feed, for its other pages"""
+        n = self.need(who, nid, 'read')
+        if on:
+            self.db.run('insert or ignore into store_stars (account, node, at) values (?, ?, ?)', who.uid, n['id'], time.time())
+        else:
+            self.db.run('delete from store_stars where account = ? and node = ?', who.uid, n['id'])
+        self.changed(who.uid, 'starred' if on else 'unstarred', n['id'])
+        return self.marks(who, [self.info(self.node(n['id']))])[0]
+
+    def starred(self, who: Who) -> list:
+        """This account's starred nodes it still reaches (not in the trash), the latest starred first. Those it no longer reaches (a
+        share left, a grant taken back) are let go of here"""
+        out, gone = [], []
+        for r in self.db.q('select n.*, s.at star_at from store_stars s join store_nodes n on n.id = s.node where s.account = ? order by s.at desc', who.uid):
+            if self.in_trash(r):
+                continue
+            if self.may(who, r):
+                out.append(self.info(r))
+            elif self.may(Who(who.user, who.app, True), r) is False:  # (not reached by the files app either: gone for this account)
+                gone.append(r['id'])
+        for nid in gone:
+            self.db.run('delete from store_stars where account = ? and node = ?', who.uid, nid)
+        return self.marks(who, out)
+
+    def marks(self, who: Who, infos: list) -> list:
+        """Nodes as a list shows them, with what this account may know of each: `starred` (by it), `linked` (a link to it that hasn't
+        ended), `shared` (with someone)"""
+        ids = [x['id'] for x in infos]
+        if not ids:
+            return infos
+        q = ','.join('?' * len(ids))
+        stars = {r['node'] for r in self.db.q(f'select node from store_stars where account = ? and node in ({q})', who.uid, *ids)}
+        links = {r['node'] for r in self.db.q(f'select distinct node from store_links where node in ({q}) and (expires is null or expires > ?)', *ids, time.time())}
+        shares = {r['node'] for r in self.db.q(f'select distinct node from store_shares where node in ({q})', *ids)}
+        return [x | {'starred': x['id'] in stars, 'linked': x['id'] in links, 'shared': x['id'] in shares} for x in infos]
 
     # ---------- links: anyone with one may read ----------
     def link(self, who: Who, nid: str, expires: float | None = None, password: str | None = None) -> dict:

@@ -25,7 +25,7 @@ import { Select } from '../src/components/select'
 import { Slider } from '../src/components/slider'
 import { Spinner } from '../src/components/spinner'
 import { Loading } from '../src/components/loading'
-import { Sharing } from './share-demo'
+import { NodeSharing, Sharing } from './share-demo'
 import { AccountButton, AccountDialog, type AccountConn } from '../src/account'
 import { confirm, ConfirmHost } from '../src/components/confirm'
 import { AnimatePresence } from 'motion/react'
@@ -472,6 +472,7 @@ function Demo() {
         <Row label="Spinner"><Spinner /></Row>
         <Row label="Loading"><Loadings /></Row>
         <Row label="Sharing"><Sharing /></Row>
+        <Row label="Sharing a file"><NodeSharing /></Row>
         <Row label="Inline row"><InlineRow /></Row>
         <Row label="Account"><AccountDemo /></Row>
         <Row label="Confirm"><Button variant="outline" id="confirm-open" onClick={async () => toast((await confirm({ title: 'Delete this?', text: 'It can’t be brought back.', ok: 'Delete', danger: true })) ? 'Deleted' : 'Kept')}>Ask</Button></Row>

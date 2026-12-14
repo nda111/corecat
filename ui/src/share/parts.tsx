@@ -11,7 +11,7 @@ import { ChangingText } from '../components/changing-text'
 import { ChangingWord } from '../components/select'
 import { pop, transitions } from '../motion'
 import { photoOf, type Person, type Role, type ShareRow } from '@corecat/client/share'
-import { useLive, useShareUi } from './context'
+import { useLive, useShareUi, useShareUiMaybe } from './context'
 import type { WordKey } from './words'
 import './share.css'
 
@@ -50,9 +50,9 @@ export function useTimeAgo() {
 
 /** The text, what `q` matched in it marked */
 export function Marked({ text, q }: { text: string; q: string }) {
-  const { config } = useShareUi()
+  const find = useShareUiMaybe()?.config.find
   if (!q) return <>{text}</>
-  const ranges = config.find ? config.find(text, q) : plainFind(text, q)
+  const ranges = find ? find(text, q) : plainFind(text, q)
   const out: ReactNode[] = []
   let i = 0
   ranges.forEach(([a, b], k) => { out.push(text.slice(i, a), <mark key={k}>{text.slice(a, b)}</mark>); i = b })

@@ -39,6 +39,10 @@ goes to version 6 as the server first starts.
   footer (`GET /api/core/links/<token>/about`; `App(color=(light, dark))` for an app outside the family). No empty room under its box.
 - The admin page's Storage, from the user's first trial: each account's quota picked from the server pages' own menu; "GB" opens a
   number box at its left, from the server's default; the accounts under a heading that says what they are, in a box that scrolls.
+- Stars (dbcat's favourites): an account's own, on any node it reaches (`PUT`/`DELETE …/store/{node}/star`, `GET …/store/starred`,
+  the latest first; in the change feed). Lists, `get`, `shared` and `trash` say of each node `starred`, `linked` (a link that hasn't
+  ended) and `shared` (with someone). The database goes to version 7 (`store_stars`).
+- Who a node is shared with comes with each one's photo and colour.
 - A refusal from the server's guard (413, 429, 503) can be read by the page that asked (CORS), not seen as "not reached".
 
 **@corecat/client**
@@ -48,12 +52,16 @@ goes to version 6 as the server first starts.
   - `upload` cuts a file by its content (FastCDC) and sends only the blocks the server lacks, with progress; begun again, it sends
     only the rest. `seal` locks each block in the browser.
   - `url`: a signed address.
+  - `star`, `starred`; `nodeShares` (NodeShareDialog's backend).
   - `spaces`: the spaces the app reaches, each its root (the files app: My files and every app's).
   - Also `list`, `mkdir`, `rename`, `move`, `copy`, `remove`, `restore`, `purge`, `versions`, `grant`, `share`, `link`, `usage`,
     `changes`.
 
 **@corecat/ui**
 - `themes/dbcat.css`: dbcat's blue.
+- `NodeShareDialog` (`@corecat/ui/share`): a file or folder of the storage shared, as ShareDialog looks and moves (the people found as
+  a name is typed, photos, roles, rows growing in and out), at once rather than by invites; no ShareUiProvider needed. Its backend:
+  `nodeShares(files, id)` from `@corecat/client/files`.
 
 **Tools**
 - `tools/stage`: the release's four files made from the branch checked out, in `~/.cache/csw-studio/stage/corecat/<branch>/`, to try

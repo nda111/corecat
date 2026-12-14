@@ -160,6 +160,27 @@ check(ab.status_code == 404, "a link taken back: whose it was isn't said either"
 lk3 = boss.post(f"/api/bibcat/store/{f['id']}/links", json={}).json()
 ab = anon.get(f"/api/core/links/{lk3['token']}/about").json()
 check(ab['app'] == 'dbcat' and ab['color'] == ['#1d5fbf', '#7aa9ee'], f"a link's page: in its app's look, before any password ({ab})")
+# ---------- stars; what a list says of each node ----------
+check(boss.put(f"/api/dbcat/store/{f['id']}/star").json()['starred'] is True, 'starred')
+boss.put(f"/api/dbcat/store/{folder['id']}/star")
+check([n['id'] for n in boss.get('/api/dbcat/store/starred').json()['nodes']] == [folder['id'], f['id']], 'the starred: the latest first')
+row = next(n for n in boss.get('/api/dbcat/store', params={'folder': folder['id']}).json()['nodes'] if n['id'] == f['id'])
+check(row['starred'] is True and row['linked'] is True and row['shared'] is False, f"in a list: starred, linked (lk3), not shared ({row['starred']}, {row['linked']}, {row['shared']})")
+top = next(n for n in boss.get('/api/dbcat/store').json()['nodes'] if n['id'] == folder['id'])
+check(top['shared'] is False and top['starred'] is True, 'the folder: starred, not shared now')
+check(boss.get(f"/api/dbcat/store/{f['id']}").json()['starred'] is True, 'get: starred too')
+check([n['id'] for n in boss.get('/api/tabcat/store/starred').json()['nodes']] == [f['id']], "tabcat's starred: only what tabcat reaches (the file handed to it)")
+boss.put(f"/api/dbcat/store/{folder['id']}/shares/ann", json={'role': 'viewer'})
+check(next(n for n in boss.get('/api/dbcat/store').json()['nodes'] if n['id'] == folder['id'])['shared'] is True, 'shared: said so')
+check(ann.put(f"/api/dbcat/store/{f['id']}/star").status_code == 200 and [n['id'] for n in ann.get('/api/dbcat/store/starred').json()['nodes']] == [f['id']], "ann stars what's shared with her: her own star")
+check(next(n for n in boss.get('/api/dbcat/store/starred').json()['nodes'] if n['id'] == f['id'])['starred'] is True and len(boss.get('/api/dbcat/store/starred').json()['nodes']) == 2, "(boss's are his)")
+boss.delete(f"/api/dbcat/store/{folder['id']}/shares/ann")
+check(ann.get('/api/dbcat/store/starred').json()['nodes'] == [], 'no longer shared: gone from her starred')
+check(boss.delete(f"/api/dbcat/store/{folder['id']}/star").json()['starred'] is False and len(boss.get('/api/dbcat/store/starred').json()['nodes']) == 1, 'unstarred')
+kinds = [c['kind'] for c in boss.get('/api/dbcat/store/changes', params={'after': 0}).json()['changes']]
+check('starred' in kinds and 'unstarred' in kinds, 'stars in the change feed (other pages told)')
+check(ann.put(f"/api/dbcat/store/{f['id']}/star").status_code == 404, "what she doesn't reach: no star")
+
 # ---------- usage, changes ----------
 use = boss.get('/api/dbcat/store/usage').json()
 check(use['quota'] == 5 * 1024 ** 3 and use['used'] >= len(data) + len(new), f"usage: used, and the 5 GB default ({use['used']})")

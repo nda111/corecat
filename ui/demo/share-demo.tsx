@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react'
 import { createShareLive, shareApi, type Call, type Mail, type Person, type ShareInfo } from '@corecat/client/share'
 import { Button } from '../src/components/button'
-import { MailboxDialog, MailButton, ShareDialog, ShareUiProvider, type ShareUiConfig } from '../src/share'
+import { MailboxDialog, MailButton, NodeShareDialog, ShareDialog, ShareUiProvider, type ShareUiConfig } from '../src/share'
 
 const person = (id: number, username: string, name: string, color: string): Person => ({ id, username, name, avatar: null, color, twofa: false })
 const PEOPLE = [person(2, 'ann', 'Ann Lee', 'teal'), person(3, 'bob', 'Bob Kim', 'amber'), person(4, 'cat', 'Cat Park', 'rose'), person(5, 'dan', '', 'sky')]
@@ -73,5 +73,33 @@ export function Sharing() {
       <MailButton onOpen={() => setOpen('mail')} className="gap-2" />
       <MailboxDialog open={open === 'mail'} onClose={() => setOpen('')} />
     </ShareUiProvider>
+  )
+}
+
+// A file or folder of the server's storage shared (NodeShareDialog): the same people, kept in the page
+export function NodeSharing() {
+  const [open, setOpen] = useState(false)
+  const backend = useMemo(() => {
+    let members: (Person & { role: 'viewer' | 'editor' })[] = []
+    const later = <T,>(x: T) => new Promise<T>((r) => setTimeout(() => r(x), 120))
+    return {
+      list: () => later(members),
+      add: (username: string, role: 'viewer' | 'editor') => {
+        const p = PEOPLE.find((x) => x.username === username)
+        if (!p) return Promise.reject(Object.assign(new Error('no such account'), { status: 404 }))
+        members = [...members.filter((m) => m.username !== username), { ...p, role }]
+        return later(members)
+      },
+      setRole: (username: string, role: 'viewer' | 'editor') => { members = members.map((m) => (m.username === username ? { ...m, role } : m)); return later(members) },
+      remove: (username: string) => { members = members.filter((m) => m.username !== username); return later(members) },
+      search: (q: string) => later(PEOPLE.filter((p) => p.username.includes(q.toLowerCase()) || p.name.toLowerCase().includes(q.toLowerCase()))),
+    }
+  }, [])
+  const lang = new URLSearchParams(location.search).get('lang') === 'ko' ? 'ko' : 'en'
+  return (
+    <>
+      <Button variant="outline" id="demo-node-share" onClick={() => setOpen(true)}>Share a file</Button>
+      <NodeShareDialog open={open} onClose={() => setOpen(false)} name="Holiday photos" lang={lang} backend={backend} />
+    </>
   )
 }
