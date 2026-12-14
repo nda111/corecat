@@ -4,6 +4,14 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.5.1 (2026-12-14)
+
+**@corecat/ui**
+- A scroller pulled past an end by a finger gives again, as before 1.5.0 (a page at its top pulled down, a row at its start pulled
+  across). 1.5.0's telling of which way a touch goes let the browser take the first few px for its own pan, after which the touch
+  couldn't be held. Now a finger pushing out past the end, along the scroller's axis, is held from the first move; a touch going
+  across is still let go (hubcat's report).
+
 ## 1.5.0 (2026-12-14)
 
 From corecat's 58 and 60 (hubcat, the user's request).

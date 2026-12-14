@@ -214,13 +214,18 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
     if (touchY === null || e.touches.length !== 1 || still.matches) return
     const t = e.touches[0]!
     if (!decided) {
-      const along = Math.abs((X ? t.clientX : t.clientY) - (X ? start[0] : start[1])), across = Math.abs((X ? t.clientY : t.clientX) - (X ? start[1] : start[0]))
-      if (Math.max(along, across) < LOCK) return
-      // (across: let go of, for what scrolls that way; along: this one's, from where the finger is now)
+      const way = (X ? t.clientX : t.clientY) - (X ? start[0] : start[1]), along = Math.abs(way), across = Math.abs((X ? t.clientY : t.clientX) - (X ? start[1] : start[0]))
+      if (Math.max(along, across) < LOCK) {
+        // (not told yet; but pushing out past the end it's at, along its axis: held from the browser meanwhile, which would take the
+        // touch for its own pan and leave the rest of it uncancellable: no pull then)
+        if (e.cancelable && along >= across && way && past(-way)) e.preventDefault()
+        return
+      }
+      // (across: let go of, for what scrolls that way)
       if (across > along) { touchY = null; touching = false; return }
+      // (along: this one's, from where the finger started: a pull past the end begins on this very move)
       decided = true
-      touchY = X ? t.clientX : t.clientY
-      return
+      touchY = X ? start[0] : start[1]
     }
     const y = X ? t.clientX : t.clientY, dy = y - touchY
     touchY = y
