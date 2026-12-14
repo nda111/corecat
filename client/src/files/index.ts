@@ -144,7 +144,13 @@ export function createFiles(app: string, call: Call = (m, p, b) => hub.api(m, p,
   /** A locked file, opened in the browser (the vault's key, and the `about` it was locked with): its plain bytes, as a Blob, read
    *  straight from the server and opened block by block as they come. LockedError: another key or `about`, or not a locked file */
   async function openLocked(node: string, key: VaultKey, about: string, o: { version?: string; onProgress?: (done: number, all: number) => void } = {}): Promise<Blob> {
-    const r = await fetch(await url(node, { version: o.version }))
+    const at = await url(node, { version: o.version })
+    // (fetched by this page itself, which an app's CSP must let reach https: (servers are anyone's): so only ever the server this browser
+    // is connected to, at its signed address; nothing of the page's sent with it (no cookie, no referrer), nothing kept, no redirect
+    // followed elsewhere)
+    const server = hub.state.server ? new URL(hub.state.server).origin : null
+    if (!server || new URL(at).origin !== server || !new URL(at).pathname.startsWith('/api/core/files/blob/')) throw new FilesError(0, 'not the server connected')
+    const r = await fetch(at, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error', mode: 'cors' })
     if (!r.ok || !r.body) throw new FilesError(r.status, 'not read')
     const all = +(r.headers.get('content-length') ?? 0)
     return openBlocks(key, about, r.body, (d) => o.onProgress?.(d, all))

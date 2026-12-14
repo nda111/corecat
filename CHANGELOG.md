@@ -47,7 +47,10 @@ goes to version 6 as the server first starts.
   the latest first (`GET …/store/recent`). The database goes to version 8 (`store_recent`).
 - A file or folder shared with an account sends it mail, in the mailbox of the app it was shared through (a files app has a mailbox
   now, as an app with sync does): `{kind: 'store-share', node, name, node_kind, role}`. A role changed sends none.
-- A plain file replaced by a locked version (locked in the browser) loses its plain versions: nothing readable of it stays.
+- A plain file replaced by a locked version (locked in the browser) loses its plain versions: nothing readable of it stays. Its name
+  is locked with it, in the same step (a locked upload with a locked name), and a plain version of a locked file brings its plain name
+  back: never a moment with the content locked and the name not.
+- A file's bytes (a signed address, a link) are kept by no cache (`private, no-store`) and send no referrer.
 - The admin page: the apps the server hosts as cards, three to a row, each with its logo in its colour (light, dark); the number box
   of an account's quota as tall as its menu; less room above "Each account".
 - A refusal from the server's guard (413, 429, 503) can be read by the page that asked (CORS), not seen as "not reached".
@@ -62,7 +65,8 @@ goes to version 6 as the server first starts.
   - `star`, `starred`, `recent`; `nodeShares` (NodeShareDialog's backend).
   - Locked with the vault: `upload(file, { lock: { key, about } })` locks each block in the browser (the same block of the same file
     the same way each time: resumed uploads send only the rest), and the name; `openLocked(node, key, about)` reads it straight from
-    the server and opens it block by block; `sealName`, `openName`.
+    the server and opens it block by block, fetching only from the server this browser is connected to, with no cookie, referrer,
+    cache or redirect (an app's CSP lets its page reach `https:` for this); `sealName`, `openName`.
   - `spaces`: the spaces the app reaches, each its root (the files app: My files and every app's).
   - Also `list`, `mkdir`, `rename`, `move`, `copy`, `remove`, `restore`, `purge`, `versions`, `grant`, `share`, `link`, `usage`,
     `changes`.

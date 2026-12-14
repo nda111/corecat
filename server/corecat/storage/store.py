@@ -416,7 +416,11 @@ class Store:
                 raise StoreError(400, 'not a file')
             if base and n['object'] != base:
                 raise StoreError(409, 'changed meanwhile: a newer version is there')
-            account, parent, name = n['account'], None, n['name']
+            # (a new version keeps its name, but for one way: locked with a locked name (its content and its name locked together, at
+            # once: no moment where the content is locked and the name not), or opened again with a plain one)
+            relabel = bool(name) and ((locked and name_locked) or (not locked and n['name_locked'] and not name_locked))
+            account, parent = n['account'], None
+            name = check_name(name, name_locked) if relabel else n['name']
         else:
             p = self.place(who, parent)
             account, parent = p['account'], p['id']
@@ -427,7 +431,7 @@ class Store:
         self._room(account, sum(s for h, s in {b[0]: b[1] for b in blocks}.items() if h in set(missing)))
         uid, now = _id(), time.time()
         self.db.run('insert into store_uploads (id, account, app, parent, replace, base, name, size, type, locked, sha256, blocks, at, expires) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                    uid, account, who.app, parent, replace, base, json.dumps({'name': name, 'name_locked': bool(name_locked), 'conflict': conflict}),
+                    uid, account, who.app, parent, replace, base, json.dumps({'name': name, 'name_locked': bool(name_locked), 'conflict': conflict, 'relabel': bool(replace) and relabel}),
                     size, str(type)[:100], int(bool(locked)), sha256, json.dumps(blocks), now, now + UPLOAD_HOURS * 3600)
         return {'upload': uid, 'missing': missing}
 
@@ -495,6 +499,9 @@ class Store:
                     self.db.run('update store_nodes set object = ?, changed = ? where id = ?', oid, now, n['id'])
                 else:
                     self._new_version(n, oid)
+                if meta.get('relabel'):
+                    label = meta['name'] if meta['name_locked'] else self._free_name(n['parent'], meta['name'], False, 'rename', but=n['id'])
+                    self.db.run('update store_nodes set name = ?, name_locked = ? where id = ?', label, int(meta['name_locked']), n['id'])
                 nid, kind = n['id'], 'changed'
             else:
                 p = self.node(u['parent'])

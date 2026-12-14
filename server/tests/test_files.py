@@ -120,10 +120,20 @@ boss.post(f"/api/dbcat/store/uploads/{u['upload']}/done", json={})
 check(len(boss.get(f"/api/dbcat/store/{plain1['id']}/versions").json()['versions']) == 1, '(a plain file with a version before)')
 sealed = b'CCBLK001' + os.urandom(40)
 bl, parts = cut(sealed)
-u = boss.post('/api/dbcat/store/uploads', json={'replace': plain1['id'], 'size': len(sealed), 'blocks': bl, 'locked': True}).json()
+u = boss.post('/api/dbcat/store/uploads', json={'replace': plain1['id'], 'size': len(sealed), 'blocks': bl, 'locked': True, 'name': 'v1.SEALEDNAME', 'name_locked': True}).json()
 boss.put(f"/api/dbcat/store/uploads/{u['upload']}/blocks/{bl[0][0]}", content=parts[0], headers={'Content-Type': 'application/octet-stream'})
 done = boss.post(f"/api/dbcat/store/uploads/{u['upload']}/done", json={}).json()
 check(done['locked'] is True and boss.get(f"/api/dbcat/store/{plain1['id']}/versions").json()['versions'] == [], 'locked: its plain versions gone, nothing readable left of it')
+check(done['name_locked'] is True and done['name'] == 'v1.SEALEDNAME', 'its name locked with it, at once (no moment with the content locked and the name not)')
+back = b'open again'
+bl, parts = cut(back)
+u = boss.post('/api/dbcat/store/uploads', json={'replace': plain1['id'], 'size': len(back), 'blocks': bl, 'name': 'to lock.txt'}).json()
+boss.put(f"/api/dbcat/store/uploads/{u['upload']}/blocks/{bl[0][0]}", content=parts[0], headers={'Content-Type': 'application/octet-stream'})
+done = boss.post(f"/api/dbcat/store/uploads/{u['upload']}/done", json={}).json()
+check(done['locked'] is False and done['name_locked'] is False and done['name'] == 'to lock.txt', 'opened again: plain, its plain name back, at once')
+u = boss.post('/api/dbcat/store/uploads', json={'replace': plain1['id'], 'size': len(back), 'blocks': bl, 'name': 'other name.txt'}).json()
+boss.put(f"/api/dbcat/store/uploads/{u['upload']}/blocks/{bl[0][0]}", content=parts[0], headers={'Content-Type': 'application/octet-stream'})
+check(boss.post(f"/api/dbcat/store/uploads/{u['upload']}/done", json={}).json()['name'] == 'to lock.txt', '(a plain new version of a plain file: its name as it was, whatever the upload says)')
 boss.delete(f"/api/dbcat/store/{plain1['id']}")
 
 # ---------- grants, shares ----------
@@ -145,6 +155,9 @@ got = anon.get(s['path'])
 check(got.status_code == 200 and got.content == new, 'a signed address: fetched with no sign-in')
 check(anon.get(s['path'], headers={'Range': 'bytes=0-9'}).content == new[:10], 'with a range (a player seeking, a PDF reading its pages)')
 check(anon.head(s['path']).headers['content-length'] == str(len(new)), 'HEAD: its size')
+hd = anon.head(s['path']).headers
+check(hd['cache-control'] == 'private, no-store' and hd['referrer-policy'] == 'no-referrer' and hd['x-content-type-options'] == 'nosniff',
+      "a file's bytes: kept by no cache, its address told to no other site, never sniffed")
 check(anon.get(s['path'][:-1] + ('0' if s['path'][-1] != '0' else '1')).status_code == 404, 'changed: 404')
 check(boss.post(f"/api/tabcat/store/{folder['id']}/url", json={}).status_code == 404, "for a node the app can't read: 404")
 h = anon.get(s['path'], headers={'Origin': 'http://pdfcat.example', 'Range': 'bytes=0-1'}).headers

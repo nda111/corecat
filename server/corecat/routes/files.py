@@ -66,7 +66,9 @@ def install(c):
     def serve(o: dict, n: dict, request: Request, download: bool):
         size, start, end, status = o['size'], 0, o['size'], 200
         rng = request.headers.get('range')
-        headers = {'Accept-Ranges': 'bytes', 'ETag': f'"{o["id"]}"', 'Cache-Control': 'private, max-age=0, must-revalidate',
+        # (a file's bytes: kept by no cache on the way (private, and its address a signature that ends), its address told to no
+        # other site it links to (no referrer), never sniffed into something that runs)
+        headers = {'Accept-Ranges': 'bytes', 'ETag': f'"{o["id"]}"', 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
                    'X-Content-Type-Options': 'nosniff'}
         if rng:
             m = RANGE.match(rng.strip())
