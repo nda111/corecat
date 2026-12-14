@@ -10,6 +10,8 @@ import { toast } from 'sonner'
 import { Avatar, PALETTE } from '../src/components/avatar'
 import { Button } from '../src/components/button'
 import { Drawer } from '../src/components/drawer'
+import { SideFoot, SideHead, SideRow } from '../src/components/app-sidebar'
+import { Folder as FolderIcon, Languages as LanguagesIcon, Mail as MailIcon2, Star as StarIcon, Trash2 as TrashIcon, UserRound } from 'lucide-react'
 import { useBack } from '../src/lib/back'
 import { FirstConnectDialog } from '../src/first-connect'
 import { Checkbox } from '../src/components/checkbox'
@@ -434,6 +436,7 @@ function Demo() {
         <Row label="Pages"><Pages /><ListInDialog /></Row>
         <Row label="Vault"><Vault /></Row>
         <Row label="Board"><BoardDemo /></Row>
+        <Row label="Sidebar"><SidebarDemo /></Row>
         <Row label="Drawer">
           <Button variant="outline" id="drawer-open" onClick={() => setDrawer(true)}>Open the drawer</Button>
           <Drawer open={drawer} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)} label="Menu">
@@ -536,5 +539,25 @@ function PanelWithBack() {
       <Button variant="outline" id="panel-open" onClick={() => setOpen(true)}>Open a panel</Button>
       {open && <span id="panel" className="text-sm">The app's own panel: Back closes it</span>}
     </>
+  )
+}
+
+// (the apps' one sidebar: its head, the app's own rows, its foot in the one order, as every app has it)
+function SidebarDemo() {
+  const [at, setAt] = useState('files')
+  const lang = (params.get('lang') as 'ko') || 'en'
+  const ko = lang === 'ko'
+  return (
+    <aside id="demo-sidebar" className="bg-sidebar flex h-[520px] w-60 flex-col rounded-lg border p-2">
+      <SideHead logo={<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3" fill="currentColor" /></svg>} name="dbcat" />
+      <div className="flex flex-1 flex-col gap-0.5">
+        {[['files', <FolderIcon key="i" />, ko ? '내 파일' : 'My files'], ['stars', <StarIcon key="i" />, ko ? '즐겨찾기' : 'Favourites'], ['trash', <TrashIcon key="i" />, ko ? '휴지통' : 'Trash']].map(([k, icon, label]) => (
+          <SideRow key={k as string} icon={icon} label={label} active={at === k} onClick={() => setAt(k as string)} />
+        ))}
+      </div>
+      <SideFoot lang={lang} install={() => toast('Install')} mail={<SideRow icon={<MailIcon2 />} label={ko ? '메일함' : 'Mailbox'} />}
+        account={<SideRow icon={<UserRound />} label="Ann Lee" />} language={<SideRow icon={<LanguagesIcon />} label={ko ? '한국어' : 'English'} />}
+        settings={() => toast('Settings')} about={() => toast('About')} />
+    </aside>
   )
 }

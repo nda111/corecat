@@ -77,6 +77,8 @@ goes to version 6 as the server first starts.
 
 **@corecat/ui**
 - `themes/dbcat.css`: dbcat's blue.
+- The apps' one sidebar (`components/app-sidebar`: `SideHead`, `SideRow`, `SideFoot`): the same head, rows and foot in every app, the
+  foot always Install the app, Mailbox, Account, Language, Settings, About (the user's order), in the same words.
 - The account dialog takes `storage` ({used, quota, trashed, uploading}): for an app over the storage with no sync of its own (dbcat),
   what's kept on the server, in the sync's place.
 - A dialog closing keeps its title and words as they were till it's gone (`useKept`, in `lib/kept`): the confirm fades out rather
