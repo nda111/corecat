@@ -22,6 +22,11 @@ The CSW Studio apps' shared components and look (React 19, Tailwind 4, Radix, mo
    export default defineConfig({ plugins: [corecatUi(), react(), tailwindcss()] })
    ```
 
+   With corecat linked from the folder beside it (`file:../../../corecat/ui`, while a version is made), corecat's own development
+   packages (react, motion, vite and their types) sit in its node_modules too, and an app may pick them up twice (pdfcat found it). Keep
+   one of each: `resolve.dedupe: ['react', 'react-dom', 'motion', 'radix-ui', 'sonner']` in the app's Vite config, and in its
+   tsconfig `paths` mapping `react`, `react-dom` and their `@types` to the app's own node_modules. From a release file it doesn't happen.
+
 3. **CSS**: the look, then the app's colour.
 
    ```css
