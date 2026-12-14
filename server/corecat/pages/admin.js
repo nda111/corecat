@@ -411,7 +411,7 @@ async function info() {
   const rows = [
     // (a newer release out: so marked; installed with pip or as a uv tool, and here, it updates and starts again from here; a uv
     // tool on Windows: the installer, run again)
-    ['version', h('span', { class: 'db-where' }, i.version, ...(i.release?.newer ? [
+    ['version', h('span', { class: 'db-where' }, i.version, ...(i.corecat && i.corecat !== i.version ? [h('span', { class: 'muted' }, ` · corecat ${i.corecat}`)] : []), ...(i.release?.newer ? [
       h('span', { class: 'tag accent' }, t('newVersion', { version: i.release.latest })),
       ...updateWay(i),
     ] : []))],
@@ -450,7 +450,9 @@ async function updateServer() {
     for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 1500));
       const v = await fetch('/api/core/server', { cache: 'no-store' }).then((r) => r.json(), () => null);
-      if (v?.version && `v${v.version}` === version) return location.reload();
+      // (the product's version, as the update's tag is; a server from before 1.4.0 says only corecat's)
+      const now = v?.product ?? v?.version;
+      if (now && `v${now}` === version) return location.reload();
     }
     location.reload();
   } catch (err) { toast(err.message); b.disabled = false; b.classList.remove('busy'); }

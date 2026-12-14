@@ -48,7 +48,8 @@ def install(c):
 
     @app.get('/api/core/server')
     def server_info():
-        return {'corecat': True, 'version': __version__, 'signup': db.setting('signup'), 'setup': no_users(),
+        # (`version`: corecat's, as it always was; `product`: the product's (hubcat's), which an update is waited for by)
+        return {'corecat': True, 'version': __version__, 'product': updates.VERSION, 'signup': db.setting('signup'), 'setup': no_users(),
                 'keep': int(db.setting('session_days')) > 0}  # (staying signed in possible: the sign-in page offers it)
 
     # Is a username free? (for signing up: 'valid' and 'free'; asked as often as the API's limit lets)

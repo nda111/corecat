@@ -4,6 +4,29 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.4.0 (2026-12-14)
+
+From corecat's 53 to 57 (bibcat, tabcat and hubcat).
+
+**corecat-server**
+- The admin page shows the product's version (hubcat's, the one installed and updated), corecat's beside it when they differ. Its
+  "Update and restart" waits for the product's version, so the page loads again as soon as the server is back, not after 90 s.
+  `/api/core/server` says it as `product`; its `version` is corecat's, as before.
+
+**@corecat/extension**
+- `keepSites()` and `followSites()` (`@corecat/extension/sites`): the allowed sites' connection scripts are put back after the
+  extension is updated or reloaded, or the browser starts. Chrome keeps the list and the permission but loses the scripts, so an
+  allowed site stopped reaching the extension. They're put in the sites' open tabs too, and a site whose permission is gone is dropped.
+  Call `followSites()` at the top of the background.
+
+**@corecat/ui**
+- The mailbox: an answered invite's buttons, or an app mail's, fade into the word ("Accepted", "Added"), the box's width gliding
+  between them. A row with nothing to do takes no room.
+- `AccountButton` and `MailButton` take a sidebar row's attributes (`data-tip-at`), `labelProps`, and `unstyled` (a plain button for an
+  app that draws its rows). Their names are marked `data-rail-label` for `<Rail>`. `AccountDialog`'s `onSwitch` is called before
+  switching account; what it gives back is called if the hub couldn't.
+- A thing carried in a drag is a copy (`.corecat-lifted`) with its `data-*` and ids until it lands: said in the README, for apps' tests.
+
 ## 1.3.3 (2026-12-13)
 
 **@corecat/ui**

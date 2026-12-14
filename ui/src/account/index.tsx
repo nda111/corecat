@@ -14,7 +14,7 @@
 // `conn` is the app's view of the hub (its hub.ts): `loaded` (the hub was looked for), the hub's state, the account (GET /api/core/me)
 // and the sync's status ('waiting': the first-connect question put off: createSync's LATER).
 import { AlertTriangle, Check, CloudOff, KeyRound, LogOut, Server, Shield, User, UserRoundCog } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react'
 import { accountPage, hub, type HubState } from '@corecat/client'
 import type { SyncStatus } from '@corecat/client/sync'
 import { cn } from 'cn'
@@ -73,8 +73,10 @@ function Photo({ me, name, size, photo, className }: { me: AccountMe | null; nam
 
 // Switching account and disconnecting are the hub's (for every app at once). A hub from before it could do them doesn't answer them:
 // then its own page.
-async function switchAccount(manageUrl: string) {
-  try { await hub.switchAccount() } catch { window.open(manageUrl, '_blank', 'noopener') }
+async function switchAccount(manageUrl: string, before?: () => void | (() => void)) {
+  // (the app's own first: a tab marked as connecting, say; what it gives back undoes it if the hub can't switch)
+  const undo = before?.()
+  try { await hub.switchAccount() } catch { if (typeof undo === 'function') undo(); window.open(manageUrl, '_blank', 'noopener') }
 }
 async function disconnect(manageUrl: string) {
   try { await hub.disconnect() } catch { window.open(manageUrl, '_blank', 'noopener') }
@@ -109,6 +111,9 @@ export type AccountDialogProps = {
   hubName: string
   /** the hub's own page for the connection (where a hub too old to switch or disconnect itself sends the person) */
   manageUrl: string
+  /** just before going to switch account (the tab marked as connecting, say, so the page come back to waits for the data); what it gives
+   *  back is called if the hub couldn't switch (that mark taken away) */
+  onSwitch?: () => void | (() => void)
   /** the first-connect question put off (sync 'waiting'): asked again ("Choose now"); none: no button */
   onAskAgain?: () => void
   /** shown with the sync (none: no sync line) */
@@ -167,7 +172,7 @@ function Body(p: AccountDialogProps) {
       )}
       {p.children}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" id="account-switch" onClick={(e) => { closeAtOnce(e, onClose); void switchAccount(p.manageUrl) }}><UserRoundCog />{w('switch')}</Button>
+        <Button type="button" variant="outline" size="sm" id="account-switch" onClick={(e) => { closeAtOnce(e, onClose); void switchAccount(p.manageUrl, p.onSwitch) }}><UserRoundCog />{w('switch')}</Button>
         {/* (asked once more: every app lets go) */}
         <Button type="button" variant="ghost" size="sm" id="account-disconnect" className="text-destructive" onClick={async () => {
           const ask = p.confirm ?? corecatConfirm
@@ -195,24 +200,37 @@ export function AccountDialog(p: AccountDialogProps) {
   )
 }
 
+/** What a sidebar row of the app's own takes: its attributes on the button (`data-tip-at`, say), the name's (`labelProps`; the name is
+ *  always `data-rail-label`, for <Rail>'s fade), and `unstyled`: a plain button, the app's row drawing it all (no Button look under it) */
+export type RowProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'children'> & {
+  labelClassName?: string
+  labelProps?: HTMLAttributes<HTMLSpanElement> & Record<`data-${string}`, string | undefined>
+  unstyled?: boolean
+} & Record<`data-${string}`, string | undefined>
+
+/** A row's button: corecat's ghost Button, or, `unstyled`, a plain one */
+export function RowButton({ unstyled, className, ...rest }: Omit<RowProps, 'labelClassName' | 'labelProps'> & { onClick?: () => void; children: ReactNode }) {
+  return unstyled ? <button type="button" className={className} {...rest} /> : <Button variant="ghost" className={className} {...rest} />
+}
+
 /** The account's button: its name and photo when connected ("Account" when not), a dot when the sync or the server is in trouble; shown
  *  once the hub is there. `labelClassName`: the name's (a rail folding its words away, say) */
-export function AccountButton({ conn: c, lang, photo, onOpen, words, className, labelClassName, id = 'btn-account' }: {
+export function AccountButton({ conn: c, lang, photo, onOpen, words, labelClassName, labelProps, id = 'btn-account', ...rest }: {
   conn: AccountConn; lang: AccountLang; photo: (me: AccountMe | null) => Promise<string | null>; onOpen: () => void
-  words?: AccountWords; className?: string; labelClassName?: string; id?: string
-}) {
+  words?: AccountWords; id?: string
+} & RowProps) {
   const w = wordsOf(lang, words)
   if (!c.loaded || !c.hub.hub) return null
   const name = c.hub.server ? nameOf(c) : ''
   return (
-    <Button id={id} variant="ghost" className={className} data-connected={c.hub.server ? '' : undefined} data-sync={c.sync} data-trouble={trouble(c) ? '' : undefined}
+    <RowButton id={id} {...rest} data-connected={c.hub.server ? '' : undefined} data-sync={c.sync} data-trouble={trouble(c) ? '' : undefined}
       aria-label={name || w('account')} title={c.hub.server ? [name, c.me?.username !== name ? c.me?.username : ''].filter(Boolean).join('\n') : w('account')} onClick={onOpen}>
       {/* (as big as the app's other icons beside it: --side-icon, 16px by default) */}
       <span className="corecat-side-icon relative grid shrink-0 place-items-center">
         {c.hub.server ? <Photo me={c.me} name={name} size={16} photo={photo} /> : <User />}
         {trouble(c) && <span className="bg-destructive ring-background absolute -top-0.5 -right-0.5 size-2 rounded-full ring-2" data-sync-dot="" />}
       </span>
-      <span className={labelClassName}>{name || w('account')}</span>
-    </Button>
+      <span data-rail-label="" {...labelProps} className={cn(labelClassName, labelProps?.className)}>{name || w('account')}</span>
+    </RowButton>
   )
 }

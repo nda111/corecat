@@ -5,7 +5,7 @@ import { Mail as MailSym, Users } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
 import { Avatar as Person_ } from '../components/avatar'
-import { Button } from '../components/button'
+import { RowButton, type RowProps } from '../account'
 import { CountBadge } from '../components/badge'
 import { ChangingText } from '../components/changing-text'
 import { ChangingWord } from '../components/select'
@@ -82,13 +82,13 @@ export function MailIcon({ className }: { className?: string }) {
 }
 
 /** A button that opens the mailbox: its icon with the badge, and its name (`labelClassName`: the name's, a rail folding it away, say) */
-export function MailButton({ onOpen, className, labelClassName, id = 'btn-mail' }: { onOpen: () => void; className?: string; labelClassName?: string; id?: string }) {
+export function MailButton({ onOpen, labelClassName, labelProps, id = 'btn-mail', ...rest }: { onOpen: () => void; id?: string } & RowProps) {
   const { w, wn } = useShareUi(), n = useMailCount()
   return (
-    <Button id={id} type="button" variant="ghost" className={className} onClick={onOpen} aria-label={n ? `${w('mail.title')}: ${wn('mail.badge', n)}` : w('mail.title')}>
+    <RowButton id={id} {...rest} onClick={onOpen} aria-label={n ? `${w('mail.title')}: ${wn('mail.badge', n)}` : w('mail.title')}>
       <MailIcon />
-      <span className={labelClassName}>{w('mail.title')}</span>
-    </Button>
+      <span data-rail-label="" {...labelProps} className={cn(labelClassName, labelProps?.className)}>{w('mail.title')}</span>
+    </RowButton>
   )
 }
 

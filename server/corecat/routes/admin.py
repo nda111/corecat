@@ -196,7 +196,8 @@ def install(c):
     def info(request: Request):
         need_admin(request)
         return {
-            'version': __version__,
+            # (the product's version, the one installed and updated (hubcat's); corecat's beside it)
+            'version': updates.VERSION, 'corecat': __version__,
             'data_dir': str(config.data_dir),
             'db_bytes': config.db_path.stat().st_size if config.db_path.exists() else 0,
             'db_path': str(config.db_path),

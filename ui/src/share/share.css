@@ -47,8 +47,12 @@
 .mail-line { line-height: 1.4; overflow-wrap: anywhere; }
 .mail-ws { font-weight: 600; white-space: nowrap; }
 .mail-when { font-size: calc(12px * var(--fs, 1)); color: var(--muted-foreground); }
-.mail-acts { position: relative; flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
-.mail-acts:empty { display: none; }
+.mail-acts { position: relative; flex: none; display: flex; justify-content: flex-end; overflow: hidden; margin: -3px; padding: 3px; box-sizing: content-box; }
+/* (what's there now sets the width; what was fades out over it, placed by motion's popLayout) */
+.mail-acts-in { display: flex; width: max-content; }
+.mail-acts-now { display: flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+.mail-acts-now:empty { display: none; }
+.mail-acts:has(> .mail-acts-in > .mail-acts-now:only-child:empty) { display: none; }
 .mail-answer { font-size: calc(12px * var(--fs, 1)); color: var(--muted-foreground); white-space: nowrap; }
 .mail-answer.accepted { color: var(--primary); }
 .mail-answer.done { color: var(--primary); }

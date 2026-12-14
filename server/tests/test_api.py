@@ -711,6 +711,15 @@ check(sa.post('/api/bibcat/mail/delete', json={'ids': [m['id']]}).json()['ids'] 
 
 # the rest
 check([(a['name'], a['on']) for a in c.get('/api/core/admin/info').json()['apps']] == [('tabcat', True), ('bibcat', True)], 'info tells the apps here')
+# (a product's version, hubcat's, apart from corecat's: shown on the admin page, and what an update is waited for by)
+from corecat import updates as U, __version__ as CV
+was = U.VERSION
+U.configure(version='9.9.9')
+got = c.get('/api/core/admin/info').json()
+check(got['version'] == '9.9.9' and got['corecat'] == CV, f"the admin's info: the product's version, corecat's beside it ({got['version']}, {got['corecat']})")
+got = c.get('/api/core/server').json()
+check(got['product'] == '9.9.9' and got['version'] == CV, f"/api/core/server: corecat's version as before, the product's too ({got})")
+U.VERSION = was
 check(c.get('/api/core/admin/backup').content[:15] == b'SQLite format 3', 'the backup is the database')
 check(c.get('/../config.toml').status_code == 404 and c.get('/%2e%2e/corecat.db').status_code == 404 and c.get('/_server/..%2Fdb.py').status_code == 404,
       "no files of the data folder, nor of the server's own, but its pages'")

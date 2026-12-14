@@ -98,6 +98,18 @@ try:
             got = sp.evaluate("ask('open', { url: 'https://a.example/' })")
             check(got == {'via': 'extension', 'caps': ['hello', 'open'], 'got': {'ok': True, 'type': 'open', 'opened': 'https://a.example/'}},
                   f"@corecat/client's family: found, asked, answered, as from *.ghyeok.com ({got})")
+            # (the extension updated or reloaded: its registered script gone, the site still allowed; keepSites puts it back, in the
+            # open tab too)
+            ap.click('#lose')
+            check(until(lambda: json.loads(ap.inner_text('#out') or 'null').get('left') == 0, 10), '(its scripts lost, as an update does)')
+            sp.reload(); sp.wait_for_function('!!window.state')
+            check(sp.evaluate('state()') == 'needs-allow', "lost: the site's page doesn't reach it, though it's still allowed")
+            ap.click('#keep')
+            out = until(lambda: json.loads(ap.inner_text('#out') or 'null').get('kept'), 10) and json.loads(ap.inner_text('#out'))
+            check(out and out['kept'] == [SITE] and out['registered'] == 1, f'keepSites: the site kept, its script registered again ({out})')
+            check(until(lambda: sp.evaluate('state()') == 'ready', 5), "and put in its tab open now: reached without loading it again ('ready')")
+            sp.reload(); sp.wait_for_function('!!window.state')
+            check(sp.evaluate('state()') == 'ready', "loaded again: reached ('ready')")
             other = ctx.new_page(); other.goto(f'{SRV}/login')  # (127.0.0.1 too, another port: its script there, but not allowed)
             got = other.evaluate("""new Promise((done) => {
                 addEventListener('message', (e) => { if (e.data?.corecat === 'family-answer') done(e.data.answer) })

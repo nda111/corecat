@@ -283,7 +283,7 @@ function AccountDemo() {
   const photo = async () => null
   return (
     <>
-      <AccountButton conn={conn} lang="en" photo={photo} onOpen={() => setOpen(true)} className="gap-2" />
+      <AccountButton conn={conn} lang="en" photo={photo} onOpen={() => setOpen(true)} className="gap-2" data-tip-at="side" />
       <Button variant="outline" id="account-toggle" onClick={() => setOn((x) => !x)}>{on ? 'Disconnected' : 'Connected'}</Button>
       <AccountDialog open={open} onClose={() => setOpen(false)} conn={conn} lang="en" app="demo" intro="The demo keeps your data in this browser. Connect it to your server to have it in all your browsers."
         photo={photo} onConnect={() => toast('To the hub…')} hubName="hubcat.ghyeok.com" manageUrl="#" sync onAskAgain={() => toast('Asked again')} />

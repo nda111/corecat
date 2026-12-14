@@ -53,6 +53,10 @@ export default defineContentScript({ registration: 'runtime', main: () => runBri
 import { allowedSites, allowSite, disallowSite, siteAsked } from '@corecat/extension/sites'
 await allowSite(siteAsked()!)              // the browser asks the person; then registered, kept across restarts
 await allowedSites(); await disallowSite(origin)   // listed, and taken back (the extension's settings)
+// the background, at its top: the scripts put back after an update or a reload (Chrome loses those registered at run time), and
+// into the allowed sites' tabs open then
+import { followSites } from '@corecat/extension/sites'
+followSites()
 ```
 
 Merging SITE_PERMISSIONS with SERVER_PERMISSIONS: join their lists (`permissions`, `optional_host_permissions`).

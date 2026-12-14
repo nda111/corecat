@@ -3,11 +3,10 @@
 // has been open with it in; read mail has a darker row from the next time it opens (which were read is noted as it opens).
 import { AnimatePresence, motion } from 'motion/react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Button } from '../components/button'
 import { Checkbox } from '../components/checkbox'
-import { CrossFade } from '../components/cross-fade'
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from '../components/dialog'
 import { ScrollArea, type ScrollAreaHandle } from '../components/scroll-area'
 import { slide, transitions } from '../motion'
@@ -187,6 +186,29 @@ export function MailboxDialog({ open, onClose }: { open: boolean; onClose: () =>
   )
 }
 
+/**
+ * What can be done with a mail, or what was: answered, its buttons fade into the word ("Accepted"), as the app's other swaps fade
+ * (transitions.base), the box's width gliding from the buttons' to the word's, the row's words beside it going along.
+ */
+function Acts({ of, children }: { of: string; children: ReactNode }) {
+  const inner = useRef<HTMLDivElement>(null), [width, setWidth] = useState<number | 'auto'>('auto')
+  useLayoutEffect(() => {
+    const measure = () => { if (inner.current) setWidth(inner.current.offsetWidth) }, seen = new ResizeObserver(measure)
+    measure()
+    seen.observe(inner.current!)
+    return () => seen.disconnect()
+  }, [])
+  return (
+    <motion.div className="mail-acts" initial={false} animate={{ width }} transition={transitions.base}>
+      <div ref={inner} className="mail-acts-in">
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.div key={of} className="mail-acts-now" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.base}>{children}</motion.div>
+        </AnimatePresence>
+      </div>
+    </motion.div>
+  )
+}
+
 type RowProps = {
   m: Mail; read: boolean; picked: boolean; busy: boolean
   onRead: () => void; onPick: (on: boolean) => void; onAnswer: (accept: boolean) => void; onDelete: () => void
@@ -217,7 +239,7 @@ function Row({ m, read, picked, busy, onRead, onPick, onAnswer, onAct, onDelete 
         {m.kind === 'app' && m.note ? <span className="mail-note">{m.note}</span> : null}
         <span className="mail-when">{ago(m.at * 1000)}</span>
       </span>
-      <CrossFade of={`${m.answer}`} className="mail-acts">
+      <Acts of={`${m.answer}`}>
         {m.kind === 'app' ? (
           m.answer ? <span className={`mail-answer done`} data-answer={m.answer}>{own?.done?.(m.answer) ?? w('mail.done')}</span>
             : own?.act ? <Button type="button" size="sm" className="mail-act" style={still} onClick={() => onAct(own.act!.run)}>{own.act.label}</Button> : null
@@ -229,7 +251,7 @@ function Row({ m, read, picked, busy, onRead, onPick, onAnswer, onAct, onDelete 
             <Button type="button" size="sm" variant="outline" className="mail-decline" style={still} onClick={() => onAnswer(false)}>{w('mail.decline')}</Button>
           </>
         )}
-      </CrossFade>
+      </Acts>
       {ok && (
         <Button type="button" variant="ghost" size="icon-xs" className="mail-x" title={w('mail.delete')} aria-label={w('mail.delete')} onClick={onDelete}><X /></Button>
       )}
