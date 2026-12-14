@@ -216,6 +216,15 @@ class Store:
                     'versions': self.db.one('select count(*) n from store_versions where node = ?', n['id'])['n']}
         return out
 
+    def spaces(self, who: Who) -> list:
+        """The spaces this app reaches, each its root folder and the bytes in it: the files app, the person's own files and every app's
+        that has one; another app, its own"""
+        uid = who.uid
+        names = ['files'] + sorted(r['space'] for r in self.db.q(
+            "select distinct space from store_nodes where account = ? and parent is null and space like 'apps/%'", uid)) if who.drive else [f'apps/{who.app}']
+        use = self.usage(uid)['spaces']
+        return [{'space': s, 'root': self.info(self.root(uid, s)), 'bytes': use.get(s, 0)} for s in names]
+
     def list(self, who: Who, folder: str | None, offset: int = 0, limit: int = 500) -> dict:
         f = self.need(who, folder, 'read') if folder else self.place(who, None)
         if f['kind'] != 'folder':

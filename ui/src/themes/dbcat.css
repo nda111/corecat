@@ -1,0 +1,7 @@
+/* dbcat's colour: a blue of its own. Import after styles.css: @import "@corecat/ui/styles.css"; @import "@corecat/ui/themes/dbcat.css"; */
+:root {
+  --primary: light-dark(#1d5fbf, #7aa9ee);
+  --action: light-dark(#2a6fd2, #8bb5f1);
+  --action-hover: light-dark(#1d5fbf, #a9c9f5);
+  --selected: light-dark(#dde8f8, #1b2a41);
+}

@@ -1,4 +1,4 @@
-// Each component of @corecat/ui once, in the colours of the app asked for (?app=pdfcat|bibcat|tabcat; none: the hub's), light or
+// Each component of @corecat/ui once, in the colours of the app asked for (?app=pdfcat|bibcat|tabcat|dbcat; none: the hub's), light or
 // dark (?mode=dark): to look at, and for Playwright to photograph beside the apps' own screens.
 import './demo.css'
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react'
@@ -47,6 +47,7 @@ const params = new URLSearchParams(location.search)
 const app = params.get('app')
 if (app === 'pdfcat') await import('../src/themes/pdfcat.css')
 if (app === 'bibcat') await import('../src/themes/bibcat.css')
+if (app === 'dbcat') await import('../src/themes/dbcat.css')
 if (app === 'tabcat') await import('../src/themes/tabcat.css')
 if (params.get('mode')) document.documentElement.dataset.theme = params.get('mode')!
 setApp(app || 'hub')

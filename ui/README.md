@@ -26,7 +26,7 @@ The CSW Studio apps' shared components and look (React 19, Tailwind 4, Radix, mo
 
    ```css
    @import "@corecat/ui/styles.css";
-   @import "@corecat/ui/themes/pdfcat.css";   /* or bibcat, tabcat; none: the hub's neutral ink */
+   @import "@corecat/ui/themes/pdfcat.css";   /* or bibcat, tabcat, dbcat; none: the hub's neutral ink */
    ```
 
    `styles.css` brings Tailwind, tells it to look in the components (`@source`), and sets the colours, radii, the dark theme (`data-theme` on `<html>`, else the system's) and hover only where something hovers (`data-touch` on `<html>` for phones).

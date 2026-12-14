@@ -101,6 +101,10 @@ def install(c):
             w = who(request)
             return await run(store.list, w, folder or None, offset, limit)
 
+        @app.get(base + '/spaces')
+        async def spaces(request: Request):
+            return {'spaces': await run(store.spaces, who(request))}
+
         @app.get(base + '/usage')
         async def usage(request: Request):
             return store.usage(who(request).uid)

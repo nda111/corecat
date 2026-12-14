@@ -1,6 +1,6 @@
 // The CSW Studio apps and the hub: where each is, and its Chrome extension (for family protocol 1, when there's no server
 // and no tab of it open). One place for these, for every app and the hub to read.
-export type AppName = 'tabcat' | 'pdfcat' | 'bibcat'
+export type AppName = 'tabcat' | 'pdfcat' | 'bibcat' | 'dbcat'
 
 export type App = {
   name: AppName
@@ -14,6 +14,7 @@ export const APPS: Record<AppName, App> = {
   tabcat: { name: 'tabcat', origin: 'https://tabcat.ghyeok.com', extensions: ['ojkddimicblompbmfelkfocpgmeflaib', 'hfokoomgbkgbhioifhmcdgnkblnaidhl'] },
   pdfcat: { name: 'pdfcat', origin: 'https://pdfcat.ghyeok.com', extensions: ['bpbdkmakflggdmadmhpgodbfncgbfacb'] },
   bibcat: { name: 'bibcat', origin: 'https://bibcat.ghyeok.com', extensions: [] }, // (refused by the store: the account's extension limit)
+  dbcat: { name: 'dbcat', origin: 'https://dbcat.ghyeok.com', extensions: [] }, // (the files app, 1.6.0: the server's storage)
 }
 
 /** The hub: its pages (/connect, /connected, /account) and the iframe every app page puts in (/hub/) */

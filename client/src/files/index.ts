@@ -141,6 +141,8 @@ export function createFiles(app: string, call: Call = (m, p, b) => hub.api(m, p,
     },
     list: (folder?: string, o: { offset?: number; limit?: number } = {}) => ask<Listing>('GET', q({ folder, offset: o.offset, limit: o.limit })),
     get: (node: string) => ask<Node & Partial<Listing>>('GET', `/${node}`),
+    /** The spaces this app reaches (the files app: My files and each app's; another app: its own), each its root and its bytes */
+    spaces: () => ask<{ spaces: { space: string; root: Node; bytes: number }[] }>('GET', '/spaces').then((r) => r.spaces),
     usage: () => ask<Usage>('GET', '/usage'),
     changes: (after: number) => ask<{ changes: Change[]; head: number; more: boolean }>('GET', `/changes${q({ after })}`),
     trash: () => ask<{ nodes: Node[] }>('GET', '/trash').then((r) => r.nodes),

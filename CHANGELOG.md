@@ -38,12 +38,18 @@ goes to version 6 as the server first starts.
 - A refusal from the server's guard (413, 429, 503) can be read by the page that asked (CORS), not seen as "not reached".
 
 **@corecat/client**
+- dbcat, the files app, is one of the apps (`APPS.dbcat`: dbcat.ghyeok.com). An app with a `Record<AppName, …>` of its own gives it
+  an entry.
 - `@corecat/client/files`, `createFiles(app)`:
   - `upload` cuts a file by its content (FastCDC) and sends only the blocks the server lacks, with progress; begun again, it sends
     only the rest. `seal` locks each block in the browser.
   - `url`: a signed address.
+  - `spaces`: the spaces the app reaches, each its root (the files app: My files and every app's).
   - Also `list`, `mkdir`, `rename`, `move`, `copy`, `remove`, `restore`, `purge`, `versions`, `grant`, `share`, `link`, `usage`,
     `changes`.
+
+**@corecat/ui**
+- `themes/dbcat.css`: dbcat's blue.
 
 **Tools**
 - `tools/stage`: the release's four files made from the branch checked out, in `~/.cache/csw-studio/stage/corecat/<branch>/`, to try

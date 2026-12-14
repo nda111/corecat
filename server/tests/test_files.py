@@ -152,6 +152,9 @@ check(boss.get(f"/api/dbcat/store/{folder['id']}/links").json()['links'][0]['ope
 boss.delete(f"/api/dbcat/store/links/{lk['id']}")
 check(anon.get(f"/api/core/links/{lk['token']}", headers={'X-Link-Password': 'open sesame'}).status_code == 404, 'taken back: 404')
 
+sp = boss.get('/api/dbcat/store/spaces').json()['spaces']
+check([x['space'] for x in sp][:1] == ['files'] and 'apps/bibcat' in [x['space'] for x in sp], f"the files app: every space there is ({[x['space'] for x in sp]})")
+check([x['space'] for x in boss.get('/api/bibcat/store/spaces').json()['spaces']] == ['apps/bibcat'], 'bibcat: its own')
 # ---------- usage, changes ----------
 use = boss.get('/api/dbcat/store/usage').json()
 check(use['quota'] == 5 * 1024 ** 3 and use['used'] >= len(data) + len(new), f"usage: used, and the 5 GB default ({use['used']})")
