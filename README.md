@@ -28,7 +28,7 @@ corecat is what [tabcat](https://github.com/nda111/tabcat), [pdfcat](https://git
 its look again. It's a framework: nothing in it runs by itself. [hubcat](https://github.com/nda111/hubcat) puts it together with the
 apps into one server, and into the hub at hubcat.ghyeok.com.
 
-*Small tools. Big purrpose.* It's one of the CSW Studio family: [tabcat](https://github.com/nda111/tabcat) keeps your tabs,
+It's one of the CSW Studio family: [tabcat](https://github.com/nda111/tabcat) keeps your tabs,
 [pdfcat](https://github.com/nda111/pdfcat) reads and edits PDFs, [bibcat](https://github.com/nda111/bibcat) keeps your papers, and
 [hubcat](https://github.com/nda111/hubcat) is the server they share.
 
