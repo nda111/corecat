@@ -128,5 +128,6 @@ English and Korean only.
 
 ## Licence
 
-[AGPL-3.0-only](LICENSE), as the apps. The fonts are under the SIL Open Font License 1.1 (their licences beside them, in
-`ui/src/fonts/`).
+© 2026 Yu Geunhyeok. [AGPL-3.0-only](LICENSE).
+
+The fonts are under the SIL Open Font License 1.1 (their licences beside them, in `ui/src/fonts/`).
