@@ -680,6 +680,8 @@ select:hover { border-color: color-mix(in srgb, var(--border), var(--text) 18%);
 
 /* a link to files (link.html): what's in a folder, a row each */
 .link-card h1 { word-break: break-word; }
+.card.link-card:not(.wide) { max-width: 520px; }
+#ask .row { margin-top: 14px; }
 .link-crumbs { margin-bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .link-list { list-style: none; margin: 14px 0 0; padding: 0; border-top: 1px solid var(--border); }
 .link-item { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); min-height: 44px; }
@@ -687,9 +689,14 @@ select:hover { border-color: color-mix(in srgb, var(--border), var(--text) 18%);
 
 /* the admin's storage: an account's quota, picked, and its GB beside it */
 .store-pick { flex-wrap: nowrap; justify-content: flex-end; }
-#store-accounts select { margin: 0; width: auto; min-width: 150px; }
-.store-gb-wrap .stepper { width: 120px; }
+.store-gb-wrap { display: inline-flex; }
+.store-gb-wrap .stepper { width: 110px; }
 .store-gb-wrap[hidden] { display: none; }
+.store-pick-btn { min-width: 132px; display: inline-flex; justify-content: space-between; align-items: center; gap: 8px; }
+.store-pick-btn .chev { font-size: 11px; opacity: .6; }
+.sub-title { font-size: 14px; margin: 18px 0 2px; }
+/* (the accounts: as many as there are, in a box of their own that scrolls, not a page growing without end) */
+.store-accounts-box { max-height: 340px; overflow: auto; margin-top: 8px; border-top: 1px solid var(--border); overscroll-behavior: contain; }
 .fields .store-unlimited { margin-bottom: 14px; }
 .field-title { font-weight: 600; margin: 4px 0 6px; }
 .store-where { gap: 6px; margin: -4px 0 10px; }

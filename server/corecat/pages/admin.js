@@ -437,27 +437,58 @@ async function storage() {
   if (m.running) storeWatch = setTimeout(() => storage().catch(() => {}), 1000); // (how far it's got, each second, till it's done)
   const j = s.jobs;
   $('#store-last').textContent = j ? t('storeLast', { when: date(j.at) }) + (j.scrub?.bad_total ? ` · ${t('storeBad', { n: j.scrub.bad_total })}` : '') : '';
-  $('#store-accounts').replaceChildren(...s.accounts.map((a) => {
-    const own = a.own_quota;
-    const mode = own == null ? 'default' : own < 0 ? 'none' : 'gb';
-    const gb = h('input', { type: 'text', min: '0', class: 'store-gb', value: mode === 'gb' ? Math.round(own / GB) : '', 'aria-label': t('storeQuotaOf', { name: a.username }) });
+  const defaultGb = s.settings.store_quota >= 0 ? Math.round(s.settings.store_quota / GB) : 5;
+  await flip($('#store-accounts'), () => $('#store-accounts').replaceChildren(...s.accounts.map((a) => storeRow(a, defaultGb))));
+}
+// An account's row, kept from one look to the next (its number box mid-typing, its animations): its use, and its own quota, picked
+// from corecat's menu (the server's default, so many GB, or none); "GB" opens a number box at its left, starting at the server's default
+const storeRows = new Map();
+const QUOTA_MODES = () => [['default', t('storeDefault')], ['gb', t('storeCustom')], ['none', t('storeUnlimited')]];
+const modeLabel = (m) => QUOTA_MODES().find(([v]) => v === m)[1];
+function storeRow(a, defaultGb) {
+  let r = storeRows.get(a.id);
+  const own = a.own_quota, mode = own == null ? 'default' : own < 0 ? 'none' : 'gb';
+  if (!r) {
+    const gb = h('input', { type: 'text', class: 'store-gb', min: '0', 'aria-label': t('storeQuotaOf', { name: a.username }) });
     const gbWrap = h('span', { class: 'store-gb-wrap', hidden: mode !== 'gb' }, gb);
-    stepper(gb, { delay: STEP_DELAY });
-    const pick = h('select', { 'aria-label': t('storeQuotaOf', { name: a.username }) },
-      ...[['default', t('storeDefault')], ['gb', t('storeCustom')], ['none', t('storeUnlimited')]].map(([v, l]) => h('option', { value: v, selected: v === mode }, l)));
-    const put = (quota) => api(`admin/users/${a.id}/quota`, { method: 'PUT', body: { quota } }).then(storage, (err) => { clearTimeout(storeFade); say($('#store-msg'), err.message, 'error'); });
-    pick.addEventListener('change', () => {
-      gbWrap.hidden = pick.value !== 'gb';
-      if (pick.value === 'gb') { gb.value = a.quota >= 0 ? Math.round(a.quota / GB) : 5; gb.focus(); gb.select(); } // (saved once its number's in)
-      else put(pick.value === 'none' ? -1 : null);
-    });
+    const step = stepper(gb, { delay: STEP_DELAY });
+    const label = h('span', { class: 'lbl' }, modeLabel(mode));
+    const pick = h('button', { type: 'button', class: 'btn small store-pick-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': t('storeQuotaOf', { name: a.username }) },
+      label, h('span', { class: 'chev', 'aria-hidden': 'true' }, '▾'));
+    const use = h('td', { class: 'muted small' });
+    r = { a, mode, gb, gbWrap, step, label, pick, use, defaultGb, tr: h('tr', { 'data-key': `store${a.id}` }, h('td', {}, a.username), use, h('td', {}, h('div', { class: 'row store-pick' }, gbWrap, pick))) };
+    if (mode === 'gb') { gb.value = String(Math.round(own / GB)); step.sync(); }
+    const put = (quota) => api(`admin/users/${r.a.id}/quota`, { method: 'PUT', body: { quota } }).then(() => storage(), (err) => { clearTimeout(storeFade); say($('#store-msg'), err.message, 'error'); });
+    const choose = (m) => {
+      if (m === r.mode) return;
+      r.mode = m;
+      rollText(r.label, modeLabel(m));
+      if (m === 'gb') {
+        gb.value = String(r.defaultGb); // (from the server's default)
+        step.sync();
+        appear(gbWrap, true).then(() => { gb.focus(); gb.select(); });
+        put(Math.round(+gb.value * GB));
+      } else {
+        appear(gbWrap, false);
+        put(m === 'none' ? -1 : null);
+      }
+    };
+    pick.addEventListener('click', () => openRowMenu(pick, QUOTA_MODES().map(([v, l]) => ({ label: (v === r.mode ? '✓ ' : '') + l, fn: () => choose(v) }))));
     gb.addEventListener('change', () => { if (gb.value !== '' && +gb.value >= 0) put(Math.round(+gb.value * GB)); });
-    const of = a.quota < 0 ? t('storeUnlimited') : bytes(a.quota);
-    return h('tr', { 'data-key': a.id },
-      h('td', {}, a.username),
-      h('td', { class: 'muted small' }, `${bytes(a.used)} / ${of}`),
-      h('td', {}, h('div', { class: 'row store-pick' }, pick, gbWrap)));
-  }));
+    storeRows.set(a.id, r);
+  }
+  r.a = a; r.defaultGb = defaultGb;
+  // (as the server has it now, unless being changed here)
+  if (!r.step.pending() && document.activeElement !== r.gb) {
+    if (mode !== r.mode) {
+      r.mode = mode;
+      rollText(r.label, modeLabel(mode));
+      appear(r.gbWrap, mode === 'gb');
+    }
+    if (mode === 'gb' && r.gb.value !== String(Math.round(own / GB))) { r.gb.value = String(Math.round(own / GB)); r.step.sync(); }
+  }
+  r.use.textContent = `${bytes(a.used)} / ${a.quota < 0 ? t('storeUnlimited') : bytes(a.quota)}`;
+  return r.tr;
 }
 let storeFade = 0;
 $('#store-move-open').addEventListener('click', () => { $('#store-move').hidden = false; $('#store-move-open').hidden = true; $('#store-move-path').focus(); });

@@ -97,7 +97,7 @@ class App:
     """One app's part of the server: its routes (/api/<name>/...), its tables, what it answers other apps (caps)."""
 
     def __init__(self, name: str, version: str, caps=(), corecat: str = '>=1,<2', volatile=(), sync: bool = False, web=None, framed: bool = False,
-                 repo: str | None = None, drive: bool = False):
+                 repo: str | None = None, drive: bool = False, color: tuple[str, str] | None = None):
         if not NAME.match(name or '') or name in RESERVED:
             raise ValueError(f'not a usable app name: {name!r} (a-z, 0-9, -; not {", ".join(sorted(RESERVED))})')
         self.name, self.version, self.corecat = name, version, corecat
@@ -119,6 +119,9 @@ class App:
         # (the files app: it sees all of an account's storage, the person's own view (storage/store.py); the other apps, their own space
         # and what's handed to them)
         self.drive = drive
+        # (its colour, light and dark, for the server's pages shown as the app's (a link to its files): the family's are known
+        # (routes/files.py's COLORS, as @corecat/ui's themes); another app gives its own)
+        self.color = color
 
     def __repr__(self):
         return f'<App {self.name} {self.version}>'

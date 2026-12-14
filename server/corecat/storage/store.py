@@ -615,6 +615,17 @@ class Store:
         self.db.run('delete from store_links where id = ?', r['id'])
         return {'ok': True}
 
+    def link_node(self, token: str) -> dict:
+        """The node a link is to, asked of nothing else (no password, not counted): which app's it is, for its page's look. StoreError
+        404 if no such link, or ended"""
+        r = self.db.one('select * from store_links where token = ?', hashlib.sha256(str(token).encode()).hexdigest())
+        if not r or (r['expires'] is not None and r['expires'] < time.time()):
+            raise StoreError(404, 'no such link')
+        n = self.node(r['node'])
+        if self.in_trash(n):
+            raise StoreError(404, 'no such link')
+        return n
+
     def opened(self, token: str, password: str | None = None, path: list | None = None) -> dict:
         """What a link opens (a node row), and a node within it (`path`: ids from the link's folder down). StoreError 404: no such
         link, expired, or its node in the trash; 401: a password asked, or wrong"""

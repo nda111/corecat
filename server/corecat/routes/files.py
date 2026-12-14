@@ -13,16 +13,19 @@ import re
 import secrets
 import threading
 import time
+from pathlib import Path
 
 from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from ..storage import jobs, move as moving
 from ..storage.blocks import LocalBlocks, MAX_BLOCK
 from ..storage.store import DEFAULTS, Store, StoreError, Who
 
 RANGE = re.compile(r'^bytes=(\d*)-(\d*)$')
+# the family's colours, light and dark (as @corecat/ui's themes/*.css --primary), for a link's page in its app's look
+COLORS = {'tabcat': ('#7c3aed', '#a78bfa'), 'pdfcat': ('#d31510', '#ff6f61'), 'bibcat': ('#17703a', '#6cc98f'), 'dbcat': ('#1d5fbf', '#7aa9ee')}
 
 
 def install(c):
@@ -281,6 +284,35 @@ def install(c):
             return await run_in_threadpool(store.opened, token, request.headers.get('x-link-password'), steps)
         except StoreError as e:
             fail(e)
+
+    def app_of(n: dict):
+        """Whose a node is, as its page shows it: the app whose space it's in; one's own files, the files app's"""
+        apps = c.plugins.apps
+        name = n['space'][5:] if n['space'].startswith('apps/') else next((a.name for a in apps.values() if getattr(a, 'drive', False)), None)
+        return apps.get(name) if name else None
+
+    def logo_of(a) -> Path | None:
+        f = Path(a.web) / 'icons' / 'logo.svg' if a is not None and getattr(a, 'web', None) else None
+        return f if f and f.is_file() else None
+
+    @app.get('/api/core/links/{token}/about')
+    async def link_about(token: str):
+        """Whose a link is (its app: its name, colour, logo, source), for its page to look as that app does, before any password"""
+        try:
+            a = app_of(await run_in_threadpool(store.link_node, token))
+        except StoreError as e:
+            fail(e)
+        if a is None:
+            return {'app': None}
+        return {'app': a.name, 'color': list(getattr(a, 'color', None) or COLORS.get(a.name) or ()) or None,
+                'logo': f'/_server/apps/{a.name}/logo.svg' if logo_of(a) else None, 'repo': getattr(a, 'repo', None)}
+
+    @app.get('/_server/apps/{name}/logo.svg')
+    def app_logo(name: str):
+        f = logo_of(c.plugins.apps.get(name))
+        if not f:
+            raise HTTPException(404)
+        return FileResponse(f, media_type='image/svg+xml', headers={'Cache-Control': 'no-cache'})
 
     @app.get('/api/core/links/{token}')
     async def link_info(token: str, request: Request, path: str = ''):

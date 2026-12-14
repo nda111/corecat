@@ -147,7 +147,10 @@
           <button type="submit" class="btn" data-t="save">Save</button>
         </form>
         <p class="msg keep" id="store-msg"></p>
-        <table><tbody id="store-accounts"></tbody></table>
+        <!-- each account: what it uses, and its own quota (the server's default above, so many GB, or none) -->
+        <h3 class="sub-title" data-t="storeEach">Each account</h3>
+        <p class="muted small" data-t="storeEachText">What each account keeps, and how much it may. “Server’s default” follows the quota above.</p>
+        <div class="store-accounts-box"><table><tbody id="store-accounts"></tbody></table></div>
         <div class="row"><button type="button" class="btn" id="store-jobs" data-t="storeJobs">Tidy and check now</button><span class="muted small" id="store-last"></span></div>
       </section>
     </div>

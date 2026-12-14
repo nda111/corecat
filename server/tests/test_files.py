@@ -155,6 +155,11 @@ check(anon.get(f"/api/core/links/{lk['token']}", headers={'X-Link-Password': 'op
 sp = boss.get('/api/dbcat/store/spaces').json()['spaces']
 check([x['space'] for x in sp][:1] == ['files'] and 'apps/bibcat' in [x['space'] for x in sp], f"the files app: every space there is ({[x['space'] for x in sp]})")
 check([x['space'] for x in boss.get('/api/bibcat/store/spaces').json()['spaces']] == ['apps/bibcat'], 'bibcat: its own')
+ab = anon.get(f"/api/core/links/{lk['token']}/about")
+check(ab.status_code == 404, "a link taken back: whose it was isn't said either")
+lk3 = boss.post(f"/api/bibcat/store/{f['id']}/links", json={}).json()
+ab = anon.get(f"/api/core/links/{lk3['token']}/about").json()
+check(ab['app'] == 'dbcat' and ab['color'] == ['#1d5fbf', '#7aa9ee'], f"a link's page: in its app's look, before any password ({ab})")
 # ---------- usage, changes ----------
 use = boss.get('/api/dbcat/store/usage').json()
 check(use['quota'] == 5 * 1024 ** 3 and use['used'] >= len(data) + len(new), f"usage: used, and the 5 GB default ({use['used']})")

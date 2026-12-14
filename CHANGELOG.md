@@ -35,6 +35,10 @@ goes to version 6 as the server first starts.
   - the upkeep run at once;
   - moving the files to another folder, on the server's own computer. The server runs all the while; the files are checked as they
     are copied, and `store` is kept in `config.toml`.
+- A link's page looks as the app the file is from: its name, logo and colour, light and dark (dbcat's, bibcat's), its source in the
+  footer (`GET /api/core/links/<token>/about`; `App(color=(light, dark))` for an app outside the family). No empty room under its box.
+- The admin page's Storage, from the user's first trial: each account's quota picked from the server pages' own menu; "GB" opens a
+  number box at its left, from the server's default; the accounts under a heading that says what they are, in a box that scrolls.
 - A refusal from the server's guard (413, 429, 503) can be read by the page that asked (CORS), not seen as "not reached".
 
 **@corecat/client**

@@ -12,30 +12,30 @@
 </head>
 <body data-checking>
   <div class="wrap">
-    <div class="brand"><span class="logo"></span>{{name}}</div>
+    <div class="brand"><span class="logo"></span><span id="brand-name">{{name}}</span></div>
     <!-- a password, if the link has one -->
     <form class="card" id="ask" novalidate hidden>
       <h1 data-t="linkPwTitle">This link has a password</h1>
       <label><span data-t="password">Password</span><input type="password" id="pw" autocomplete="off" required></label>
-      <p class="msg keep" id="pw-msg"></p>
+      <p class="msg" id="pw-msg"></p>
       <div class="row"><button type="submit" class="btn primary" data-t="linkOpen">Open</button></div>
     </form>
     <!-- what it opens: a file, or a folder and what's in it -->
-    <div class="card wide link-card" id="shown" hidden>
+    <div class="card link-card" id="shown" hidden>
       <nav class="link-crumbs small muted" id="crumbs" aria-label="Folders"></nav>
       <h1 id="title"></h1>
       <p class="muted" id="about"></p>
       <div class="row" id="file-row" hidden><button type="button" class="btn primary" id="get" data-t="linkDownload">Download</button></div>
       <ul class="link-list" id="list" hidden></ul>
       <p class="muted" id="empty" data-t="linkEmpty" hidden>This folder is empty.</p>
-      <p class="msg keep" id="msg"></p>
+      <p class="msg" id="msg"></p>
     </div>
     <!-- no such link (or ended, or taken back) -->
     <div class="card notice" id="gone" hidden>
       <h1 data-t="linkGoneTitle">This link doesn't open anything</h1>
       <p class="muted" data-t="linkGoneText">It may have expired, or been taken back. Ask whoever sent it for a new one.</p>
     </div>
-    <footer class="foot">© 2026 Yu Geunhyeok · <a href="https://hubcat.ghyeok.com/privacy" target="_blank" rel="noopener" data-t="privacy">Privacy</a> · <a href="https://github.com/nda111/hubcat" target="_blank" rel="noopener">GitHub</a></footer>
+    <footer class="foot">© 2026 Yu Geunhyeok · <a href="https://hubcat.ghyeok.com/privacy" target="_blank" rel="noopener" data-t="privacy">Privacy</a> · <a href="https://github.com/nda111/hubcat" target="_blank" rel="noopener" id="foot-source">GitHub</a></footer>
   </div>
 </body>
 </html>

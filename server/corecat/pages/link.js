@@ -18,6 +18,29 @@ async function ask(method, sub, body, query = '') {
   return data;
 }
 
+// (the look of the app the link is from, its name, colour and logo: a link to a dbcat file looks as dbcat does, not as the server's
+// own pages)
+async function dressed() {
+  const r = await fetch(`/api/core/links/${encodeURIComponent(token)}/about`, { credentials: 'omit', cache: 'no-store' }).catch(() => null);
+  const a = r?.ok ? await r.json().catch(() => null) : null;
+  if (!a?.app) return;
+  const root = document.documentElement;
+  if (a.color) {
+    root.style.setProperty('--accent', `light-dark(${a.color[0]}, ${a.color[1]})`);
+    root.style.setProperty('--on-accent', 'light-dark(#ffffff, #000000)');
+  }
+  const logo = $('.brand .logo');
+  if (a.logo) {
+    root.removeAttribute('data-nologo');
+    logo.style.webkitMaskImage = logo.style.maskImage = `url(${a.logo})`;
+  } else logo.hidden = true;
+  $('#brand-name').textContent = a.app;
+  document.title = a.app;
+  if (a.repo) { $('#foot-source').href = `https://github.com/${a.repo}`; }
+  const icon = document.querySelector('link[rel=icon]');
+  if (icon && a.logo) icon.href = a.logo;
+}
+
 const show = (id) => { for (const x of ['ask', 'shown', 'gone']) $(`#${x}`).hidden = x !== id; };
 
 async function open() {
@@ -47,6 +70,7 @@ async function open() {
     });
   }
   const file = n.kind === 'file';
+  $('#shown').classList.toggle('wide', !file); // (a folder's list wide; one file, a card of its own size)
   $('#about').textContent = file ? `${bytes(n.size)} · ${date(n.changed)}` : '';
   $('#file-row').hidden = !file;
   $('#list').hidden = file || !n.nodes?.length;
@@ -71,5 +95,5 @@ async function download(ids) {
 $('#ask').addEventListener('submit', (e) => { e.preventDefault(); password = $('#pw').value; say($('#pw-msg'), ''); open(); });
 addEventListener('hashchange', () => location.reload());
 if (!token) show('gone');
-else await open();
+else { await dressed(); await open(); }
 reveal();
