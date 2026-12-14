@@ -1,0 +1,98 @@
+"""The admin page's Storage, in Chromium: the server's figures, the defaults changed (a number, no limit), an account's own quota
+(the server's default, so many GB, no limit), the files' copy folder (refused: not a full path, or inside the store), the upkeep run
+from the page; English and Korean, light and dark (SHOTS=<folder>: pictures of it). Run from corecat/: npm run test:client."""
+import json, os, pathlib, subprocess, sys, tempfile, time, urllib.request, hashlib
+from playwright.sync_api import sync_playwright
+CORECAT = pathlib.Path('/home/airlab/repos/csw-studio/corecat')
+SHOTS = pathlib.Path(os.environ['SHOTS']) if os.environ.get('SHOTS') else None
+PORT = 8780; SRV = f'http://127.0.0.1:{PORT}'
+CHROME = pathlib.Path.home() / '.cache/ms-playwright/chromium-1255/chrome-linux64/chrome'
+DATA = tempfile.mkdtemp()
+SERVE = f"""
+import sys; sys.path.insert(0, 'tests')
+from plugins import tabcat_like, bibcat_like
+from corecat import config as C
+from corecat.server import create_app
+import uvicorn
+uvicorn.run(create_app(C.load({DATA!r}, port={PORT}), apps=[tabcat_like.app, bibcat_like.app]), port={PORT}, log_level='warning')
+"""
+srv = subprocess.Popen(['uv', 'run', 'python', '-c', SERVE], cwd=CORECAT / 'server', env={**os.environ, 'CORECAT_NO_UPDATES': '1', 'CORECAT_NO_MDNS': '1', 'CORECAT_NO_TAILSCALE': '1'})
+fails = []
+def check(c, m):
+    print(('PASS ' if c else 'FAIL ') + m, flush=True)
+    if not c: fails.append(m)
+try:
+    for _ in range(100):
+        try: urllib.request.urlopen(SRV + '/api/core/server'); break
+        except Exception: time.sleep(.3)
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=str(CHROME))
+        ctx = b.new_context(viewport={'width': 1100, 'height': 900})
+        pg = ctx.new_page()
+        pg.on('pageerror', lambda e: print('  [page error]', e))
+        r = pg.request.post(SRV + '/api/core/setup', data={'username': 'boss', 'password': 'correct horse'})
+        pg.request.post(SRV + '/api/core/login', data={'username': 'boss', 'password': 'correct horse'})
+        pg.request.post(SRV + '/api/core/admin/users', data={'username': 'ann', 'password': 'annpass99'})
+        data = os.urandom(3 * 1024 * 1024)
+        h = hashlib.sha256(data).hexdigest()
+        u = pg.request.post(SRV + '/api/bibcat/store/uploads', data={'name': 'paper.pdf', 'size': len(data), 'blocks': [[h, len(data)]], 'sha256': h}).json()
+        pg.request.put(SRV + f"/api/bibcat/store/uploads/{u['upload']}/blocks/{h}", data=data, headers={'Content-Type': 'application/octet-stream'})
+        u_node = pg.request.post(SRV + f"/api/bibcat/store/uploads/{u['upload']}/done", data={}).json()['id']
+        pg.goto(SRV + '/admin')
+        pg.wait_for_selector('#store-accounts tr')
+        sec = pg.locator('section:has(#store-sum)')
+        sec.scroll_into_view_if_needed(); time.sleep(.6)
+        if SHOTS: sec.screenshot(path=str(SHOTS / 'admin-storage-light.png'))
+        check('3.0 MB' in pg.text_content('#store-sum'), f"summary: {pg.text_content('#store-sum')}")
+        check(pg.input_value('#store-quota') == '5' and pg.input_value('#store-trash') == '30', 'defaults shown (5 GB, 30 days)')
+        ann = pg.locator('#store-accounts tr', has_text='ann')
+        ann.locator('select').select_option('none')
+        pg.wait_for_function("() => [...document.querySelectorAll('#store-accounts tr')].some(r => r.textContent.includes('ann') && /No limit/.test(r.cells[1].textContent))")
+        acc = {a['username']: a for a in pg.request.get(SRV + '/api/core/admin/storage').json()['accounts']}
+        check(acc['ann']['quota'] == -1, f"ann's quota saved: none ({acc['ann']['quota']})")
+        ann = pg.locator('#store-accounts tr', has_text='ann')
+        ann.locator('select').select_option('gb')
+        ann.locator('input.store-gb').fill('12'); ann.locator('input.store-gb').dispatch_event('change')
+        time.sleep(1.5)
+        acc = {a['username']: a for a in pg.request.get(SRV + '/api/core/admin/storage').json()['accounts']}
+        check(acc['ann']['quota'] == 12 * 1024 ** 3, f"ann: 12 GB ({acc['ann']['quota']})")
+        pg.check('#store-unlimited'); time.sleep(.8)
+        check(pg.request.get(SRV + '/api/core/admin/storage').json()['settings']['store_quota'] == -1 and pg.is_disabled('#store-quota'), 'the default: no limit')
+        pg.uncheck('#store-unlimited'); time.sleep(.8)
+        pg.fill('#store-trash', '7'); pg.dispatch_event('#store-trash', 'change'); time.sleep(1.5)
+        st = pg.request.get(SRV + '/api/core/admin/storage').json()['settings']
+        check(st['store_quota'] == 5 * 1024 ** 3 and st['store_trash_days'] == 7, f'back to 5 GB; trash 7 days ({st["store_quota"]}, {st["store_trash_days"]})')
+        pg.fill('#store-backup', 'relative/path'); pg.click('#store-backup-form button'); time.sleep(.6)
+        check('full path' in pg.text_content('#store-msg'), f"a backup folder not a full path: refused ({pg.text_content('#store-msg')})")
+        pg.fill('#store-backup', pg.text_content('#store-path') + '/x'); pg.click('#store-backup-form button'); time.sleep(.6)
+        check('storage itself' in pg.text_content('#store-msg'), f"inside the store: refused ({pg.text_content('#store-msg')})")
+        pg.fill('#store-backup', DATA + '/store-copy'); pg.click('#store-backup-form button'); time.sleep(.6)
+        pg.click('#store-jobs'); pg.wait_for_selector('#store-last:not(:empty)'); time.sleep(.5)
+        check(pathlib.Path(DATA, 'store-copy').exists() and 'Last tidied' in pg.text_content('#store-last'), f"jobs run from the page; files copied ({pg.text_content('#store-last')})")
+        if SHOTS: sec.screenshot(path=str(SHOTS / 'admin-storage-light2.png'))
+        # (moving the files: from the server's own computer (127.0.0.1 here); refused where they are; then to another folder)
+        before = pg.text_content('#store-path')
+        pg.click('#store-move-open'); pg.fill('#store-move-path', before + '/inner'); pg.click('#store-move-form button[type=submit]')
+        pg.click('dialog.modal .btn.primary')
+        pg.wait_for_selector('#store-move-msg:not(:empty)')
+        check('around it' in pg.text_content('#store-move-msg'), f"into where they are: refused ({pg.text_content('#store-move-msg')})")
+        to = DATA + '/moved-files'
+        pg.fill('#store-move-path', to); pg.click('#store-move-form button[type=submit]')
+        pg.click('dialog.modal .btn.primary')
+        pg.wait_for_selector('#store-move-msg:has-text("Moved to")', timeout=20000)
+        check(pg.text_content('#store-path') == to, f"moved: shown where they are now ({pg.text_content('#store-path')})")
+        got = pg.request.get(SRV + f"/api/bibcat/store/{u_node}/content")
+        check(got.status == 200 and got.body() == data, 'the file reads the same from there')
+        check('store = ' in pathlib.Path(DATA, 'config.toml').read_text(), 'kept in config.toml (the next start finds it)')
+        if SHOTS: sec.screenshot(path=str(SHOTS / 'admin-storage-moved.png'))
+        ko = b.new_context(viewport={'width': 1100, 'height': 900}, locale='ko-KR', color_scheme='dark')
+        k = ko.new_page()
+        k.request.post(SRV + '/api/core/login', data={'username': 'boss', 'password': 'correct horse'})
+        k.goto(SRV + '/admin'); k.wait_for_selector('#store-accounts tr')
+        s2 = k.locator('section:has(#store-sum)'); s2.scroll_into_view_if_needed(); time.sleep(.6)
+        if SHOTS: s2.screenshot(path=str(SHOTS / 'admin-storage-dark-ko.png'))
+        b.close()
+finally:
+    srv.terminate()
+print('all passed' if not fails else f'{len(fails)} failed')
+sys.exit(1 if fails else 0)

@@ -4,6 +4,51 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.6.0 (not yet released)
+
+Storage for the apps' files, on the server. The design: `.claude/tasks/63` and `64`. The apps need change nothing for it: bibcat's and
+pdfcat's own PDFs (`/api/<app>/files`) stay as they are, and a server's data and its database backups go on as before. The database
+goes to version 6 as the server first starts.
+
+**corecat-server**
+- Storage (`corecat/storage/`):
+  - Files of any size, kept in blocks of 1–8 MB, each kept once per account.
+  - A tree for each app's space and for the person's own files; the trash (30 days); versions (the last 10, or those of the last
+    30 days, whichever keeps more).
+  - What an app reaches: its own space and what it made, wherever the person moved it; what is handed to it; and what's shared with
+    the account through it. The files app (`App(drive=True)`) reaches all of it.
+  - Shares with other accounts (viewer, editor); files locked in the browser stay locked to them.
+  - Links anyone may open (an end date, a password), at `/link#<token>`.
+  - Quotas: 5 GB an account by default; the admin may change it, for each account too, or have none. A floor of free disk space.
+  - The change feed, and a notice on the bus at each change.
+- Its API, `/api/<app>/store/...`:
+  - Uploads block by block, resumed where they stopped. Starting one takes up to 32 MB of block list (a file of about 1.7 TB).
+  - Signed addresses (`/api/core/files/blob/...`, 10 minutes) for the browser to read a file straight from the server with Range.
+    Any page may read them (CORS), as a link's files.
+  - Blocks sent and files read have their own limit (3,000 a minute per address), apart from the API's 240.
+- The upkeep, every hour: expired uploads forgotten, the trash emptied, old versions pruned, unused blocks deleted (only once older
+  than the database's backups reach back), blocks checked against their hashes (a damaged one put back from the copy), and new
+  blocks copied to the admin's folder.
+- The admin page's Storage:
+  - each account's use and quota, and the defaults;
+  - the folder the files are copied to;
+  - the upkeep run at once;
+  - moving the files to another folder, on the server's own computer. The server runs all the while; the files are checked as they
+    are copied, and `store` is kept in `config.toml`.
+- A refusal from the server's guard (413, 429, 503) can be read by the page that asked (CORS), not seen as "not reached".
+
+**@corecat/client**
+- `@corecat/client/files`, `createFiles(app)`:
+  - `upload` cuts a file by its content (FastCDC) and sends only the blocks the server lacks, with progress; begun again, it sends
+    only the rest. `seal` locks each block in the browser.
+  - `url`: a signed address.
+  - Also `list`, `mkdir`, `rename`, `move`, `copy`, `remove`, `restore`, `purge`, `versions`, `grant`, `share`, `link`, `usage`,
+    `changes`.
+
+**Tools**
+- `tools/stage`: the release's four files made from the branch checked out, in `~/.cache/csw-studio/stage/corecat/<branch>/`, to try
+  an unreleased corecat with the apps.
+
 ## 1.5.2 (2026-12-14)
 
 Only the product's command changed (hubcat's `hubcat`); the apps needn't move to it.

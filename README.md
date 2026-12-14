@@ -36,9 +36,9 @@ It's one of the CSW Studio family: [tabcat](https://github.com/nda111/tabcat) ke
 
 | | Package | What it does |
 |---|---|---|
-| 🖥️ | **`corecat-server`** (`server/`, Python) | One server for every app. Accounts, two-step sign-in, invitations, the admin page, backups, Tailscale. Each app's data kept the same in each of an account's browsers (sync), shares (a workspace, a collection) and their mail, and mail an app carries. Each app as a plugin, with its own API, tables and answers. A hub or an app's extension connects with a token of its own (PKCE). The bus: the apps asking each other, through the server, across devices |
+| 🖥️ | **`corecat-server`** (`server/`, Python) | One server for every app. Accounts, two-step sign-in, invitations, the admin page, backups, Tailscale. Each app's data kept the same in each of an account's browsers (sync), shares (a workspace, a collection) and their mail, and mail an app carries. Storage for the apps' files (1.6): kept once per account, any size, versions, the trash, shares and links, quotas. Each app as a plugin, with its own API, tables and answers. A hub or an app's extension connects with a token of its own (PKCE). The bus: the apps asking each other, through the server, across devices |
 | 🎨 | **`@corecat/ui`** (`ui/`) | The apps' components and look (React, Tailwind, Radix), each app's colour, the fonts (Archivo, Pretendard), the icons from one drawing |
-| 🔗 | **`@corecat/client`** (`client/`) | An app's page with the hub: connected once, every app connected; the server asked through the hub (the token never in the app's page), files up and down with their progress; the other apps found and asked, whichever way there is (the server, another tab, an extension); sync |
+| 🔗 | **`@corecat/client`** (`client/`) | An app's page with the hub: connected once, every app connected; the server asked through the hub (the token never in the app's page), files up and down with their progress, and the server's storage (`@corecat/client/files`: cut by content, resumed); the other apps found and asked, whichever way there is (the server, another tab, an extension); sync |
 | 🧩 | **`@corecat/extension`** (`extension/`) | What the apps' Chrome extensions share: family protocol 1, its part of the WXT config, connecting the server itself (`chrome.identity`), files and the bus |
 
 How the pieces sit:
@@ -115,8 +115,25 @@ alone, as before.
   The pages find their hub and the server at `/_corecat/site.json`; an app's extension reaches its pages there once the person
   allows that site (`allowSite`, a connection script). See [`server/corecat/site.py`](server/corecat/site.py).
 
+- **Storage** (1.6.0): the apps' files on the server, of any size. Each app reaches its own space and what it made, what is handed
+  to it (`grant`), and what is shared with the account through it; the files app (`App(..., drive=True)`) reaches all of the account's.
+  An app's page uses [`@corecat/client/files`](client/src/files/index.ts):
+
+  ```ts
+  const files = createFiles('bibcat')
+  const node = await files.upload(file, { onProgress })      // in blocks of 1-8 MB, only those the server lacks; resumable
+  location.href = await files.url(node.id, { download: true })  // straight from the server, with Range, for 10 minutes
+  ```
+
+  Its API is `/api/<app>/store/...`; a signed address is `/api/core/files/blob/...`; a link opens at `/link#<token>`. Quotas (5 GB
+  by default, or none), the trash, versions, a copy of the files to another folder, and moving them are on the admin page. The upkeep
+  (expired uploads, the trash, old versions, unused blocks, the scrub, the copy) runs every hour. The design:
+  [`server/corecat/storage/`](server/corecat/storage/).
+
 While 2.0 is being made, an app takes corecat from the folder beside it (`file:../../corecat/ui`,
 `corecat-server = { path = "../../corecat/server", editable = true }`); at release, from this repository's releases.
+To try an unreleased corecat with the apps, `tools/stage` makes the release's four files from the branch checked out, in
+`~/.cache/csw-studio/stage/corecat/<branch>/`, without changing anything in the repository.
 
 ## Working on it
 
@@ -126,7 +143,7 @@ Python is managed with [uv](https://docs.astral.sh/uv/); Node.js comes with it (
 uv sync && export PATH=$PWD/.venv/bin:$PATH && npm install
 npm run typecheck
 npm run demo                 # the UI, each app's colours: http://localhost:8770/?app=pdfcat
-npm run test:client          # the hub, the family and sync in Chromium, against a server
+npm run test:client          # the hub, the family, sync and storage (a file over 5 GB) in Chromium, against a server
 npm run test:extension       # a test extension in Chromium: protocol 1, connecting, files, the bus
 
 cd server && uv sync
@@ -135,6 +152,8 @@ uv run python tests/test_plugins.py    # apps as plugins
 uv run python tests/test_connect.py    # connecting a hub or an extension: PKCE, tokens, CORS
 uv run python tests/test_bus.py        # the bus
 uv run python tests/test_migrate.py    # moving 1.x servers in
+uv run python tests/test_store.py      # storage: blocks, the tree, versions, shares, links, quotas, the upkeep, moving it
+uv run python tests/test_files.py      # storage's API: each app's, signed addresses, links, the admin's
 ```
 
 English and Korean only.

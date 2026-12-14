@@ -90,6 +90,26 @@ The app's own mail: `sendMail(to, body, note)`, `answerMail(id, word)`; `Mailbox
 A peer found by the server (its plugin lists the cap) but answered only by its pages: `ask` fails at once with `FamilyError('nobody')`
 when no page of it is open (1.3.0: the hub says whose page it's in), rather than after its wait.
 
+## Files (the server's storage, 1.6.0)
+
+```ts
+import { createFiles } from '@corecat/client/files'
+
+const files = createFiles('bibcat')
+const node = await files.upload(file, { parent, onProgress: (stage, done, all) => ... })   // 'hash', then 'send'
+const url = await files.url(node.id)                                   // for <video>, a PDF viewer, a download
+await files.grant(node.id, 'pdfcat')                                   // "open in pdfcat": handed, not copied
+```
+
+- A file is cut by its content into blocks of 1–8 MB, hashed, and only the blocks the server lacks are sent, three at once, each
+  tried again if it fails. Begun again after a reload, or in another tab, it sends only the rest. Memory stays the same for a file
+  of any size (tested past 5 GB).
+- `url` is the file's own address on the server for 10 minutes. It doesn't go through the hub, reads ranges, and needs no sign-in.
+- Locked in the browser: `seal(block)` locks each block before it's hashed and sent. Give the same bytes for the same block (its
+  nonce from the block itself), or a resumed upload sends everything again. `sealedName` is the name, locked.
+- A name taken: `conflict: 'rename'` (the default for uploads: "name (2).pdf") or `'fail'`. A new version: `replace` and `base`
+  (409 if a newer one came meanwhile).
+
 ## The hub (hubcat's site)
 
 ```ts

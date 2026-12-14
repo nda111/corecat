@@ -72,8 +72,8 @@ export async function api(path, { method = 'GET', body } = {}) {
     const key = /turned off/.test(detail) ? 'errOff' : /closed/.test(detail) ? 'errClosed' : /invitation/.test(detail) ? 'errInvite'
       : /taken/.test(detail) ? 'errTaken' : /bad username|too short/.test(detail) ? 'errBad' : /last admin/.test(detail) ? 'errLastAdmin'
       : /current password/.test(detail) ? 'errCurrent' : /file there already/.test(detail) ? 'errDbExists' : /not a usable path/.test(detail) ? 'errDbPath'
-      : /where it is/.test(detail) ? 'errDbSame' : /not an image/.test(detail) ? 'errPhoto' : /name is too long/.test(detail) ? 'errNameLong' : /wrong code/.test(detail) ? 'errCode' : /took too long/.test(detail) ? 'errTicket' : /server computer/.test(detail) ? 'dbOnlyHere' : /not open to this address/.test(detail) ? 'adminHereTitle' : KNOWN[r.status];
-    const err = new Error(key ? t(key) : t('errGeneric', { detail }));
+      : /where it is/.test(detail) ? 'errDbSame' : /not an image/.test(detail) ? 'errPhoto' : /name is too long/.test(detail) ? 'errNameLong' : /wrong code/.test(detail) ? 'errCode' : /took too long/.test(detail) ? 'errTicket' : /server computer/.test(detail) ? 'dbOnlyHere' : /not open to this address/.test(detail) ? 'adminHereTitle' : /store_backup: a full path/.test(detail) ? 'storeBackupPath' : /store_backup: not the store/.test(detail) ? 'storeBackupInside' : /store_backup: a folder/.test(detail) ? 'storeBackupWrite' : /^store_move: a full path/.test(detail) ? 'storeBackupPath' : /^store_move: not where/.test(detail) ? 'storeMoveWhere' : /^store_move: an empty/.test(detail) ? 'storeMoveEmpty' : /^store_move: a folder the server/.test(detail) ? 'storeBackupWrite' : /^store_move: a move is/.test(detail) ? 'storeMoveBusy' : /^store_move: /.test(detail) ? 'storeMoveBad' : /only on the server computer/.test(detail) ? 'dbOnlyHere' : KNOWN[r.status];
+    const err = new Error(key ? t(key, { why: String(detail).replace(/^store_move: /, '') }) : t('errGeneric', { detail }));
     err.status = r.status;
     err.data = data; // (more than a message: e.g. where to turn something on)
     throw err;
@@ -239,7 +239,7 @@ export function withDays(groups, row) {
 }
 
 export const date = (s) => s ? new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(s * 1000)) : t('never');
-export const bytes = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+export const bytes = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : n < 1099511627776 ? `${(n / 1073741824).toFixed(2)} GB` : `${(n / 1099511627776).toFixed(2)} TB`;
 
 // Every password field gets a button to show what's typed, or hide it again: all the page's fields at once (a
 // password and its repeat go together). The eye shows how it is now: slashed while hidden, plain once shown.

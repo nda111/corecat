@@ -632,12 +632,15 @@ class Store:
     def sign(self, who: Who, nid: str, secret: bytes, minutes: int = 10, object_id: str | None = None) -> str:
         """A short-lived signature for one file (one object of it), for the browser to fetch straight from the server, not through
         the hub: valid `minutes`, for that object only. The account's token never leaves the hub"""
+        return self.signature(self.object_of(who, nid, object_id)['id'], nid, secret, minutes)
+
+    @staticmethod
+    def signature(oid: str, nid: str, secret: bytes, minutes: int = 10) -> str:
+        """The signature itself, for one already allowed (by `sign`, or a link, see routes/files.py)"""
         import hmac
-        o = self.object_of(who, nid, object_id)
         exp = int(time.time()) + minutes * 60
-        msg = f"{o['id']}.{nid}.{exp}"
-        sig = hmac.new(secret, msg.encode(), hashlib.sha256).hexdigest()[:40]
-        return f'{msg}.{sig}'
+        msg = f'{oid}.{nid}.{exp}'
+        return f"{msg}.{hmac.new(secret, msg.encode(), hashlib.sha256).hexdigest()[:40]}"
 
     def signed(self, token: str, secret: bytes) -> tuple:
         """The object and node a signature is for. StoreError 404 if it isn't one, or expired, or that object is no longer the

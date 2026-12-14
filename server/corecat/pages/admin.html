@@ -120,6 +120,40 @@
 
     <div class="card wide">
       <section>
+        <!-- storage (the apps' files): how much each account uses, its quota, the defaults, and the store's own upkeep -->
+        <h2 data-t="storeTitle">Storage</h2>
+        <p class="muted small" id="store-sum"></p>
+        <!-- where the files are; moved (on the server's own computer only) to another folder, the server running all the while -->
+        <div class="row store-where"><span class="small"><span data-t="storeWhere">Files are kept in</span></span><code class="small" id="store-path"></code><button type="button" class="btn small" id="store-move-open" hidden data-t="storeMove">Move</button></div>
+        <div id="store-move" hidden>
+          <form id="store-move-form" class="row" novalidate>
+            <input type="text" id="store-move-path" data-t-placeholder="storeMoveHint" spellcheck="false" autocomplete="off" style="flex:1;min-width:220px;margin:0">
+            <button type="submit" class="btn primary" data-t="storeMove">Move</button>
+            <button type="button" class="btn" id="store-move-cancel" data-t="cancel">Cancel</button>
+          </form>
+        </div>
+        <p class="msg" id="store-move-msg"></p>
+        <div class="fields">
+          <label><span data-t="storeQuota">Each account's quota (GB)</span><input type="number" id="store-quota" min="0" step="1"></label>
+          <label class="check store-unlimited"><input type="checkbox" id="store-unlimited"><span data-t="storeUnlimited">No limit</span></label>
+          <label><span data-t="storeFloor">Keep free on the disk (GB)</span><input type="number" id="store-floor" min="0" step="1"></label>
+          <label><span data-t="storeTrash">Trash kept (days)</span><input type="number" id="store-trash" min="1" max="3650"></label>
+          <label><span data-t="storeKeep">Versions kept (at least)</span><input type="number" id="store-keep" min="0" max="1000"></label>
+          <label><span data-t="storeDays">and those of the last (days)</span><input type="number" id="store-days" min="0" max="3650"></label>
+        </div>
+        <p class="field-title" data-t="storeBackupLabel">A copy of the files (a folder, best on another disk)</p>
+        <form class="row" id="store-backup-form" novalidate>
+          <input type="text" id="store-backup" data-t-placeholder="storeBackupHint" spellcheck="false" autocomplete="off" style="flex:1;min-width:220px;margin:0">
+          <button type="submit" class="btn" data-t="save">Save</button>
+        </form>
+        <p class="msg keep" id="store-msg"></p>
+        <table><tbody id="store-accounts"></tbody></table>
+        <div class="row"><button type="button" class="btn" id="store-jobs" data-t="storeJobs">Tidy and check now</button><span class="muted small" id="store-last"></span></div>
+      </section>
+    </div>
+
+    <div class="card wide">
+      <section>
         <h2 data-t="server">Server</h2>
         <dl id="info"></dl>
         <!-- moving the database (on the server's own computer): opens under the list -->

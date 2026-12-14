@@ -403,6 +403,93 @@ $('#backup-now').addEventListener('click', async () => {
   finally { btn.disabled = false; }
 });
 
+// ---------- storage ----------
+// (the apps' files, see corecat/storage: the defaults in GB here, bytes on the server; an account's own quota: the server's
+// default, a number of GB, or no limit)
+const GB = 1024 ** 3;
+const STORE_NUMBERS = { store_floor: ['#store-floor', GB], store_trash_days: ['#store-trash', 1], store_versions_keep: ['#store-keep', 1], store_versions_days: ['#store-days', 1] };
+// (the numbers as the other settings': steppers, saved a while after the last step)
+const storeSteppers = Object.fromEntries([['store_quota', '#store-quota'], ...Object.entries(STORE_NUMBERS).map(([k, [sel]]) => [k, sel])]
+  .map(([k, sel]) => [k, stepper($(sel), { delay: STEP_DELAY })]));
+let storeShown = null, storeWatch = 0;
+async function storage() {
+  const s = await api('admin/storage');
+  storeShown = s;
+  const b = s.blocks;
+  $('#store-sum').replaceChildren(t('storeSum', { used: bytes(b.bytes || 0), n: (b.n || 0).toLocaleString(), free: bytes(s.free) }),
+    ...(b.bad ? [' ', h('span', { class: 'tag off' }, t('storeBad', { n: b.bad }))] : []),
+    ...(s.backup && b.unbacked ? [' ', h('span', { class: 'tag' }, t('storeUnbacked', { n: b.unbacked }))] : []));
+  const typing = (el) => document.activeElement === el || Object.values(storeSteppers).some((x) => x.pending());
+  const q = s.settings.store_quota;
+  if (!typing($('#store-quota'))) $('#store-quota').value = q < 0 ? '' : Math.round(q / GB);
+  $('#store-quota').disabled = q < 0;
+  for (const x of Object.values(storeSteppers)) x.sync();
+  $('#store-unlimited').checked = q < 0;
+  for (const [k, [sel, unit]] of Object.entries(STORE_NUMBERS)) if (!typing($(sel))) $(sel).value = Math.round(s.settings[k] / unit);
+  if (!typing($('#store-backup'))) $('#store-backup').value = s.backup;
+  $('#store-path').textContent = s.path;
+  $('#store-move-open').hidden = !s.here || s.move.running;
+  const m = s.move;
+  if (m.running) say($('#store-move-msg'), t('storeMoving', { done: m.done.toLocaleString(), total: m.total.toLocaleString(), to: m.to }));
+  else if (m.error) say($('#store-move-msg'), t('storeMoveFailed', { why: m.error }), 'error');
+  else if (m.finished) say($('#store-move-msg'), t('storeMoved', { to: m.to }) + (m.damaged ? ` ${t('storeMovedDamaged', { n: m.damaged })}` : ''), 'ok');
+  clearTimeout(storeWatch);
+  if (m.running) storeWatch = setTimeout(() => storage().catch(() => {}), 1000); // (how far it's got, each second, till it's done)
+  const j = s.jobs;
+  $('#store-last').textContent = j ? t('storeLast', { when: date(j.at) }) + (j.scrub?.bad_total ? ` · ${t('storeBad', { n: j.scrub.bad_total })}` : '') : '';
+  $('#store-accounts').replaceChildren(...s.accounts.map((a) => {
+    const own = a.own_quota;
+    const mode = own == null ? 'default' : own < 0 ? 'none' : 'gb';
+    const gb = h('input', { type: 'text', min: '0', class: 'store-gb', value: mode === 'gb' ? Math.round(own / GB) : '', 'aria-label': t('storeQuotaOf', { name: a.username }) });
+    const gbWrap = h('span', { class: 'store-gb-wrap', hidden: mode !== 'gb' }, gb);
+    stepper(gb, { delay: STEP_DELAY });
+    const pick = h('select', { 'aria-label': t('storeQuotaOf', { name: a.username }) },
+      ...[['default', t('storeDefault')], ['gb', t('storeCustom')], ['none', t('storeUnlimited')]].map(([v, l]) => h('option', { value: v, selected: v === mode }, l)));
+    const put = (quota) => api(`admin/users/${a.id}/quota`, { method: 'PUT', body: { quota } }).then(storage, (err) => { clearTimeout(storeFade); say($('#store-msg'), err.message, 'error'); });
+    pick.addEventListener('change', () => {
+      gbWrap.hidden = pick.value !== 'gb';
+      if (pick.value === 'gb') { gb.value = a.quota >= 0 ? Math.round(a.quota / GB) : 5; gb.focus(); gb.select(); } // (saved once its number's in)
+      else put(pick.value === 'none' ? -1 : null);
+    });
+    gb.addEventListener('change', () => { if (gb.value !== '' && +gb.value >= 0) put(Math.round(+gb.value * GB)); });
+    const of = a.quota < 0 ? t('storeUnlimited') : bytes(a.quota);
+    return h('tr', { 'data-key': a.id },
+      h('td', {}, a.username),
+      h('td', { class: 'muted small' }, `${bytes(a.used)} / ${of}`),
+      h('td', {}, h('div', { class: 'row store-pick' }, pick, gbWrap)));
+  }));
+}
+let storeFade = 0;
+$('#store-move-open').addEventListener('click', () => { $('#store-move').hidden = false; $('#store-move-open').hidden = true; $('#store-move-path').focus(); });
+$('#store-move-cancel').addEventListener('click', () => { $('#store-move').hidden = true; $('#store-move-open').hidden = false; say($('#store-move-msg'), ''); });
+$('#store-move-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const path = $('#store-move-path').value.trim();
+  if (!path || !(await modal({ title: t('storeMoveTitle'), text: t('storeMoveText', { to: path }), ok: t('storeMove') }))) return;
+  try {
+    await api('admin/storage/move', { method: 'POST', body: { path } });
+    $('#store-move').hidden = true;
+    await storage();
+  } catch (err) { say($('#store-move-msg'), err.message, 'error'); }
+});
+async function saveStore(patch) {
+  clearTimeout(storeFade); // (an earlier "saved" never clears what's said since)
+  try { await api('admin/storage', { method: 'PUT', body: patch }); say($('#store-msg'), t('saved'), 'ok'); storeFade = setTimeout(() => say($('#store-msg'), ''), 2500); }
+  catch (err) { say($('#store-msg'), err.message, 'error'); }
+  await storage().catch(() => {});
+}
+$('#store-unlimited').addEventListener('change', (e) => saveStore({ store_quota: e.target.checked ? -1 : Math.round((+$('#store-quota').value || 5) * GB) }));
+$('#store-quota').addEventListener('change', (e) => { if (e.target.value !== '' && +e.target.value >= 0) saveStore({ store_quota: Math.round(+e.target.value * GB) }); });
+for (const [k, [sel, unit]] of Object.entries(STORE_NUMBERS)) $(sel).addEventListener('change', (e) => { if (e.target.value !== '') saveStore({ [k]: Math.round(+e.target.value * unit) }); });
+$('#store-backup-form').addEventListener('submit', (e) => { e.preventDefault(); saveStore({ store_backup: $('#store-backup').value.trim() }); });
+$('#store-jobs').addEventListener('click', async () => {
+  const btn = $('#store-jobs');
+  btn.disabled = true;
+  try { await api('admin/storage/jobs', { method: 'POST' }); await storage(); toast(t('storeJobsDone')); }
+  catch (err) { say($('#store-msg'), err.message, 'error'); }
+  finally { btn.disabled = false; }
+});
+
 // ---------- the server ----------
 const ANYWHERE = ['0.0.0.0/0', '::/0'];
 const addresses = (list) => !list.length ? t('noOne') : list.every((x) => ANYWHERE.includes(x)) ? t('anywhere') : h('code', {}, list.join(', '));
@@ -730,7 +817,7 @@ $('#db-form').addEventListener('submit', async (e) => {
 });
 
 // (shown once all of it's here: see reveal in pages.js)
-try { await Promise.all([users(), settings(), invites(), hubs(), showBackups(), info(), eventAccounts().then(() => events())]); } finally { await showPage(); }
+try { await Promise.all([users(), settings(), invites(), hubs(), showBackups(), storage().catch(() => {}), info(), eventAccounts().then(() => events())]); } finally { await showPage(); }
 // Kept up to date while it's looked at: every few seconds, and on coming back to it; not while a dialog's open
 // or something's being typed (what changed moves as it does when done here)
 // (live: told at once by the server, see live in pages.js; held off meanwhile: once that's over)
@@ -743,7 +830,7 @@ async function refresh() {
   clearTimeout(missed);
   refreshing = true;
   // (the record: the page open, as it now is)
-  try { await Promise.all([users(), settings(), invites(), hubs(), showBackups(), info(), eventAccounts().then(() => events())]); } catch { /* (the server away for a moment: next time) */ }
+  try { await Promise.all([users(), settings(), invites(), hubs(), showBackups(), storage(), info(), eventAccounts().then(() => events())]); } catch { /* (the server away for a moment: next time) */ }
   refreshing = false;
 }
 setInterval(refresh, 60000); // (and now and then anyway)

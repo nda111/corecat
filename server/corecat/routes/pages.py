@@ -125,6 +125,12 @@ def install(c):
             return RedirectResponse('/')
         return page('admin.html', request) if allowed(request, config.admin_from) else page('admin-elsewhere.html', request)
 
+    # (what a link to files opens (storage: routes/files.py), for anyone with it: /link#<token>, the token after # so it's never sent
+    # here with the page, nor kept in a log)
+    @app.get('/link')
+    def link_page(request: Request):
+        return page('link.html', request)
+
     # (the product's logo and icon, from where its config says: see brand)
     @app.get('/_server/logo.svg')
     def logo():

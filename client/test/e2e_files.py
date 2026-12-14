@@ -119,6 +119,48 @@ try:
         check(r['node'].get('size') == 60 * MB and 0 < r['sent'][1] <= 60 * MB - 20 * MB, f"begun again: only the rest sent ({r['sent'][1] // MB} MB)")
         check(f(X, f"f.readSigned('{r['node']['id']}')")['sha'] == f(X, f"f.sha('b.bin', 0, {60 * MB})"), 'and whole')
 
+        # ---------- locked in the browser ----------
+        f(X, f"f.make('secret.bin', {12 * MB + 5})")
+        r = f(X, f"f.sealed('secret.bin', {{ stopAt: {4 * MB}, at: 1 }})")
+        check('error' in r['node'], 'a locked upload, cut off')
+        r = f(X, "f.sealed('secret.bin')")
+        n = r['node']
+        check(n.get('locked') is True and n.get('name_locked') is True and n.get('name') == 'c2VhbGVkIG5hbWU', f"kept locked, its name sealed ({n.get('error') or n.get('name')})")
+        check(0 < r['sent'][1] < 12 * MB, f"begun again: only the rest sent (sealed the same way each time) ({r['sent'][1] // MB} MB)")
+        blocks = [b[1] for b in __import__('json').loads(__import__('sqlite3').connect(str(next(pathlib.Path(DATA).glob('*.db')))).execute('select blocks from store_objects where id = ?', (n['object'],)).fetchone()[0])]
+        check(f(X, f"f.sealedCheck('{n['id']}', {blocks})") == f(X, f"f.sha('secret.bin', 0, {12 * MB + 5})"), 'read back and opened in the browser: the same bytes')
+        check(f(X, f"f.linkTo('{n['id']}')") == 400, 'a link to a locked file: refused')
+
+        # ---------- a link, opened by anyone: its page ----------
+        token = f(X, 'f.linked()')
+        L = browser.new_context(accept_downloads=True).new_page()  # (no account, no hub: someone sent the link)
+        L.on('pageerror', lambda e: print(f'  [page error] {e}', flush=True))
+        L.goto(f'{SRV}/link#{token}')
+        L.wait_for_selector('#ask:not([hidden])')
+        check(True, 'a link with a password: asked first')
+        L.fill('#pw', 'wrong'); L.click('#ask button[type=submit]')
+        check(until(lambda: 'right' in L.text_content('#pw-msg') or '맞지' in L.text_content('#pw-msg'), 5), 'a wrong one: said so')
+        L.fill('#pw', 'pass 1234'); L.click('#ask button[type=submit]')
+        L.wait_for_selector('#shown:not([hidden])')
+        names = L.locator('.link-item .link-name').all_text_contents()
+        check(L.text_content('#title') == 'Shared stuff' and names == ['inner/', 'note.txt'], f'the folder, and what is in it ({names})')
+        with L.expect_download() as dl:
+            L.locator('.link-item', has_text='note.txt').locator('button.btn').click()
+        got = pathlib.Path(dl.value.path()).read_bytes()
+        check(got == b'hello from a link' and dl.value.suggested_filename == 'note.txt', 'a file in it: downloaded, with its name')
+        check('pass' not in dl.value.url, '(the password never in an address)')
+        L.click('text=inner/')
+        L.wait_for_selector('#title:text-is("inner")')
+        with L.expect_download() as dl:
+            L.locator('.link-item', has_text='deep.txt').locator('button.btn').click()
+        check(pathlib.Path(dl.value.path()).read_bytes() == b'deeper', 'a folder in it opened in place; a file there downloaded')
+        L.click('#crumbs button')
+        L.wait_for_selector('#title:text-is("Shared stuff")')
+        check(True, 'back up by the path above')
+        L = browser.new_context().new_page(); L.goto(f'{SRV}/link#nonsense')
+        L.wait_for_selector('#gone:not([hidden])')
+        check(True, 'no such link: said so')
+
         # ---------- over 5 GB ----------
         size = f(X, 'f.big(81)')
         t0 = time.time()

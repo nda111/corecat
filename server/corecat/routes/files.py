@@ -18,7 +18,7 @@ from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 
-from ..storage import jobs
+from ..storage import jobs, move as moving
 from ..storage.blocks import LocalBlocks, MAX_BLOCK
 from ..storage.store import DEFAULTS, Store, StoreError, Who
 
@@ -27,7 +27,7 @@ RANGE = re.compile(r'^bytes=(\d*)-(\d*)$')
 
 def install(c):
     app, db, body, config = c.app, c.db, c.body, c.config
-    store = Store(db, LocalBlocks(config.data_dir / 'store' / 'blocks'), notify=c.notify)
+    store = Store(db, LocalBlocks(config.store_path), notify=c.notify)
     c.store = store
     jobs.tidy_disk(store)
     if not db.setting('store_secret'):
@@ -288,6 +288,17 @@ def install(c):
                             if not (r['kind'] == 'file' and store.info(r).get('locked'))]
         return out
 
+    @app.post('/api/core/links/{token}/url')
+    async def link_url(token: str, request: Request):
+        """A file in a link as a signed address (10 minutes): what the link's page downloads, the password checked here once (a
+        download can't send it as a header, and in the address it would be kept in logs and the browser's history)"""
+        d = await body(request)
+        n = await linked(token, request, '/'.join(str(x) for x in d.get('path') or []))
+        if n['kind'] != 'file':
+            raise HTTPException(400, 'not a file')
+        sig = store.signature(n['object'], n['id'], secret(), 10)
+        return {'path': f'/api/core/files/blob/{sig}', 'expires': int(time.time()) + 600}
+
     @app.api_route('/api/core/links/{token}/content', methods=['GET', 'HEAD'])
     async def link_content(token: str, request: Request, path: str = '', download: int = 0):
         n = await linked(token, request, path)
@@ -310,6 +321,8 @@ def install(c):
             'free': store.blocks.free(),
             'blocks': db.one('select count(*) n, coalesce(sum(size), 0) bytes, sum(bad) bad, sum(case when backed is null then 1 else 0 end) unbacked from store_blocks'),
             'jobs': json.loads(db.setting('store_jobs_last') or 'null'),
+            # (where the blocks are, and moving them: on the server's own computer only, as the database)
+            'path': str(store.blocks.root), 'here': c.allowed(request, config.setup_from), 'move': dict(moving.state),
         }
 
     @app.put('/api/core/admin/storage')
@@ -325,6 +338,19 @@ def install(c):
             elif k == 'store_backup':
                 if v and (not isinstance(v, str) or not v.startswith('/') and not re.match(r'^[A-Za-z]:\\', v)):
                     raise HTTPException(400, 'store_backup: a full path, or empty')
+                if v:
+                    from pathlib import Path
+                    target, store_root = Path(v).resolve(), store.blocks.root.resolve()
+                    if target == store_root or store_root in target.parents or target in store_root.parents:
+                        raise HTTPException(400, 'store_backup: not the store itself, nor a folder it is in')
+                    try:  # (there, or made; and written to: found now, not at the first backup)
+                        target.mkdir(parents=True, exist_ok=True)
+                        probe = target / '.corecat-write-test'
+                        probe.write_bytes(b'ok')
+                        probe.unlink()
+                    except OSError:
+                        raise HTTPException(400, 'store_backup: a folder the server can write to') from None
+                    v = str(target)
                 db.set_setting(k, v or '')
             else:
                 raise HTTPException(400, f'no such setting: {k}')
@@ -342,6 +368,26 @@ def install(c):
         db.run('update users set store_quota = ? where id = ?', q, uid)
         c.log('settings_changed', request, actor=me, detail=f'storage quota of {uid}: {q}')
         return {'quota': store.quota(uid)}
+
+    @app.post('/api/core/admin/storage/move')
+    async def admin_store_move(request: Request):
+        """The files' blocks to another folder (see storage/move.py): begun here, gone on with in the background; how far it's got
+        in GET /api/core/admin/storage's `move`"""
+        me = c.need_admin(request)
+        if not c.allowed(request, config.setup_from):
+            raise HTTPException(403, 'only on the server computer')
+        raw = str((await body(request)).get('path', '')).strip()
+        from ..config import save_setting
+
+        def keep(path):
+            config.store = path
+            save_setting(config.data_dir, 'store', path)
+        try:
+            st = moving.start(store, raw, keep)
+        except ValueError as e:
+            raise HTTPException(400, f'store_move: {e}')
+        c.log('settings_changed', request, actor=me, detail=f'storage moving to {st["to"]}')
+        return st
 
     @app.post('/api/core/admin/storage/jobs')
     async def admin_jobs(request: Request):

@@ -66,6 +66,13 @@ class Config:
     # the database file: in the data folder, unless moved (the admin page can, on the server's own computer:
     # it's kept in config.toml as `database`)
     database: str = ''
+    # the storage's blocks (corecat 1.6): <data folder>/store/blocks, unless moved (the admin page can, on the server's own computer:
+    # kept in config.toml as `store`)
+    store: str = ''
+
+    @property
+    def store_path(self) -> Path:
+        return Path(self.store).expanduser() if self.store else self.data_dir / 'store' / 'blocks'
 
     @property
     def db_path(self) -> Path:
@@ -118,6 +125,7 @@ def load(data_dir=None, host=None, port=None, setup_from=None, admin_from=None, 
         site_apps=tuple(x.rstrip('/') for x in _list(pick(site_apps, 'CORECAT_SITE_APPS', 'site_apps', ()))),
         hub_web=str(pick(hub_web, 'CORECAT_HUB_WEB', 'hub_web', '')),
         database=str(os.environ.get('CORECAT_DATABASE') or file.get('database', d['database'])),
+        store=str(os.environ.get('CORECAT_STORE') or file.get('store', d['store'])),
     )
 
 

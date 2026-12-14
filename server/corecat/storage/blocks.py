@@ -23,6 +23,9 @@ class LocalBlocks:
 
     def __init__(self, root: Path):
         self.root = Path(root)
+        # (held while a block is written or deleted; and by a move of the folder, for its last pass: see storage/move.py)
+        import threading
+        self.lock = threading.RLock()
 
     def _path(self, account: int, h: str) -> Path:
         if not HASH.match(h):
@@ -38,6 +41,10 @@ class LocalBlocks:
         p = self._path(account, h)
         if p.is_file() and p.stat().st_size == len(data):
             return len(data)
+        with self.lock:
+            return self._write(p, h, data)
+
+    def _write(self, p: Path, h: str, data: bytes) -> int:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(f'.{h}.{secrets.token_hex(4)}.part')
         try:
@@ -64,7 +71,8 @@ class LocalBlocks:
         return self._path(account, h).is_file()
 
     def delete(self, account: int, h: str):
-        self._path(account, h).unlink(missing_ok=True)
+        with self.lock:
+            self._path(account, h).unlink(missing_ok=True)
 
     def check(self, account: int, h: str) -> bool:
         """Read back and found whole (its hash still its name)"""

@@ -25,10 +25,13 @@ def check(cond, msg):
 
 
 def raises(fn, status):
+    """True if fn raises a StoreError of that status (or, `status` an exception class, one of those)"""
     try:
         fn()
     except StoreError as e:
-        return e.status == status or e.status
+        return status is StoreError or e.status == status or e.status
+    except Exception as e:
+        return isinstance(status, type) and isinstance(e, status)
     return False
 
 
@@ -257,6 +260,24 @@ db.run('update store_uploads set expires = ? where id = ?', time.time() - 1, u['
 check(jobs.expire_uploads(db) == 1, 'an upload left past its day: forgotten')
 out = jobs.run_all(st)
 check(set(out) == {'uploads', 'trash', 'versions', 'gc', 'backup', 'scrub'} and not any('error' in (v if isinstance(v, dict) else {}) for v in out.values()), f'all of them, in a row ({list(out)})')
+
+# ---------- moving the blocks to another folder ----------
+from corecat.storage import move as moving  # noqa: E402
+before = {n['id']: read(drive, n['id']) for n in st.db.q("select id from store_nodes where kind = 'file' and trashed is null and account = ?", ann['id'])
+          if st.db.one('select locked from store_objects where id = (select object from store_nodes where id = ?)', n['id'])['locked'] == 0}
+old_root = blocks.root
+for bad in ('relative', str(old_root), str(old_root / 'inside'), str(old_root.parent)):
+    check(raises(lambda: moving.check_target(blocks, bad), ValueError) is True, f'a move to {bad!r}: refused')
+(d / 'full').mkdir(); (d / 'full' / 'x').write_text('x')
+check(raises(lambda: moving.check_target(blocks, d / 'full'), ValueError) is True, 'to a folder with something in it: refused')
+kept_at = []
+out = moving.move(st, moving.check_target(blocks, d / 'elsewhere'), kept_at.append)
+check(out['damaged'] == 1, f"the damaged block (marked bad above): copied as it was, counted ({out['damaged']})")
+check(out['error'] is None and out['done'] >= 1 and blocks.root == (d / 'elsewhere').resolve() and kept_at == [str((d / 'elsewhere').resolve())], f"moved; the new place kept ({out})")
+check(all(read(drive, i) == b for i, b in before.items()), f'every file reads the same from there ({len(before)})')
+check(not any(old_root.rglob('*/*/' + '?' * 64)), 'the old folder: no blocks left')
+x = upload(drive, b'after the move', 'after.txt')
+check((d / 'elsewhere' / str(ann['id'])).is_dir() and read(drive, x['id']) == b'after the move', 'a new file: kept in the new place')
 
 print('all passed' if not failed else f'{len(failed)} failed')
 sys.exit(1 if failed else 0)

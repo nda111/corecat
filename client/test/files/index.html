@@ -7,12 +7,13 @@ import { hub } from '../../src/index.ts'
 import { createFiles } from '../../src/files/index.ts'
 const app = location.hostname.split('.')[0]
 const files = createFiles(app)
+const f = {}
 const hex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('')
 const random = (n) => { const b = new Uint8Array(n); for (let i = 0; i < n; i += 65536) crypto.getRandomValues(b.subarray(i, i + 65536)); return b }
 let kept = {}
 // (a file over 5 GB: one 64 MB random piece, 81 times: the cut finds the same blocks each time, so few are sent and kept)
 const PIECE = 64 << 20
-window.f = {
+Object.assign(f, {
   ready: () => hub.ready({ hub: `http://hub.csw.localhost:${location.port}`, wait: 2500 }),
   make: (name, n) => { kept[name] = new File([random(n)], name, { type: 'application/octet-stream' }); return n },
   upload: async (name, o = {}) => {
@@ -35,6 +36,40 @@ window.f = {
   list: () => files.list().then((l) => l.nodes.map((x) => [x.name, x.size])),
   usage: () => files.usage(),
   rename: (id, name) => files.rename(id, name),
-}
+  // (locked in the browser: each block sealed (AES-GCM, its nonce from the block's own hash: the same block, the same bytes), its
+  // name sealed too; the server keeps what it can't read)
+  sealed: async (name, o = {}) => {
+    const key = await crypto.subtle.importKey('raw', new Uint8Array(32).fill(7), 'AES-GCM', false, ['encrypt', 'decrypt'])
+    const seal = async (plain) => {
+      const iv = new Uint8Array(await crypto.subtle.digest('SHA-256', plain)).slice(0, 12)
+      const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain))
+      const out = new Uint8Array(12 + c.length); out.set(iv); out.set(c, 12); return out
+    }
+    window.openSealed = async (blob, blocks) => {
+      const all = new Uint8Array(await blob.arrayBuffer()), parts = []
+      let at = 0
+      for (const n of blocks) {
+        const b = all.subarray(at, at + n); at += n
+        parts.push(new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, key, b.subarray(12))))
+      }
+      return hex(await crypto.subtle.digest('SHA-256', await new Blob(parts).arrayBuffer()))
+    }
+    return f.upload(name, { ...o, seal, sealedName: 'c2VhbGVkIG5hbWU' })
+  },
+  readBack: async (id) => { const b = await files.read(id); return { size: b.size, blob: b } },
+  sealedCheck: async (id, blocks) => openSealed(await files.read(id), blocks),
+  linkTo: (id) => files.link(id).then((r) => 'made', (e) => e.status),
+  // (a folder with a file and a folder in it, linked with a password, for the link's page)
+  linked: async () => {
+    const top = await files.mkdir('Shared stuff', { conflict: 'rename' })
+    const sub = await files.mkdir('inner', { parent: top.id })
+    kept['note.txt'] = new File([new TextEncoder().encode('hello from a link')], 'note.txt', { type: 'text/plain' })
+    kept['deep.txt'] = new File([new TextEncoder().encode('deeper')], 'deep.txt', { type: 'text/plain' })
+    await files.upload(kept['note.txt'], { parent: top.id })
+    await files.upload(kept['deep.txt'], { parent: sub.id })
+    return (await files.link(top.id, { password: 'pass 1234' })).token
+  },
+})
+window.f = f
 window.dispatchEvent(new Event('f'))
 </script></body></html>
