@@ -5,6 +5,6 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   build: {
     outDir: 'dist', emptyOutDir: true,
-    rollupOptions: { input: { hub: 'hub/index.html', connect: 'connect/index.html', connected: 'connected/index.html', app: 'app/index.html', sync: 'sync/index.html' } },
+    rollupOptions: { input: { hub: 'hub/index.html', connect: 'connect/index.html', connected: 'connected/index.html', app: 'app/index.html', sync: 'sync/index.html', files: 'files/index.html' } },
   },
 })

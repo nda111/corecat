@@ -1,4 +1,4 @@
-"""The storage service through its API (routes/files.py), as pages reach it: each app's /api/<app>/files, a signed address fetched
+"""The storage service through its API (routes/files.py; /api/<app>/store: /api/<app>/files is the apps' own, bibcat's and pdfcat's PDFs), as pages reach it: each app's /api/<app>/store, a signed address fetched
 with no sign-in, links anyone may open, the admin's view and settings, and the database's own backup with the store's tables in it.
 
 Run: uv run python tests/test_files.py"""
@@ -44,106 +44,118 @@ def cut(data, size=1024 * 1024):
 
 def put(client, app_name, data, name, **extra):
     bl, parts = cut(data)
-    r = client.post(f'/api/{app_name}/files/uploads', json={'name': name, 'size': len(data), 'type': 'application/pdf',
+    r = client.post(f'/api/{app_name}/store/uploads', json={'name': name, 'size': len(data), 'type': 'application/pdf',
                                                           'sha256': hashlib.sha256(data).hexdigest(), 'blocks': bl, **extra})
     if r.status_code != 200:
         return r
     u = r.json()
     for (h, _), p in zip(bl, parts):
         if h in u['missing']:
-            assert client.put(f"/api/{app_name}/files/uploads/{u['upload']}/blocks/{h}", content=p,
+            assert client.put(f"/api/{app_name}/store/uploads/{u['upload']}/blocks/{h}", content=p,
                               headers={'Content-Type': 'application/octet-stream'}).status_code == 200
-    return client.post(f"/api/{app_name}/files/uploads/{u['upload']}/done", json={})
+    return client.post(f"/api/{app_name}/store/uploads/{u['upload']}/done", json={})
 
 
 data = os.urandom(2 * 1024 * 1024 + 77)
 r = put(boss, 'bibcat', data, 'paper.pdf')
 check(r.status_code == 200 and r.json()['space'] == 'apps/bibcat', f'uploaded through bibcat, in blocks: in its space ({r.status_code})')
 f = r.json()
-got = boss.get(f"/api/bibcat/files/{f['id']}/content")
+got = boss.get(f"/api/bibcat/store/{f['id']}/content")
 check(got.status_code == 200 and got.content == data and got.headers['accept-ranges'] == 'bytes' and 'paper.pdf' in got.headers.get('content-disposition', ''),
       'its content, whole, with its name')
-part = boss.get(f"/api/bibcat/files/{f['id']}/content", headers={'Range': 'bytes=1048570-1048585'})
+part = boss.get(f"/api/bibcat/store/{f['id']}/content", headers={'Range': 'bytes=1048570-1048585'})
 check(part.status_code == 206 and part.content == data[1048570:1048586] and part.headers['content-range'] == f'bytes 1048570-1048585/{len(data)}',
       'a range across blocks: 206, those bytes')
-tail = boss.get(f"/api/bibcat/files/{f['id']}/content", headers={'Range': 'bytes=-10'})
+tail = boss.get(f"/api/bibcat/store/{f['id']}/content", headers={'Range': 'bytes=-10'})
 check(tail.content == data[-10:], 'the last 10 bytes')
-check(boss.get(f"/api/bibcat/files/{f['id']}/content", headers={'Range': f'bytes={len(data)}-'}).status_code == 416, 'past the end: 416')
-check(boss.get(f"/api/tabcat/files/{f['id']}/content").status_code == 404, "through tabcat's API: not there (not tabcat's)")
-check(ann.get(f"/api/dbcat/files/{f['id']}/content").status_code == 404, "another account, even its files app: not there")
-check(anon.get(f"/api/bibcat/files/{f['id']}/content").status_code == 401, 'signed out: 401')
-check(boss.get(f"/api/dbcat/files/{f['id']}").json()['name'] == 'paper.pdf', 'the files app: sees it')
+check(boss.get(f"/api/bibcat/store/{f['id']}/content", headers={'Range': f'bytes={len(data)}-'}).status_code == 416, 'past the end: 416')
+check(boss.get(f"/api/tabcat/store/{f['id']}/content").status_code == 404, "through tabcat's API: not there (not tabcat's)")
+check(ann.get(f"/api/dbcat/store/{f['id']}/content").status_code == 404, "another account, even its files app: not there")
+check(anon.get(f"/api/bibcat/store/{f['id']}/content").status_code == 401, 'signed out: 401')
+check(boss.get(f"/api/dbcat/store/{f['id']}").json()['name'] == 'paper.pdf', 'the files app: sees it')
 big = os.urandom(10)
-r = boss.post('/api/bibcat/files/uploads', json={'name': 'x', 'size': 9 * 1024 * 1024, 'blocks': [['a' * 64, 9 * 1024 * 1024]]})
+r = boss.post('/api/bibcat/store/uploads', json={'name': 'x', 'size': 9 * 1024 * 1024, 'blocks': [['a' * 64, 9 * 1024 * 1024]]})
 check(r.status_code == 400, 'a block said to be over 8 MB: refused')
-u = boss.post('/api/bibcat/files/uploads', json={'name': 'x', 'size': 10, 'blocks': cut(big)[0]}).json()
-check(boss.put(f"/api/bibcat/files/uploads/{u['upload']}/blocks/{cut(big)[0][0][0]}", content=os.urandom(9 * 1024 * 1024),
+u = boss.post('/api/bibcat/store/uploads', json={'name': 'x', 'size': 10, 'blocks': cut(big)[0]}).json()
+check(boss.put(f"/api/bibcat/store/uploads/{u['upload']}/blocks/{cut(big)[0][0][0]}", content=os.urandom(9 * 1024 * 1024),
                headers={'Content-Type': 'application/octet-stream'}).status_code == 413, 'a body over 8 MB: 413')
 
+check(boss.get('/api/bibcat/files').status_code == 200 and isinstance(boss.get('/api/bibcat/files').json(), (list, dict)), "bibcat's own /files (its PDFs, as in 2.0.0): still its own")
+many = [[hashlib.sha256(str(i).encode()).hexdigest(), 4 * 1024 * 1024] for i in range(30000)]
+r = boss.post('/api/bibcat/store/uploads', json={'name': 'huge', 'size': 30000 * 4 * 1024 * 1024, 'blocks': many})
+check(r.status_code in (200, 507), f'an upload of 30,000 blocks (a 120 GB file; its start ~2 MB) begun, or refused for room, not as too large ({r.status_code})')
 # ---------- the tree, through the files app ----------
-folder = boss.post('/api/dbcat/files/folders', json={'name': 'Papers'}).json()
-check(boss.patch(f"/api/dbcat/files/{f['id']}", json={'parent': folder['id']}).json()['space'] == 'files', 'moved into My files')
-check(boss.get(f"/api/bibcat/files/{f['id']}/content").content == data, "bibcat still reads it (it made it)")
-check(boss.patch(f"/api/dbcat/files/{f['id']}", json={'name': 'renamed.pdf'}).json()['name'] == 'renamed.pdf', 'renamed')
-lst = boss.get('/api/dbcat/files', params={'folder': folder['id']}).json()
+folder = boss.post('/api/dbcat/store/folders', json={'name': 'Papers'}).json()
+check(boss.patch(f"/api/dbcat/store/{f['id']}", json={'parent': folder['id']}).json()['space'] == 'files', 'moved into My files')
+check(boss.get(f"/api/bibcat/store/{f['id']}/content").content == data, "bibcat still reads it (it made it)")
+check(boss.patch(f"/api/dbcat/store/{f['id']}", json={'name': 'renamed.pdf'}).json()['name'] == 'renamed.pdf', 'renamed')
+lst = boss.get('/api/dbcat/store', params={'folder': folder['id']}).json()
 check([n['name'] for n in lst['nodes']] == ['renamed.pdf'], 'listed')
-cp = boss.post(f"/api/dbcat/files/{f['id']}/copy", json={'to': folder['id']}).json()
+cp = boss.post(f"/api/dbcat/store/{f['id']}/copy", json={'to': folder['id']}).json()
 check(cp['name'] == 'renamed (2).pdf' and cp['object'] == f['object'], f"a copy beside it: renamed, the same content ({cp['name']})")
-check(boss.delete(f"/api/dbcat/files/{cp['id']}").json()['trashed'] is not None, 'deleted: to the trash')
-check([n['id'] for n in boss.get('/api/dbcat/files/trash').json()['nodes']] == [cp['id']], 'in the trash')
-check(boss.post(f"/api/dbcat/files/{cp['id']}/restore").json()['trashed'] is None, 'restored')
-boss.delete(f"/api/dbcat/files/{cp['id']}")
-check(boss.delete(f"/api/dbcat/files/{cp['id']}/forever").json() == {'ok': True}, 'deleted for good from the trash')
+check(boss.delete(f"/api/dbcat/store/{cp['id']}").json()['trashed'] is not None, 'deleted: to the trash')
+check([n['id'] for n in boss.get('/api/dbcat/store/trash').json()['nodes']] == [cp['id']], 'in the trash')
+check(boss.post(f"/api/dbcat/store/{cp['id']}/restore").json()['trashed'] is None, 'restored')
+boss.delete(f"/api/dbcat/store/{cp['id']}")
+check(boss.delete(f"/api/dbcat/store/{cp['id']}/forever").json() == {'ok': True}, 'deleted for good from the trash')
 
 # ---------- versions ----------
 new = os.urandom(5000)
 bl, parts = cut(new)
-u = boss.post('/api/dbcat/files/uploads', json={'replace': f['id'], 'base': f['object'], 'size': len(new), 'blocks': bl}).json()
-boss.put(f"/api/dbcat/files/uploads/{u['upload']}/blocks/{bl[0][0]}", content=parts[0], headers={'Content-Type': 'application/octet-stream'})
-v = boss.post(f"/api/dbcat/files/uploads/{u['upload']}/done", json={}).json()
-check(v['versions'] == 1 and boss.get(f"/api/dbcat/files/{f['id']}/content").content == new, 'a new version')
-old = boss.get(f"/api/dbcat/files/{f['id']}/content", params={'version': f['object']})
+u = boss.post('/api/dbcat/store/uploads', json={'replace': f['id'], 'base': f['object'], 'size': len(new), 'blocks': bl}).json()
+boss.put(f"/api/dbcat/store/uploads/{u['upload']}/blocks/{bl[0][0]}", content=parts[0], headers={'Content-Type': 'application/octet-stream'})
+v = boss.post(f"/api/dbcat/store/uploads/{u['upload']}/done", json={}).json()
+check(v['versions'] == 1 and boss.get(f"/api/dbcat/store/{f['id']}/content").content == new, 'a new version')
+old = boss.get(f"/api/dbcat/store/{f['id']}/content", params={'version': f['object']})
 check(old.content == data, 'the old version, read')
-r = boss.post('/api/dbcat/files/uploads', json={'replace': f['id'], 'base': f['object'], 'size': len(new), 'blocks': bl})
+r = boss.post('/api/dbcat/store/uploads', json={'replace': f['id'], 'base': f['object'], 'size': len(new), 'blocks': bl})
 check(r.status_code == 409, 'made from an older version: 409')
 
 # ---------- grants, shares ----------
-check(boss.get(f"/api/tabcat/files/{f['id']}/content").status_code == 404, "(tabcat: not yet)")
-boss.put(f"/api/bibcat/files/{f['id']}/grants/tabcat", json={'mode': 'read'})
-check(boss.get(f"/api/tabcat/files/{f['id']}/content").content == new, 'handed to tabcat: it reads it')
-check(boss.put(f"/api/bibcat/files/{f['id']}/grants/nothere", json={}).status_code == 404, 'to no such app: 404')
-check(boss.put(f"/api/dbcat/files/{folder['id']}/shares/ann", json={'role': 'viewer'}).status_code == 200, 'shared with ann')
-check(ann.get(f"/api/dbcat/files/{f['id']}/content").content == new, "ann's files app: reads it")
-check([n['name'] for n in ann.get('/api/dbcat/files/shared').json()['nodes']] == ['Papers'], "ann's Shared: Papers")
-check(ann.patch(f"/api/dbcat/files/{f['id']}", json={'name': 'mine.pdf'}).status_code == 404, 'a viewer: no renaming')
-check(boss.put(f"/api/dbcat/files/{folder['id']}/shares/nobody", json={}).status_code == 404, 'with no such account: 404')
-boss.delete(f"/api/dbcat/files/{folder['id']}/shares/ann")
-check(ann.get(f"/api/dbcat/files/{f['id']}/content").status_code == 404, 'no longer shared: gone for ann')
+check(boss.get(f"/api/tabcat/store/{f['id']}/content").status_code == 404, "(tabcat: not yet)")
+boss.put(f"/api/bibcat/store/{f['id']}/grants/tabcat", json={'mode': 'read'})
+check(boss.get(f"/api/tabcat/store/{f['id']}/content").content == new, 'handed to tabcat: it reads it')
+check(boss.put(f"/api/bibcat/store/{f['id']}/grants/nothere", json={}).status_code == 404, 'to no such app: 404')
+check(boss.put(f"/api/dbcat/store/{folder['id']}/shares/ann", json={'role': 'viewer'}).status_code == 200, 'shared with ann')
+check(ann.get(f"/api/dbcat/store/{f['id']}/content").content == new, "ann's files app: reads it")
+check([n['name'] for n in ann.get('/api/dbcat/store/shared').json()['nodes']] == ['Papers'], "ann's Shared: Papers")
+check(ann.patch(f"/api/dbcat/store/{f['id']}", json={'name': 'mine.pdf'}).status_code == 404, 'a viewer: no renaming')
+check(boss.put(f"/api/dbcat/store/{folder['id']}/shares/nobody", json={}).status_code == 404, 'with no such account: 404')
+boss.delete(f"/api/dbcat/store/{folder['id']}/shares/ann")
+check(ann.get(f"/api/dbcat/store/{f['id']}/content").status_code == 404, 'no longer shared: gone for ann')
 
 # ---------- a signed address: straight from the server, no sign-in ----------
-s = boss.post(f"/api/bibcat/files/{f['id']}/url", json={}).json()
+s = boss.post(f"/api/bibcat/store/{f['id']}/url", json={}).json()
 got = anon.get(s['path'])
 check(got.status_code == 200 and got.content == new, 'a signed address: fetched with no sign-in')
 check(anon.get(s['path'], headers={'Range': 'bytes=0-9'}).content == new[:10], 'with a range (a player seeking, a PDF reading its pages)')
 check(anon.head(s['path']).headers['content-length'] == str(len(new)), 'HEAD: its size')
 check(anon.get(s['path'][:-1] + ('0' if s['path'][-1] != '0' else '1')).status_code == 404, 'changed: 404')
-check(boss.post(f"/api/tabcat/files/{folder['id']}/url", json={}).status_code == 404, "for a node the app can't read: 404")
+check(boss.post(f"/api/tabcat/store/{folder['id']}/url", json={}).status_code == 404, "for a node the app can't read: 404")
+h = anon.get(s['path'], headers={'Origin': 'http://pdfcat.example', 'Range': 'bytes=0-1'}).headers
+check(h.get('access-control-allow-origin') == '*' and 'Content-Range' in h.get('access-control-expose-headers', ''), 'any page may read it (CORS: *), its range told')
+pre = anon.options(s['path'], headers={'Origin': 'http://pdfcat.example', 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'range'})
+check(pre.status_code == 204 and 'Range' in pre.headers.get('access-control-allow-headers', ''), 'asked first (preflight): Range allowed')
+check(boss.get('/api/core/server', headers={'Origin': 'http://pdfcat.example'}).headers.get('access-control-allow-origin') is None, '(the rest of the API: not opened to any page)')
+codes = {anon.get(s['path'], headers={'Range': 'bytes=0-0'}).status_code for _ in range(300)}
+check(codes == {206}, f'300 ranges in a minute: not held (the files\' own limit, not the API\'s 240) ({codes})')
+
 
 # ---------- links ----------
-lk = boss.post(f"/api/dbcat/files/{folder['id']}/links", json={'password': 'open sesame'}).json()
+lk = boss.post(f"/api/dbcat/store/{folder['id']}/links", json={'password': 'open sesame'}).json()
 check(anon.get(f"/api/core/links/{lk['token']}").status_code == 401, 'a link with a password: asked')
 info = anon.get(f"/api/core/links/{lk['token']}", headers={'X-Link-Password': 'open sesame'}).json()
 check(info['name'] == 'Papers' and [n['name'] for n in info['nodes']] == ['renamed.pdf'], 'the folder and what is in it')
 got = anon.get(f"/api/core/links/{lk['token']}/content", params={'path': f['id']}, headers={'X-Link-Password': 'open sesame'})
 check(got.content == new, 'a file in it, read')
-check(boss.get(f"/api/dbcat/files/{folder['id']}/links").json()['links'][0]['opened'] >= 2, 'how often it was opened, for its owner')
-boss.delete(f"/api/dbcat/files/links/{lk['id']}")
+check(boss.get(f"/api/dbcat/store/{folder['id']}/links").json()['links'][0]['opened'] >= 2, 'how often it was opened, for its owner')
+boss.delete(f"/api/dbcat/store/links/{lk['id']}")
 check(anon.get(f"/api/core/links/{lk['token']}", headers={'X-Link-Password': 'open sesame'}).status_code == 404, 'taken back: 404')
 
 # ---------- usage, changes ----------
-use = boss.get('/api/dbcat/files/usage').json()
+use = boss.get('/api/dbcat/store/usage').json()
 check(use['quota'] == 5 * 1024 ** 3 and use['used'] >= len(data) + len(new), f"usage: used, and the 5 GB default ({use['used']})")
-ch = boss.get('/api/dbcat/files/changes', params={'after': 0}).json()
+ch = boss.get('/api/dbcat/store/changes', params={'after': 0}).json()
 check(ch['head'] > 5 and ch['changes'][0]['seq'] == 1, 'the change feed')
 
 # ---------- the admin's ----------

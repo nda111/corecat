@@ -1,6 +1,6 @@
 """The storage service's API (corecat 1.6.0; the store itself: storage/).
 
-- /api/<app>/files/...: each app's, mounted for every app that runs, so the hub's rule (an app's page asks only its own API) says
+- /api/<app>/store/...: each app's (not /files: bibcat's and pdfcat's own PDFs are there, since 2.0.0), mounted for every app that runs, so the hub's rule (an app's page asks only its own API) says
   which app asks. The account is the one signed in (a hub's token, or a server page's cookie).
 - /api/core/files/blob/<signature>: a file's bytes straight from the server, with Range, for a browser to download or play (the
   signature from .../files/{node}/url: minutes long, for that content only). No sign-in: the signature is the whole of it.
@@ -91,7 +91,7 @@ def install(c):
 
     # ---------- each app's ----------
     def mount(name: str, drive: bool):
-        base = f'/api/{name}/files'
+        base = f'/api/{name}/store'
 
         def who(request: Request) -> Who:
             return Who(c.sync_user(request), name, drive)

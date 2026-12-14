@@ -12,6 +12,11 @@ SYNC_SAVED_KEEP = 10              # (an account's saved copies in an app, at mos
 SYNC_SAVED_DAYS = 30              # (and kept this long)
 SYNC_KEEP_OPS = 5000              # (changes kept past the latest copy, for browsers a little behind)
 API_PER_MINUTE = 240              # (per address)
+# (the store's bytes: blocks sent, and files read by a signed address or a link, counted apart, a block or a range a request: a big
+# file is thousands of them (5 GB: 1,250 blocks of 4 MB), and 240 a minute would hold an upload to 16 MB/s)
+FILES_PER_MINUTE = 3000
+# (an upload's start says all its blocks, ~77 bytes each: 32 MB of them, some 435,000 blocks, a file of about 1.7 TB at 4 MB a block)
+MAX_STORE_BEGIN = 32 * 1024 * 1024
 NO_STORE = {'Cache-Control': 'no-store'}
 # the admin page's number settings and their ranges (session_days 0: not staying signed in)
 NUMBERS = {'session_days': (0, 365), 'login_tries': (3, 50), 'login_lock_minutes': (1, 1440), 'log_days': (7, 365),

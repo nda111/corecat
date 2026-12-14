@@ -252,7 +252,9 @@ def make(app, config, db, plugins) -> SimpleNamespace:
             return MAX_SYNC_BODY
         if re.match(r'^/api/[^/]+/mail/send$', path):
             return MAX_MAIL_BODY
-        if re.match(r'^/api/[^/]+/files/uploads/[^/]+/blocks/[^/]+$', path):
+        if re.match(r'^/api/[^/]+/store/uploads$', path):
+            return MAX_STORE_BEGIN
+        if re.match(r'^/api/[^/]+/store/uploads/[^/]+/blocks/[^/]+$', path):
             return 8 * 1024 * 1024 + 1024  # (a block of the store: 8 MB at most, see storage/blocks.py)
         return plugins.limit_for(path) or MAX_BODY  # (an app's route may take more: see plugin.Routes)
 
@@ -310,6 +312,9 @@ def make(app, config, db, plugins) -> SimpleNamespace:
     # framing by other sites, no guessing at content types, no full addresses passed on to other sites.
     # (A flood bigger than one computer: for what's in front of it, a proxy or Tailscale, to stop.)
     hits: dict[str, deque] = {}
+    FILES_OPEN = re.compile(r'^/api/core/(files/blob/[^/]+|links/[^/]+(/content)?)$')
+    FILES_BLOCK = re.compile(r'^/api/[^/]+/store/uploads/[^/]+/blocks/[^/]+$')
+    OPEN_CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges, Content-Disposition, ETag'}
     held: dict[str, tuple] = {}  # (an address held off: how many since last kept in the record, and when)
 
     @app.middleware('http')
@@ -319,6 +324,20 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         # Older Chrome asks too whether a public page may reach this private address (Private Network Access).)
         origin = request.headers.get('origin', '').rstrip('/')
         cors = request.url.path.startswith('/api/') and bool(origin) and origin in hub_origins()
+        # (a file's bytes by a signed address, or what a link opens: any page may read them (the signature, or the link's token, is the
+        # whole of the right to; no cookie is taken): a player or a PDF viewer on the app's site reads ranges from the server itself)
+        open_ = bool(FILES_OPEN.match(request.url.path))
+
+        def early(r):  # (refused here: still readable by the page that asked (its hub, or any for the open ones), not "not reached")
+            if cors:
+                r.headers['Access-Control-Allow-Origin'], r.headers['Vary'] = origin, 'Origin'
+            elif open_:
+                r.headers.update(OPEN_CORS)
+            return r
+        if open_ and request.method == 'OPTIONS':
+            return Response(status_code=204, headers={**OPEN_CORS, 'Access-Control-Allow-Methods': 'GET, HEAD',
+                                                      'Access-Control-Allow-Headers': 'Range, X-Link-Password', 'Access-Control-Max-Age': '600',
+                                                      **({'Access-Control-Allow-Private-Network': 'true'} if request.headers.get('access-control-request-private-network') == 'true' else {})})
         if cors and request.method == 'OPTIONS' and request.headers.get('access-control-request-method'):
             h = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE',
                  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Content-Encoding, X-Corecat-Account', 'Access-Control-Max-Age': '600'}
@@ -333,22 +352,23 @@ def make(app, config, db, plugins) -> SimpleNamespace:
             if request.method not in ('GET', 'HEAD', 'OPTIONS') and request.headers.get('sec-fetch-site') in ('cross-site', 'same-site') \
                     and not request.headers.get('origin', '').startswith(('chrome-extension://', 'moz-extension://')) and not bearer(request) \
                     and not (request.method == 'POST' and request.url.path == '/api/core/token'):  # (a hub's code for a token: no cookie to it)
-                return JSONResponse({'detail': 'not from another site'}, 403)
+                return early(JSONResponse({'detail': 'not from another site'}, 403))
             # (an app turned off by an admin: its whole API, its sync and shares too, says so; nothing of it is touched)
             part = request.url.path.split('/', 3)[2] if request.url.path.count('/') >= 3 else ''
             if part in plugins.apps and plugins.is_off(part):
-                return JSONResponse({'detail': f'{part} is turned off on this server'}, 503, headers={'Retry-After': '3600'})
+                return early(JSONResponse({'detail': f'{part} is turned off on this server'}, 503, headers={'Retry-After': '3600'}))
             try:
                 length = int(request.headers.get('content-length') or 0)
             except ValueError:
-                return JSONResponse({'detail': 'bad content-length'}, 400)
+                return early(JSONResponse({'detail': 'bad content-length'}, 400))
             if length > limit_for(request.url.path):
-                return JSONResponse({'detail': 'too large'}, 413)
+                return early(JSONResponse({'detail': 'too large'}, 413))
             now, who = time.time(), client(request)
-            q = hits.setdefault(who, deque())
+            heavy = open_ or bool(FILES_BLOCK.match(request.url.path))
+            q = hits.setdefault(who + ' files' if heavy else who, deque())
             while q and now - q[0] > 60:
                 q.popleft()
-            if len(q) >= API_PER_MINUTE:
+            if len(q) >= (FILES_PER_MINUTE if heavy else API_PER_MINUTE):
                 # (kept in the security record: the first time, then at most once a minute, with how many since)
                 n, last = held.get(who, (0, 0))
                 n += 1
@@ -357,7 +377,7 @@ def make(app, config, db, plugins) -> SimpleNamespace:
                     held[who] = (0, now)
                 else:
                     held[who] = (n, last)
-                return JSONResponse({'detail': 'too many requests: wait a minute'}, 429, headers={'Retry-After': '60'})
+                return early(JSONResponse({'detail': 'too many requests: wait a minute'}, 429, headers={'Retry-After': '60'}))
             q.append(now)
             if len(hits) > 10000:  # (forget addresses gone quiet)
                 for k in [k for k, v in hits.items() if not v or now - v[-1] > 60]:
@@ -366,6 +386,9 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         if cors:
             response.headers.setdefault('Access-Control-Allow-Origin', origin)
             response.headers['Vary'] = 'Origin'
+        elif open_:
+            for k, v in OPEN_CORS.items():
+                response.headers.setdefault(k, v)
         response.headers.setdefault('X-Content-Type-Options', 'nosniff')
         response.headers.setdefault('X-Frame-Options', 'DENY')
         response.headers.setdefault('Referrer-Policy', 'same-origin')

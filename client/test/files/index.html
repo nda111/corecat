@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta charset="utf-8"><title>files</title></head>
+<body><p id="me"></p>
+<script type="module">
+// @corecat/client/files in a page, driven by e2e_files.py through window.f: uploads through the hub (cut, hashed, only what the server
+// lacks sent, resumed), signed addresses read straight from the server (another origin: CORS, ranges), and a file over 5 GB.
+import { hub } from '../../src/index.ts'
+import { createFiles } from '../../src/files/index.ts'
+const app = location.hostname.split('.')[0]
+const files = createFiles(app)
+const hex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('')
+const random = (n) => { const b = new Uint8Array(n); for (let i = 0; i < n; i += 65536) crypto.getRandomValues(b.subarray(i, i + 65536)); return b }
+let kept = {}
+// (a file over 5 GB: one 64 MB random piece, 81 times: the cut finds the same blocks each time, so few are sent and kept)
+const PIECE = 64 << 20
+window.f = {
+  ready: () => hub.ready({ hub: `http://hub.csw.localhost:${location.port}`, wait: 2500 }),
+  make: (name, n) => { kept[name] = new File([random(n)], name, { type: 'application/octet-stream' }); return n },
+  upload: async (name, o = {}) => {
+    const sent = []
+    const ac = new AbortController()
+    const node = await files.upload(kept[name], { ...o, signal: ac.signal, onProgress: (stage, d, a) => {
+      if (stage === 'send') { sent.push([d, a]); if (o.stopAt && d >= o.stopAt) ac.abort() }
+    } }).catch((e) => ({ error: e.message, status: e.status }))
+    return { node, sent: sent.at(-1) ?? [0, 0], steps: sent.length }
+  },
+  // (read by a signed address, from this page's origin: the server is another)
+  readSigned: async (id, range) => {
+    const url = await files.url(id)
+    const r = await fetch(url, range ? { headers: { Range: range } } : {})
+    const b = await r.arrayBuffer()
+    return { status: r.status, size: b.byteLength, sha: hex(await crypto.subtle.digest('SHA-256', b)), range: r.headers.get('content-range'), url }
+  },
+  sha: async (name, start, end) => hex(await crypto.subtle.digest('SHA-256', await kept[name].slice(start, end).arrayBuffer())),
+  big: (n) => { const p = new Blob([random(PIECE)]); kept.big = new File(Array.from({ length: n }, () => p), 'big.bin'); return kept.big.size },  // (parts by reference: nothing copied)
+  list: () => files.list().then((l) => l.nodes.map((x) => [x.name, x.size])),
+  usage: () => files.usage(),
+  rename: (id, name) => files.rename(id, name),
+}
+window.dispatchEvent(new Event('f'))
+</script></body></html>
