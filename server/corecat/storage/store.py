@@ -645,6 +645,50 @@ class Store:
         shares = {r['node'] for r in self.db.q(f'select distinct node from store_shares where node in ({q})', *ids)}
         return [x | {'starred': x['id'] in stars, 'linked': x['id'] in links, 'shared': x['id'] in shares} for x in infos]
 
+    # ---------- an app's own files, taken in by the server itself ----------
+    def ingest(self, uid: int, app: str, src, name: str, *, type: str = '', locked: bool = False, name_locked: bool = False,
+               folder: tuple | list = ()) -> dict:
+        """A file the server has (an app's own, kept by its plugin: bibcat's PDFs, pdfcat's bookshelf), put in the app's space for
+        this account, as an upload from the app's page would: cut as the browser cuts (storage/chunk.py), each block kept once; in
+        `folder` (names from the space's top, made if not there). `src`: a path, or bytes. Not held to the quota (what's moved in
+        was the account's already; the admin page shows who's over). The node, as a list shows it."""
+        from pathlib import Path
+        from .chunk import blocks as cut
+        user = self.db.one('select * from users where id = ?', uid)
+        if not user:
+            raise StoreError(404, 'no such account')
+        who = Who(user, app)
+        parent = self.place(who, None)
+        for f in folder:
+            there = self.db.one("select * from store_nodes where parent = ? and kind = 'folder' and name = ? collate nocase and name_locked = 0 and trashed is null",
+                                parent['id'], f)
+            parent = there or self.node(self.mkdir(who, parent['id'], f)['id'])
+        name = check_name(name, name_locked)
+        whole, listed, size = hashlib.sha256(), [], 0
+        data = Path(src).open('rb') if not isinstance(src, (bytes, bytearray)) else None
+        try:
+            total = Path(src).stat().st_size if data else len(src)
+            read = data.read if data else __import__('io').BytesIO(bytes(src)).read
+            for h, b in cut(read, total):
+                self.blocks.put(uid, h, b)
+                self.db.run('insert or ignore into store_blocks (account, hash, size, at) values (?, ?, ?, ?)', uid, h, len(b), time.time())
+                whole.update(b)
+                listed.append([h, len(b)])
+                size += len(b)
+        finally:
+            if data:
+                data.close()
+        with self.db.lock:
+            oid, nid, now = _id(), _id(), time.time()
+            self.db.run('insert into store_objects (id, account, size, type, sha256, locked, blocks, at) values (?, ?, ?, ?, ?, ?, ?, ?)',
+                        oid, uid, size, type, None if locked else whole.hexdigest(), int(locked), json.dumps(listed), now)
+            label = self._free_name(parent['id'], name, name_locked, 'rename')
+            self.db.run("insert into store_nodes (id, account, space, parent, kind, name, name_locked, object, made, changed) values (?, ?, ?, ?, 'file', ?, ?, ?, ?, ?)",
+                        nid, uid, parent['space'], parent['id'], label, int(name_locked), oid, now, now)
+            self._own(who, nid)
+        self.changed(uid, 'made', nid)
+        return self.info(self.node(nid))
+
     # ---------- recent: what an account used lately ----------
     RECENT_KEEP = 500
 

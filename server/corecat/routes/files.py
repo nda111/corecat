@@ -53,6 +53,16 @@ def install(c):
     # ---------- the jobs: uploads left behind forgotten at start; all of them every hour (a thread, as backups.py's) ----------
     jobs.expire_uploads(db)
 
+    # (the apps' own files moved in (each app's 'store_ready' hook), once the server's up: in a thread, the server answering meanwhile,
+    # each app's in turn; one failing doesn't stop the others, and is tried again at the next start)
+    def ready():
+        for fn in c.plugins.hooks.get('store_ready', []):
+            try:
+                fn(store)
+            except Exception as e:
+                print(f'{config.name}: an app could not move its files into the storage: {e}')
+    threading.Thread(target=ready, daemon=True).start()
+
     def upkeep():
         while True:
             time.sleep(3600)

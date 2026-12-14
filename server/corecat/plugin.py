@@ -51,7 +51,7 @@ from . import __version__
 GROUP = 'corecat.apps'
 NAME = re.compile(r'^[a-z][a-z0-9-]{1,30}$')
 RESERVED = {'core'}  # (the server's own: /api/core/)
-HOOKS = ('tidy', 'signout', 'session_ended')
+HOOKS = ('tidy', 'signout', 'session_ended', 'store_ready')
 GIVEN = ('user', 'body', 'request', 'core', 'db')  # (parameters the server fills in: see the module's doc)
 
 
@@ -150,7 +150,9 @@ class App:
     def on(self, kind: str):
         """A hook: 'tidy' () every hour; 'signout' (session) a browser signed out of an account (session: the first 16
         characters of its sign-in's hash, as sessions are listed); 'session_ended' (user_id) one of an account's
-        sign-ins ended from its account page."""
+        sign-ins ended from its account page; 'store_ready' (store) the storage there, once, as the server starts, in a thread of
+        its own (the server answering meanwhile): the time to move an app's own files in (store.ingest), each once (the app keeps
+        what it has moved, and their nodes, in its own table)."""
         if kind not in HOOKS:
             raise ValueError(f'no such hook: {kind!r} (one of {", ".join(HOOKS)})')
 

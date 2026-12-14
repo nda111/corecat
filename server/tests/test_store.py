@@ -4,6 +4,7 @@ files app, grants, shares, locked files), quotas and the disk's floor, the chang
 
 Run: uv run python tests/test_store.py"""
 import hashlib
+import io
 import json
 import os
 import pathlib
@@ -278,6 +279,21 @@ check(all(read(drive, i) == b for i, b in before.items()), f'every file reads th
 check(not any(old_root.rglob('*/*/' + '?' * 64)), 'the old folder: no blocks left')
 x = upload(drive, b'after the move', 'after.txt')
 check((d / 'elsewhere' / str(ann['id'])).is_dir() and read(drive, x['id']) == b'after the move', 'a new file: kept in the new place')
+
+# ---------- an app's own files, taken in by the server ----------
+big = os.urandom(9 * 1024 * 1024 + 5)
+src = d / 'paper-on-disk.pdf'
+src.write_bytes(big)
+got = st.ingest(ann['id'], 'bibcat', src, 'paper.pdf', type='application/pdf', folder=('Moved in',))
+check(got['space'] == 'apps/bibcat' and got['size'] == len(big) and read(bib, got['id']) == big, f"an app's file taken in: in its space, the same bytes ({got['size']})")
+check(st.node(got['parent'])['name'] == 'Moved in', '...in the folder named (made)')
+again = st.ingest(ann['id'], 'bibcat', src, 'paper.pdf', folder=('Moved in',))
+check(again['name'] == 'paper (2).pdf' and st.node(again['parent'])['id'] == got['parent'], 'again: the same folder, a name of its own')
+from corecat.storage.chunk import blocks as _cut  # noqa: E402
+check(json.loads(st.db.one('select blocks from store_objects where id = ?', got['object'])['blocks']) == [[h, len(b)] for h, b in _cut(io.BytesIO(big).read, len(big))],
+      "cut as the browser cuts (the same blocks, kept once)")
+lk = st.ingest(ann['id'], 'pdfcat', b'CCVAULT1 sealed', 'v1.sealedname', locked=True, name_locked=True)
+check(lk['locked'] is True and lk['name_locked'] is True and raises(lambda: read(Who(ben, 'pdfcat'), lk['id']), 404) is True, 'locked, name and all: kept as it came, its own')
 
 print('all passed' if not failed else f'{len(failed)} failed')
 sys.exit(1 if failed else 0)

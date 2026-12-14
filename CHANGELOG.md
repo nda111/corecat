@@ -53,6 +53,10 @@ goes to version 6 as the server first starts.
 - A file's bytes (a signed address, a link) are kept by no cache (`private, no-store`) and send no referrer.
 - The admin page: the apps the server hosts as cards, three to a row, each with its logo in its colour (light, dark); the number box
   of an account's quota as tall as its menu; less room above "Each account".
+- An app's own files moved into the storage by its plugin (stage 3: bibcat's PDFs, pdfcat's bookshelf): `store.ingest(uid, app, path,
+  name, ...)` puts a file the server has in the app's space, cut exactly as the browser cuts (`storage/chunk.py`, FastCDC: the same
+  blocks, kept once), not held to the quota; the hook `@app.on('store_ready')` gives the plugin the storage once as the server starts,
+  in a thread of its own.
 - A refusal from the server's guard (413, 429, 503) can be read by the page that asked (CORS), not seen as "not reached".
 
 **@corecat/client**

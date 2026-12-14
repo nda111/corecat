@@ -25,9 +25,17 @@ def check(cond, msg):
 
 
 dbcat = App(name='dbcat', version='1.0.0.dev0', drive=True)
+shelf = App(name='shelf', version='1.0.0')
+readied = []
+
+
+@shelf.on('store_ready')
+def moved_in(store):
+    readied.append(type(store).__name__)
+
 os.environ['CORECAT_NO_UPDATES'] = '1'
 DATA = tempfile.mkdtemp()
-app = create_app(C.load(DATA), apps=[tabcat_like.app, bibcat_like.app, dbcat])
+app = create_app(C.load(DATA), apps=[tabcat_like.app, bibcat_like.app, dbcat, shelf])
 boss = TestClient(app, follow_redirects=False, client=('127.0.0.1', 50000))
 boss.post('/api/core/setup', json={'username': 'boss', 'password': 'correct horse'})
 boss.post('/api/core/login', json={'username': 'boss', 'password': 'correct horse'})
@@ -84,6 +92,8 @@ check(boss.get('/api/bibcat/files').status_code == 200 and isinstance(boss.get('
 many = [[hashlib.sha256(str(i).encode()).hexdigest(), 4 * 1024 * 1024] for i in range(30000)]
 r = boss.post('/api/bibcat/store/uploads', json={'name': 'huge', 'size': 30000 * 4 * 1024 * 1024, 'blocks': many})
 check(r.status_code in (200, 507), f'an upload of 30,000 blocks (a 120 GB file; its start ~2 MB) begun, or refused for room, not as too large ({r.status_code})')
+time.sleep(.3)
+check(readied == ['Store'], f"an app's store_ready: called once as the server started, with the storage ({readied})")
 # ---------- the tree, through the files app ----------
 folder = boss.post('/api/dbcat/store/folders', json={'name': 'Papers'}).json()
 check(boss.patch(f"/api/dbcat/store/{f['id']}", json={'parent': folder['id']}).json()['space'] == 'files', 'moved into My files')
