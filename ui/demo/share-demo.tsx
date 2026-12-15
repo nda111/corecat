@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react'
 import { createShareLive, shareApi, type Call, type Mail, type Person, type ShareInfo } from '@corecat/client/share'
 import { Button } from '../src/components/button'
+import { Dialog, DialogContent, DialogTitle } from '../src/components/dialog'
 import { MailboxDialog, MailButton, NodeShareDialog, ShareDialog, ShareUiProvider, type ShareUiConfig } from '../src/share'
 
 const person = (id: number, username: string, name: string, color: string): Person => ({ id, username, name, avatar: null, color, twofa: false })
@@ -100,6 +101,23 @@ export function NodeSharing() {
     <>
       <Button variant="outline" id="demo-node-share" onClick={() => setOpen(true)}>Share a file</Button>
       <NodeShareDialog open={open} onClose={() => setOpen(false)} name={open ? "Holiday photos" : ""} lang={lang} backend={backend} />
+    </>
+  )
+}
+
+// (a dialog whose text field has its own autoFocus, drawn a moment after it opens (as bibcat's Add): on a touch screen, still no keyboard)
+export function LateField() {
+  const [open, setOpen] = useState(false), [late, setLate] = useState(false)
+  return (
+    <>
+      <Button variant="outline" id="demo-late-open" onClick={() => { setOpen(true); setLate(false); setTimeout(() => setLate(true), 120) }}>A field drawn late</Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent id="late-dialog">
+          <DialogTitle>Add</DialogTitle>
+          <input autoFocus id="late-now" className="rounded border px-2 py-1" placeholder="at once" />
+          {late && <textarea autoFocus id="late-field" className="rounded border px-2 py-1" placeholder="a moment later" />}
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

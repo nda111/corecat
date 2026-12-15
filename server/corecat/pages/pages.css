@@ -721,3 +721,45 @@ select:hover { border-color: color-mix(in srgb, var(--border), var(--text) 18%);
 dt:has(+ dd > .app-grid) { align-self: start; min-height: 0; padding-top: 12px; }
 dd:has(> .app-grid) { align-self: start; }
 .store-accounts-box + .row { margin-top: 16px; }
+
+/* ---------- the server's pages on a phone (the admin page above all: the user's fourth round, corecat 70.4) ----------
+   Laid out for a phone's width, not the wide page squeezed: the cards nearer the edges; a label over its value, not beside it; a list's
+   row (a backup, an account's storage) as a small card of its own, its buttons on a line under it; fields as wide as the card; nothing
+   wider than the screen (the help that opens from an (i), kept to the screen); and on a touch screen, buttons a finger's size. */
+@media (max-width: 560px) {
+  .wrap { padding: 14px 10px; gap: 14px; }
+  .card { padding: 16px 14px; border-radius: 12px; }
+  .card.wide { max-width: 100%; }
+  h2 { font-size: 15px; }
+  .info-tip { position: fixed; left: 12px; right: 12px; top: 22%; width: auto; translate: 0 0; }
+  /* (label over value) */
+  dl { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  dt { min-height: 0; margin-top: 10px; font-size: 12.5px; }
+  dt:first-of-type { margin-top: 0; }
+  dd { min-height: 0; padding: 2px 0; }
+  dt:has(+ dd > .app-grid) { padding-top: 0; }
+  /* (the users: the name's line, then its role and its menu, the last seen gone (as already)) */
+  #users tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; column-gap: 8px; }
+  #users tr { border-bottom: 1px solid var(--border); padding: 4px 0; }
+  #users td { padding-left: 0; padding-right: 0; border: 0; box-shadow: none !important; height: auto; width: auto; min-width: 0; }
+  thead { display: none; }
+  /* (a backup: when, what, then its buttons under it) */
+  #backups tr { display: grid; grid-template-columns: minmax(0, 1fr); padding: 8px 0; border-bottom: 1px solid var(--border); }
+  #backups td { border: 0; padding: 2px 0; }
+  #backups td .row { justify-content: flex-start; flex-wrap: wrap; }
+  /* (an account's storage: its name and what it uses on a line, its quota under it) */
+  #store-accounts tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  #store-accounts td { border: 0; padding: 2px 0; }
+  #store-accounts td:nth-child(3) { grid-column: 1 / -1; }
+  .store-pick { justify-content: flex-start; }
+  .store-accounts-box { max-height: 60vh; }
+  /* (fields and forms as wide as the card) */
+  #store-backup-form input, #store-move-path, #db-path { min-width: 0 !important; }
+  .row { flex-wrap: wrap; }
+  .app-grid { grid-template-columns: minmax(0, 1fr); }
+  .hub-row code, dd code { overflow-wrap: anywhere; }
+}
+@media (pointer: coarse) {
+  .btn.small { min-height: 36px; }
+  .row-menu button { padding: 11px 12px; }
+}

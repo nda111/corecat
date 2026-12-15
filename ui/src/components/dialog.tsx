@@ -73,6 +73,31 @@ function useGlidingSize() {
   }, [])
 }
 
+const TEXT = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, [contenteditable]'
+/** On a touch screen, a dialog just opened: no text field takes the focus by itself (the keyboard would come up over half of it: the
+ *  user's word, 2026-12-15). Radix's first field is kept from it in onOpenAutoFocus; this is for a field's own autoFocus, which may
+ *  come before that (as the dialog's content is made) or after it (a field drawn a moment later): for half a second after opening,
+ *  focus coming to a field that no finger pressed is taken back to the dialog. A field tapped types at once. */
+function keyboardDown(element: HTMLElement) {
+  if (!matchMedia('(pointer: coarse)').matches) return
+  const t0 = performance.now()
+  let pressed: EventTarget | null = null
+  const back = (field: Element | null) => {
+    if (!(field instanceof HTMLElement) || !element.contains(field) || !field.matches(TEXT) || field === pressed) return
+    field.blur()
+    element.focus({ preventScroll: true })
+  }
+  const press = (e: Event) => { pressed = (e.target as Element).closest?.(TEXT) ?? null }
+  const came = (e: FocusEvent) => {
+    if (performance.now() - t0 > 500) { element.removeEventListener('focusin', came, true); return }
+    back(e.target as Element)
+  }
+  element.addEventListener('pointerdown', press, true)
+  element.addEventListener('focusin', came, true)
+  back(document.activeElement)
+  requestAnimationFrame(() => back(document.activeElement))
+}
+
 function DialogContent({
   className,
   children,
@@ -84,6 +109,7 @@ function DialogContent({
   const size = useGlidingSize(), content = React.useRef<HTMLDivElement>(null)
   const both = React.useCallback((element: HTMLDivElement | null) => {
     content.current = element
+    if (element) keyboardDown(element)
     return size(element)
   }, [size])
   // (opened again while the one before is still closing, what's behind it may be put there anew, and would be over it)

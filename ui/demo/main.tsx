@@ -28,7 +28,7 @@ import { Select } from '../src/components/select'
 import { Slider } from '../src/components/slider'
 import { Spinner } from '../src/components/spinner'
 import { Loading } from '../src/components/loading'
-import { NodeSharing, Sharing } from './share-demo'
+import { LateField, NodeSharing, Sharing } from './share-demo'
 import { ActionMenu } from '../src/components/action-menu'
 import { Trash2 as RemoveIcon } from 'lucide-react'
 import { AccountButton, AccountDialog, type AccountConn } from '../src/account'
@@ -482,6 +482,7 @@ function Demo() {
         <Row label="Loading"><Loadings /></Row>
         <Row label="Sharing"><Sharing /></Row>
         <Row label="Sharing a file"><NodeSharing /></Row>
+        <Row label="Autofocus"><LateField /></Row>
         <Row label="A menu removing its row"><RemovableRows /></Row>
         <Row label="Arrows in a list"><ArrowList /></Row>
         <Row label="1 or 2 a row"><GlideColumns /></Row>
