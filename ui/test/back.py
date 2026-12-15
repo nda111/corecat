@@ -111,6 +111,19 @@ with sync_playwright() as p:
                 if got[-1] == 'left': break
             got.append(back())
             check(got == ['held', ''] * 5 + ['left'], f'{w}x{h}: held and Back five times, the touch ended by {end}, then Back leaves at once ({got})')
+        # (Android's Back swiped in: the page has the finger's first moves, then touchcancel. The drawer isn't taken for open by it. Short
+        # from the edge: some 300 px is this browser's own Back)
+        def swipe(x0, x1, end):
+            fire = lambda kind, at: cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [] if at is None else [{'x': at, 'y': 500}]})
+            fire('touchStart', x0)
+            for i in range(1, 9): fire('touchMove', x0 + (x1 - x0) * i / 8); time.sleep(.012)
+            fire(end, None); time.sleep(.6)
+            return ev(STATE)
+        fresh(); touch('h1')
+        got = [swipe(4, 130, 'touchCancel'), swipe(4, 130, 'touchEnd'), swipe(120, 420, 'touchCancel'), ev("[...document.querySelectorAll('[role=dialog][inert]')].map((d) => d.getBoundingClientRect().right <= 0).join()"), back()]
+        check(got == ['', '', '', 'true', 'left'], f'{w}x{h}: a swipe from the edge, or one the system takes: the drawer stays shut, and Back leaves at once ({got})')
+        fresh(); touch('h1'); got = [swipe(120, 420, 'touchEnd'), back(), back()]
+        check(got == ['drawer', '', 'left'], f'{w}x{h}: a swipe from further in opens it, Back closes it ({got})')
         # (the first page of a tab, with nowhere to go back to: the first Back goes to its first step, not nowhere over and over)
         with c.expect_page() as opened: sw.evaluate(f"() => chrome.tabs.create({{ url: '{HOME}?here', active: true }})")
         pg, was = opened.value, (pg, cdp); cdp = c.new_cdp_session(pg); time.sleep(1.5)
@@ -119,32 +132,5 @@ with sync_playwright() as p:
         pg.close(); pg, cdp = was; pg.bring_to_front()
         c.close()
 
-    # ---------- Android's CloseWatcher: no press in the page at all, nothing in the history ----------
-    # (on a computer only Escape reaches it, so its requestClose() stands for Android's Back)
-    c = p.chromium.launch_persistent_context(tempfile.mkdtemp(), executable_path=str(CHROME), headless=True, has_touch=True, is_mobile=True, viewport={'width': 820, 'height': 1180})
-    c.add_init_script("{ const W = window.CloseWatcher; window.__w = []; window.CloseWatcher = class extends W { constructor(...a) { super(...a); __w.push(this); this.addEventListener('close', () => { __w = __w.filter((x) => x !== this) }) } destroy() { __w = __w.filter((x) => x !== this); super.destroy() } } }")
-    pg = c.new_page(); cdp = c.new_cdp_session(pg)
-    def ev(js): return cdp.send('Runtime.evaluate', {'expression': js, 'userGesture': False, 'returnByValue': True})['result'].get('value')
-    def hold(end):
-        x, y = ev("(() => { const e = document.querySelector('#hold-me'); e.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = e.getBoundingClientRect(), v = visualViewport; return [(r.x + r.width / 2 - v.offsetLeft) * v.scale, (r.y + r.height / 2 - v.offsetTop) * v.scale] })()")
-        time.sleep(.2); cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]}); time.sleep(.7)
-        cdp.send('Input.dispatchTouchEvent', {'type': end, 'touchPoints': []}); time.sleep(.5)
-    def android():
-        had = ev('__w.length'); ev('__w.at(-1)?.requestClose()'); time.sleep(.6)
-        return [had, ev(STATE)]
-    cdp.send('Page.navigate', {'url': HOME + '?here'}); time.sleep(1.5)
-    n0, got = ev('history.length'), []
-    for _ in range(5): hold('touchCancel'); got.append(ev(STATE)); got += android()
-    check(got == ['held', 1, ''] * 5 and ev('__w.length') == 0 and ev('navigator.userActivation.hasBeenActive') is False, f'CloseWatcher, the page never pressed: held and Back five times ({got})')
-    # (Escape is told to it as well as to the page: one thing closed, not two)
-    hold('touchCancel'); ev("document.querySelector('#panel-open').click()"); time.sleep(.5); both = ev(STATE)
-    ev("document.querySelector('#list-dialog-open').click()"); time.sleep(.6); three = ev(STATE)
-    for kind in ('keyDown', 'keyUp'): cdp.send('Input.dispatchKeyEvent', {'type': kind, 'key': 'Escape', 'code': 'Escape', 'windowsVirtualKeyCode': 27})
-    time.sleep(.8); got = [both, three, ev(STATE), *android(), *android()]
-    check(got == ['panel+held', 'panel+held+dialog', 'panel+held', 1, 'held', 1, ''], f'...one over another: Escape closes one, then Back one at a time ({got})')
-    # (pressed at last: from then on the steps in the history do it, as one made after a press may be passed by)
-    hold('touchEnd'); got = [ev(STATE), ev('__w.length'), ev('history.state["corecat-over"]'), ev('localStorage.length')]
-    check(got == ['held', 0, 8, 0], f'...once pressed, the steps take over ({got})')
-    c.close()
 srv.shutdown()
 sys.exit(1 if failed else 0)

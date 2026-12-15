@@ -152,12 +152,14 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
   dialogs `pickFile()` and `pickFolder()` (with `DriveHost` once in the page), the same in every app.
 - The system's Back, through Chrome's own button: the page was left with something still open, as Chrome skips a step of history added
   with no press since the last Back. So with one thing over another, and after a long press that the phone ended with `touchcancel`.
-  On a touch screen `useBack` now keeps steps laid ahead in the history at any real press. Before the first press Android's Back is told
-  to it (`CloseWatcher`, where there is one). With nothing open, Back leaves at once; in the first page of a tab, at the second press.
+  On a touch screen `useBack` now keeps steps laid ahead in the history at any real press. With nothing open, Back leaves at once; in the first page of a tab, at the second press.
 - `useBack`'s `held` may be a number, where each Back goes one back (folders gone into: how deep). `DriveView` gives its own.
 - `useBack` is on for every touch screen, whatever its width and whatever `on` says: an app's `held` shouldn't ask for a narrow screen
   either. A list whose picked row says what's shown (a sidebar) gives `useList` `back: false`, or Back never leaves the page. An open
   listbox (a Select) closes with Back too.
+- `Drawer`: a touch that comes down at the screen's side edges, where the system's Back is swiped in, isn't the drawer's, and one the system
+  takes over (`touchcancel`) puts it back as it was. Before, that Back opened the drawer a little, and only closed it again.
+  `atEdge(x)` in `lib/press`, for an app's own swipes.
 - A box drawn to pick no longer makes the page flicker as the pointer wanders. While it's drawn `<html>` has `data-boxing`
   (`lib/marquee`: `boxing`, `useBoxing`, `startBoxing` for an app's own box), and `useSettled(value)` holds what hangs on how many are
   picked as it was at the press. What's covered shows it at once, nothing passed over is hovered, and Escape puts back what was picked

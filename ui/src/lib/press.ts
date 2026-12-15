@@ -142,3 +142,8 @@ export function press(down: Down, { scroller, slack = 6, click, start, move, dro
   }, { ...on, capture: true })
   return finish
 }
+
+/** The sides of the screen where Android's Back (and iOS's) is swiped in from: that finger's first few moves reach the page before the
+ *  system takes it, so a drawer or a swipe of the page's leaves a touch that comes down there alone */
+const BACK_EDGE = 32
+export const atEdge = (x: number) => x < BACK_EDGE || x > innerWidth - BACK_EDGE

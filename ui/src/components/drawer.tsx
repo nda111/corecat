@@ -1,6 +1,6 @@
 // The side panel on a small screen: it lies over the page from the left when asked for, and a finger moves it as it goes (not a
-// gesture told once it's done): pulled out from the left edge's side across what's under it, it follows the finger; pushed back
-// the same way; let go, it goes on the rest of the way it was going, or back. The system's Back closes it (../lib/back), and
+// gesture told once it's done): pulled out rightward across what's under it, it follows the finger; pushed back the same way (not from
+// the screen's very edge, where the system's Back is swiped in; and a touch the system takes over puts it back as it was); let go, it goes on the rest of the way it was going, or back. The system's Back closes it (../lib/back), and
 // Escape. It's there all along, out of sight: opened, it only slides in (nothing in it is made then, which would hold the slide up
 // on a phone). (bibcat's Drawer, made one; its head is the app's.)
 //
@@ -8,7 +8,7 @@
 import { cn } from 'cn'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useBack } from '../lib/back'
-import { still } from '../lib/press'
+import { atEdge, still } from '../lib/press'
 
 /** How wide it is: most of a phone's width, with some of what's under it still seen */
 const widthNow = (most: number) => Math.round(Math.min(most, window.innerWidth - 48))
@@ -80,7 +80,7 @@ export function useFollow(open: boolean, width: number, onOpen: (() => void) | u
     const down = (e: TouchEvent) => {
       const { open, onOpen } = latest.current
       following = false
-      start = e.touches.length === 1 && !blocked() && (open || onOpen) && !still(e.target) && !(e.target as Element).closest?.('[data-search=open], input, textarea')
+      start = e.touches.length === 1 && !atEdge(e.touches[0]!.clientX) && !blocked() && (open || onOpen) && !still(e.target) && !(e.target as Element).closest?.('[data-search=open], input, textarea')
         ? { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, from: open ? latest.current.width : 0 } : null
       last = { x: e.touches[0]?.clientX ?? 0, t: performance.now() }; speed = 0
     }
@@ -99,9 +99,9 @@ export function useFollow(open: boolean, width: number, onOpen: (() => void) | u
       at = Math.max(0, Math.min(latest.current.width, start.from + (x - start.x)))
       put(at)
     }
-    const up = () => {
+    const up = (e: TouchEvent) => {
       if (!start || !following) return void (start = null)
-      const { width, open, onOpen, onClose } = latest.current, out = speed > 0.35 ? true : speed < -0.35 ? false : at > width / 2
+      const { width, open, onOpen, onClose } = latest.current, out = e.type === 'touchcancel' ? open : speed > 0.35 ? true : speed < -0.35 ? false : at > width / 2
       start = null; following = false
       // (let go: from where it is, it slides on with its usual ease to where it's going: its transition back first, then the place)
       const panel = box.current, under = shade.current

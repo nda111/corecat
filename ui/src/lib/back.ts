@@ -9,9 +9,9 @@ import { useEffect, useRef } from 'react'
 // all and leaves at once. The first page of a tab has nothing to go to: Back goes to the first step, and the next one leaves. Without a
 // touch screen (a narrow window) they're there only while something is open.
 //
-// Where no step can be laid yet (a page not pressed once, a long press its first touch), CloseWatcher, where the browser has it: Android's
-// Back is told to it. Only there: in Chrome 145 on Android 17, one made during a long press after an earlier tap was passed by, and
-// Back left the page (tried on an emulator, 2026-12-15).
+// Not covered: a page not pressed once yet, whose first touch is a long press the phone ends with touchcancel. CloseWatcher, made for
+// Android's Back, isn't used: in Chrome 145 on Android 17 one made after a press was passed by, and one going as the steps came took
+// the first Back for nothing (tried on an emulator, 2026-12-15).
 //
 // Playwright's go_back and evaluate hide all this (go_back skips nothing, evaluate counts as a press): ui/test/back.py goes through the
 // browser's own Back.
@@ -47,29 +47,6 @@ const open = () => heldOnes().reduce((n, h) => n + h.held, 0) + over()
 const steps = () => Number((history.state as Record<string, unknown> | null)?.[MINE] ?? 0)
 const mayAdd = () => pressed ?? navigator.userActivation?.hasBeenActive ?? true
 
-// ---------- CloseWatcher ----------
-type Watcher = { onclose: (() => void) | null; destroy(): void }
-const Watchers = () => (window as unknown as { CloseWatcher?: new () => Watcher }).CloseWatcher
-let watcher: Watcher | null = null
-let escaped = -Infinity // (Escape is told to it too, after the page's own keydown has closed what it closes)
-function watch(on: boolean) {
-  if (!on) {
-    watcher?.destroy()
-    watcher = null
-    return
-  }
-  const Made = Watchers()
-  if (watcher || !Made || !touchScreen()) return
-  try { watcher = new Made() } catch { return }
-  watcher.onclose = () => {
-    watcher = null
-    if (performance.now() - escaped > 150) closeTop()
-    check() // (something still open: the next one, at once)
-    setTimeout(sync, 350)
-  }
-}
-
-// ---------- the history ----------
 function sync() {
   const n = open()
   if (ignore) return // (steps back of ours are on their way: the history isn't as it'll be yet)
@@ -82,7 +59,6 @@ function sync() {
     history.go(-have)
   }
   last = ignore ? 0 : steps()
-  watch(n > 0 && holders.size > 0 && !last)
 }
 const check = () => requestAnimationFrame(sync)
 function closeTop() {
@@ -135,9 +111,10 @@ function popped() {
 // (what the browser counts as a press: a finger lifted, the mouse down, a key other than Escape)
 function press(e: Event) {
   if (!e.isTrusted) return
-  if ((e as KeyboardEvent).key === 'Escape') return void (escaped = performance.now())
+  if ((e as KeyboardEvent).key === 'Escape') return
   if (navigator.userActivation && !navigator.userActivation.isActive) return
   pressed = true
+  sync() // (at once: Back may come within a few ms of the finger lifting)
   check()
 }
 function listen() {
@@ -147,7 +124,7 @@ function listen() {
   last = steps()
   window.addEventListener('popstate', popped, { signal })
   for (const type of ['touchend', 'mousedown', 'keydown']) window.addEventListener(type, press, { capture: true, passive: true, signal })
-  return () => { watched.disconnect(); gone.abort(); watch(false) }
+  return () => { watched.disconnect(); gone.abort() }
 }
 
 function hold(h: Holder, held: number) {
