@@ -133,6 +133,8 @@ try:
         check(ph.evaluate('document.documentElement.scrollWidth') <= 390, f"on a phone: the page no wider than the screen ({ph.evaluate('document.documentElement.scrollWidth')})")
         rights = ph.evaluate("[...document.querySelectorAll('#users .more')].map(e => Math.round(e.getBoundingClientRect().right))")
         check(rights and max(rights) <= 390, f"...each account's menu on the screen ({rights})")
+        segs = ph.evaluate("[...document.querySelectorAll('#users .seg')].map(e => Math.round(e.getBoundingClientRect().right))")
+        check(len(segs) > 1 and max(segs) - min(segs) <= 1, f"...the roles lined up, one's own row (no menu) too ({segs})")
         dt, dd = ph.evaluate("(() => { const dt = document.querySelector('#info dt'), dd = dt.nextElementSibling; return [dt.getBoundingClientRect().bottom, dd.getBoundingClientRect().top] })()")
         check(dd >= dt - 1, '...a label over its value, not beside it')
         if SHOTS: ph.screenshot(path=str(SHOTS / 'admin-phone.png'), full_page=True)

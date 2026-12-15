@@ -78,6 +78,20 @@ with sync_playwright() as p:
     })''')
     shown = [x for x in seen if x is not None]
     check(len(shown) > 1 and set(shown) == {before}, f'a confirm, answered: it fades out as it was, not gone at once ({len(shown)} frames)')
+    # ---------- Back on a touch screen: the topmost first, what's picked too, then the page ----------
+    touch = b.new_context(viewport={'width': 1100, 'height': 800}, is_mobile=True, has_touch=True)
+    pg = touch.new_page(); pg.goto('about:blank'); pg.goto(HOME); pg.wait_for_selector('#picked', state='attached')
+    owl = pg.get_by_text('Owls', exact=True)
+    owl.scroll_into_view_if_needed(); owl.tap(); time.sleep(.5)
+    check('Owls' in pg.text_content('#picked'), 'a tap picks one in a list')
+    pg.locator('#demo-node-share').evaluate('e => e.click()'); pg.wait_for_selector('#node-share'); time.sleep(.5)
+    pg.go_back(); time.sleep(.8)
+    check(pg.locator('#node-share').count() == 0 and 'Owls' in pg.text_content('#picked'), 'Back, a dialog over it: the dialog closed, the pick kept')
+    pg.go_back(); time.sleep(.8)
+    check(pg.text_content('#picked') == '' and pg.url.startswith(HOME), 'Back again: the pick let go of, the page still there')
+    pg.go_back(); time.sleep(.6)
+    check(pg.url == 'about:blank', '...and with nothing left, Back leaves')
+    touch.close()
     # ---------- ↑/↓ in a list inside a scroller ----------
     pg = b.new_page(); pg.goto(HOME); pg.wait_for_selector('#arrow-list')
     pg.locator('#arrow-list').scroll_into_view_if_needed(); pg.focus('#arrow-list')

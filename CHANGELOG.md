@@ -111,6 +111,8 @@ goes to version 6 as the server first starts.
   small cards, fields as wide as the card, buttons a finger's size on a touch screen.
 - GlideList: an item coming into the page as the places change (out of range before: pdfcat's page grid going 1 → 2 a row on a phone)
   glides from where it was, as the ones already in it do.
+- The system's Back on a touch screen lets go of what's picked in a list (`useList` holds it itself; `back: false` not to) before it
+  goes anywhere: one order in every app, a menu or a dialog first, then what was opened last, then the page.
 - `NodeShareDialog` (`@corecat/ui/share`): a file or folder of the storage shared, as ShareDialog looks and moves (the people found as
   a name is typed, photos, roles, rows growing in and out), at once rather than by invites; no ShareUiProvider needed. Its backend:
   `nodeShares(files, id)` from `@corecat/client/files`.

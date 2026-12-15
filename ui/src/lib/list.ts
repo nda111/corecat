@@ -19,6 +19,7 @@
 // things in the page (a GlideList: those near sight) says where all of them are (`places`). Lists side by side, each its own (a
 // grid's documents, a board's columns): `area`, and a drop between them goes to the nearest.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useBack } from './back'
 import { glide, type Dragging, type Drop, type Point } from './drag'
 import { marquee, meets } from './marquee'
 import { keysOf, type Keys, type Selection } from './selection'
@@ -56,6 +57,9 @@ export type ListOptions<P> = {
   /** what this list is in with others it shares the drag with (a grid of documents, each its own list): a drop anywhere in it, but in
    *  none of them, goes to the nearest that takes it */
   area?: () => Element | null
+  /** false: the system's Back leaves what's picked alone (a list with something picked always, say); by default, on a touch screen, it
+   *  lets go of it first */
+  back?: boolean
   /** Enter on one, or a click on one where a click opens (`click: 'open'`) */
   onOpen?: (key: string) => void
   /** what a click on a thing does: picks it (default), or opens it (Ctrl and Shift still pick); or the app's own rule, told the keys
@@ -96,6 +100,8 @@ export function useList<P>(options: ListOptions<P>) {
   const ref = useCallback((x: HTMLElement | null) => { box.current = x; setEl(x) }, [])
   const picked = pick.use()
   const cursor = pick.useCursor()
+  // (on a touch screen, the system's Back lets go of what's picked before it goes anywhere: one rule for every app, see ./back)
+  useBack(options.back !== false && matchMedia('(pointer: coarse)').matches, !!el && picked.size > 0, () => pick.clear())
 
   // Its things in the page (not those of a list in it), and where they are in it without what moves them while dragging
   const things = () => {
