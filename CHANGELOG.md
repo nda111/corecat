@@ -101,6 +101,13 @@ goes to version 6 as the server first starts.
   history. Before, the drawer, shut, took back the step an app's panel had put there, and the next Back left the page (dbcat's report).
   The latest opened is closed first.
 - The drawer takes a finger's pull while a menu only just closed is still in the page (it asked for any `[role=menu]`, open or not).
+- ↑/↓ in a list, a grid, a tree or a menu inside a scroller (or anything marked `data-own-keys`) move only the pick: the scroller
+  leaves those keys to it (they came to it first, before a React onKeyDown, and it scrolled, and bounced, at each press: pdfcat, bibcat
+  and dbcat). The list keeps its pick in sight, and asks for the bounce at an end itself (`feel.bounce`).
+- On a touch screen a dialog opening puts no text field in focus (Radix's first field, or a field's own autoFocus): the keyboard
+  stays down until the field is tapped (the user's word: rename and new folder too). With a mouse and keys, as before.
+- GlideList: an item coming into the page as the places change (out of range before: pdfcat's page grid going 1 → 2 a row on a phone)
+  glides from where it was, as the ones already in it do.
 - `NodeShareDialog` (`@corecat/ui/share`): a file or folder of the storage shared, as ShareDialog looks and moves (the people found as
   a name is typed, photos, roles, rows growing in and out), at once rather than by invites; no ShareUiProvider needed. Its backend:
   `nodeShares(files, id)` from `@corecat/client/files`.

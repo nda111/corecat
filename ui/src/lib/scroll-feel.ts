@@ -292,6 +292,12 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
 
   if (keys) el.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest('input, textarea')) return
+    // (from inside something that moves its own pick with the keys (a list, a grid, a tree, a menu, or what says so: data-own-keys):
+    // its keys, not the scroller's. This listener comes before a React onKeyDown (React listens at the page's root), so it would scroll,
+    // and bounce at the ends, as well as the pick moving: the whole list jumping at each press (pdfcat, bibcat and dbcat found it).
+    // What it moves to is kept in sight by it, and the bounce at an end is its to ask for: feel.bounce)
+    const own = (e.target as Element).closest?.('[role=listbox], [role=grid], [role=tree], [role=menu], [data-own-keys]')
+    if (own && el.contains(own)) return
     const by = (X ? { ArrowLeft: -60, ArrowRight: 60, Home: -Infinity, End: Infinity } as Record<string, number>
       : { ArrowUp: -60, ArrowDown: 60, PageUp: -seen() * 0.9, PageDown: seen() * 0.9, Home: -Infinity, End: Infinity } as Record<string, number>)[e.key]
     if (!by) return

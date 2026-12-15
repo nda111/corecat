@@ -483,6 +483,8 @@ function Demo() {
         <Row label="Sharing"><Sharing /></Row>
         <Row label="Sharing a file"><NodeSharing /></Row>
         <Row label="A menu removing its row"><RemovableRows /></Row>
+        <Row label="Arrows in a list"><ArrowList /></Row>
+        <Row label="1 or 2 a row"><GlideColumns /></Row>
         <Row label="Inline row"><InlineRow /></Row>
         <Row label="Account"><AccountDemo /></Row>
         <Row label="Confirm"><Button variant="outline" id="confirm-open" onClick={async () => toast((await confirm({ title: 'Delete this?', text: 'It can’t be brought back.', ok: 'Delete', danger: true })) ? 'Deleted' : 'Kept')}>Ask</Button></Row>
@@ -559,5 +561,44 @@ function SidebarDemo() {
         account={<SideRow icon={<UserRound />} label="Ann Lee" />} language={<SideRow icon={<LanguagesIcon />} label={ko ? '한국어' : 'English'} />}
         settings={() => toast('Settings')} about={() => toast('About')} />
     </aside>
+  )
+}
+
+// (a list moving its own pick with ↑/↓ (a React onKeyDown) inside a scroller with keys: the scroller leaves its keys to it, so only
+// the pick moves, the list scrolling only as far as keeps it in sight)
+function ArrowList() {
+  const [at, setAt] = useState(0)
+  const items = Array.from({ length: 30 }, (_, i) => `Item ${i + 1}`)
+  return (
+    <ScrollArea slim label="Items" className="h-40 w-56 rounded border">
+      <div role="listbox" tabIndex={0} id="arrow-list" aria-activedescendant={`arrow-${at}`} className="grid p-1 outline-none"
+        onKeyDown={(e) => {
+          const to = e.key === 'ArrowDown' ? Math.min(items.length - 1, at + 1) : e.key === 'ArrowUp' ? Math.max(0, at - 1) : null
+          if (to === null) return
+          e.preventDefault(); setAt(to)
+          requestAnimationFrame(() => document.getElementById(`arrow-${to}`)?.scrollIntoView({ block: 'nearest' }))
+        }}>
+        {items.map((x, i) => <div key={x} id={`arrow-${i}`} role="option" aria-selected={i === at} className={i === at ? 'bg-selected rounded px-2 py-1' : 'px-2 py-1'}>{x}</div>)}
+      </div>
+    </ScrollArea>
+  )
+}
+
+// (a grid going from one a row to two, as pdfcat's page grid on a phone: those far below, out of the page before, come in gliding from
+// where they were, as the others do)
+function GlideColumns() {
+  const [cols, setCols] = useState(1)
+  const W = 180, H = 90, G = 6
+  const places = Array.from({ length: 40 }, (_, i) => ({ key: `g${i}`, x: (i % cols) * (W / cols), y: Math.floor(i / cols) * (H / cols * (cols === 1 ? 1 : 1) + G), width: W / cols - G, height: H }))
+  const rows = Math.ceil(40 / cols)
+  return (
+    <div className="flex items-start gap-2">
+      <Button variant="outline" id="glide-cols" onClick={() => setCols((c) => (c === 1 ? 2 : 1))}>{cols} a row</Button>
+      <ScrollArea slim className="h-72 w-48 rounded border">
+        <GlideList items={places} width={W} height={rows * (H + G)}>
+          {(it) => <div data-g={it.key} className="bg-muted size-full rounded text-xs">{it.key}</div>}
+        </GlideList>
+      </ScrollArea>
+    </div>
   )
 }

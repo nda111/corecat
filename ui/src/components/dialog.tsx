@@ -103,6 +103,17 @@ function DialogContent({
           className
         )}
         {...props}
+        // (on a touch screen, opened: no text field takes the focus by itself (Radix's first field, or a field's own autoFocus), which
+        // would put the keyboard up over half of it (the user's word, 2026-12-15: rename and new folder too). The dialog has it; a tap
+        // on a field types. The app's own onOpenAutoFocus first; if it prevents, it's the app's)
+        onOpenAutoFocus={(e) => {
+          props.onOpenAutoFocus?.(e)
+          if (e.defaultPrevented || !matchMedia('(pointer: coarse)').matches) return
+          e.preventDefault()
+          const at = document.activeElement as HTMLElement | null
+          if (at && content.current?.contains(at) && at.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, [contenteditable]')) at.blur()
+          content.current?.focus({ preventScroll: true })
+        }}
       >
         {children}
         {showCloseButton && (

@@ -50,7 +50,8 @@ export function GlideList<T extends Placed>({ ref, items, width, height, jump = 
   const box = useRef<HTMLUListElement>(null)
   const scroller = useScroller()
   const [range, setRange] = useState({ from: -MARGIN, to: 1600 })
-  const before = useRef<{ keys: Set<string>; jump: string } | null>(null)
+  // (the last layout: which keys, where each was (all of them, in the page or not), and its jump)
+  const before = useRef<{ keys: Set<string>; jump: string; places: Map<string, Placed> } | null>(null)
   const shifts = useRef(new Set<Shift>()), movers = useRef(new Set<Mover>())
   const keys = new Set(items.map((i) => i.key))
 
@@ -62,7 +63,7 @@ export function GlideList<T extends Placed>({ ref, items, width, height, jump = 
   }
   useImperativeHandle(ref, () => ({ shift: (by) => shifts.current.forEach((shift) => shift(by)), look }), [])
   useLayoutEffect(() => {
-    before.current = { keys, jump }
+    before.current = { keys, jump, places: new Map(items.map((i) => [i.key, i])) }
     look()
   })
   useEffect(() => {
@@ -110,7 +111,10 @@ export function GlideList<T extends Placed>({ ref, items, width, height, jump = 
         {items.map((it, i) => {
           if (it.key !== always && (it.y + it.height < range.from || it.y > range.to)) return null
           return (
-            <Item key={it.key} placed={it} fresh={!!known && !known.keys.has(it.key)} atOnce={!!known && known.jump !== jump} glide={glide} shifts={shifts.current} movers={movers.current} {...item?.(it, i)}>
+            // (`was`: where it was in the last layout: one coming into the page as the places change (out of range before) glides from
+            // there, as those already in it do, not found at its new place (pdfcat's page grid, 1 → 2 a row on a phone). Its place
+            // unchanged (only scrolled into sight): the same, so it stays)
+            <Item key={it.key} placed={it} was={known && known.jump === jump ? known.places.get(it.key) : undefined} fresh={!!known && !known.keys.has(it.key)} atOnce={!!known && known.jump !== jump} glide={glide} shifts={shifts.current} movers={movers.current} {...item?.(it, i)}>
               {children(it, i)}
             </Item>
           )
@@ -120,11 +124,13 @@ export function GlideList<T extends Placed>({ ref, items, width, height, jump = 
   )
 }
 
-type ItemProps = HTMLMotionProps<'li'> & { placed: Placed; fresh: boolean; atOnce: boolean; glide?: Transition; shifts: Set<Shift>; movers: Set<Mover> }
+type ItemProps = HTMLMotionProps<'li'> & { placed: Placed; was?: Placed; fresh: boolean; atOnce: boolean; glide?: Transition; shifts: Set<Shift>; movers: Set<Mover> }
 
-function Item({ placed: { key, x, y, width, height }, fresh, atOnce, glide = transitions.move, shifts, movers, style, children, ...rest }: ItemProps) {
+function Item({ placed: { key, x, y, width, height }, was, fresh, atOnce, glide = transitions.move, shifts, movers, style, children, ...rest }: ItemProps) {
   const self = useRef<HTMLLIElement>(null)
-  const values = { x: useMotionValue(x), y: useMotionValue(y), width: useMotionValue(width), height: useMotionValue(height) }
+  // (made now: from where it was in the last layout, if it was somewhere else (it glides on from there); else where it belongs)
+  const from = was && !atOnce && !stillNow() ? was : { x, y, width, height }
+  const values = { x: useMotionValue(from.x), y: useMotionValue(from.y), width: useMotionValue(from.width), height: useMotionValue(from.height) }
   const target = useRef({ x, y, width, height })
   const latest = useRef(values)
 
