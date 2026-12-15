@@ -38,6 +38,7 @@ STATE = """(() => { if (!location.search.includes('here')) return 'left'
   const deep = +document.querySelector('#deeper').dataset.deep
   if (deep) out.push('deep' + deep)
   if (n('#hold-me[data-held]')) out.push('held')
+  if (n('#under-sheet, #late-sheet')) out.push('sheet')
   if (n('[data-drawer]')) out.push('drawer')
   if (n('[role=menu][data-state=open]')) out.push('menu')
   if (n('[role=dialog][data-state=open]')) out.push('dialog')
@@ -58,14 +59,14 @@ with sync_playwright() as p:
             for q in ('?before', '?here'):
                 cdp.send('Page.navigate', {'url': HOME + q}); time.sleep(1.2)
 
-        def touch(sel, hold=.05, end='touchEnd'):  # (the demo may be wider than the screen, so shown smaller: its scale counted)
+        def touch(sel, hold=.05, end='touchEnd', rest=.6):  # (the demo may be wider than the screen, so shown smaller: its scale counted)
             x, y = ev(f"""(() => {{ const e = document.querySelector({json.dumps(sel)}); const r0 = e.getBoundingClientRect()
                 if (r0.top < 0 || r0.bottom > innerHeight) e.scrollIntoView({{ block: 'center', behavior: 'instant' }})
                 const r = e.getBoundingClientRect(), v = visualViewport
                 return [(r.x + r.width / 2 - v.offsetLeft) * v.scale, (r.y + r.height / 2 - v.offsetTop) * v.scale] }})()""")
             time.sleep(.2)
             cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]}); time.sleep(hold)
-            cdp.send('Input.dispatchTouchEvent', {'type': end, 'touchPoints': []}); time.sleep(.6)
+            cdp.send('Input.dispatchTouchEvent', {'type': end, 'touchPoints': []}); time.sleep(rest)
 
         def back():
             sw.evaluate("async () => { const [t] = await chrome.tabs.query({ active: true, currentWindow: true }); await chrome.tabs.goBack(t.id).catch(() => {}) }")
@@ -135,6 +136,14 @@ with sync_playwright() as p:
         check(got == ['picked', '', 'left'], f'{w}x{h}: a touch at the edge that was no Back closes the menu, and the next Back does its own work ({got})')
         fresh(); touch('h1'); got = [swipe(120, 420, 'touchEnd'), back(), back()]
         check(got == ['drawer', '', 'left'], f'{w}x{h}: a swipe from further in opens it, Back closes it ({got})')
+        # (a tap that opens something: the click it makes isn't what's opened's; and Back at once, before it's drawn, closes it)
+        fresh(); touch('#under-open'); got = [ev(STATE), ev("document.querySelector('#under-open').dataset.pressed"), back(), back()]
+        check(got == ['sheet', '0', '', 'left'], f"{w}x{h}: opened under the finger: the tap's click doesn't press what's there ({got})")
+        for which in ('under', 'late'):
+            fresh(); touch('h1'); got = []
+            for _ in range(3): touch(f'#{which}-open', rest=0); got.append(back())
+            got.append(back())
+            check(got == ['', '', '', 'left'], f'{w}x{h}: Back as the finger lifts ({which}): what opens closes, the page stays, three times over ({got})')
         # (the first page of a tab, with nowhere to go back to: the first Back goes to its first step, not nowhere over and over)
         with c.expect_page() as opened: sw.evaluate(f"() => chrome.tabs.create({{ url: '{HOME}?here', active: true }})")
         pg, was = opened.value, (pg, cdp); cdp = c.new_cdp_session(pg); time.sleep(1.5)

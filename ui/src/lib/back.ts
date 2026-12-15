@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 
 // On a touch screen of any width (a phone, a tablet, an unfolded Fold), the system's Back closes what's over the page (a dialog or a
 // menu, the drawer, a tool in hand, what's picked) before it leaves the app.
@@ -34,6 +34,9 @@ const MINE = 'corecat-over'
 const STOCK = 8
 /** How long a going back may take to begin before there's taken to be nowhere to go */
 const NOWHERE = 600
+/** Back so soon after a finger lifted, with nothing open: what the tap opens may still be on its way (drawn later, an answer awaited).
+ *  It's looked again after a moment, before the page is left */
+const JUST_LIFTED = 400, LOOK_AGAIN = 250
 
 type Holder = { held: number; close: () => void; since: number }
 const holders = new Set<Holder>()
@@ -42,6 +45,8 @@ let order = 0
 let last = 0 // (how many of our steps there were, before the latest popstate)
 let pressed: boolean | null = null // (a press since the user's last Back; null: no Back yet, the browser knows)
 let came: { open: number; timer: number } | null = null // (a finger down, anywhere, as how wide the edge is differs by phone: how much was open as it came)
+let lifted = -Infinity // (when a finger last lifted)
+let again = 0
 let stop: (() => void) | null = null
 
 const over = () => document.querySelectorAll(OVER).length
@@ -98,6 +103,7 @@ function popped() {
     ignore--
     return void check() // (something opened meanwhile)
   }
+  clearTimeout(again)
   const going = !!nowhere, before = last, have = steps()
   nowhere?.()
   last = have
@@ -109,7 +115,11 @@ function popped() {
   forget()
   if (closed) return void setTimeout(sync, 350)
   if (!open()) {
-    if (before) leave() // (one of our steps taken with nothing open: the person is leaving)
+    if (!before) return
+    // (one of our steps taken with nothing open: the person is leaving)
+    if (performance.now() - lifted > JUST_LIFTED) return leave()
+    lifted = -Infinity
+    again = window.setTimeout(() => { if (open()) { closeTop(); setTimeout(sync, 350) } else leave() }, LOOK_AGAIN)
     return
   }
   closeTop()
@@ -138,7 +148,7 @@ function listen() {
     forget()
     if (e.pointerType === 'touch') came = { open: open(), timer: 0 }
   }, passive)
-  window.addEventListener('touchend', forget, passive)
+  window.addEventListener('touchend', () => { lifted = performance.now(); forget() }, passive)
   window.addEventListener('touchcancel', () => { if (came) came.timer = window.setTimeout(forget, 1000) }, passive)
   return () => { watched.disconnect(); forget(); gone.abort() }
 }
@@ -166,10 +176,11 @@ export const touchScreen = () => matchMedia('(pointer: coarse)').matches
  *  where each goes one back (folders gone into: how deep), as each needs a step of its own; `close`: closes that, or goes one back */
 export function useBack(on: boolean, held: boolean | number, close: () => void) {
   const wanted = on || touchScreen()
+  // (in layout effects: what's drawn open is held as it's drawn, not in a free moment after it)
   const me = useRef<Holder>({ held: 0, close, since: 0 })
-  useEffect(() => { me.current.close = close })
-  useEffect(() => {
+  useLayoutEffect(() => { me.current.close = close })
+  useLayoutEffect(() => {
     if (wanted) return join(me.current)
   }, [wanted])
-  useEffect(() => hold(me.current, Number(held)), [held])
+  useLayoutEffect(() => hold(me.current, Number(held)), [held])
 }

@@ -35,6 +35,23 @@ export const still = (target: EventTarget | null | undefined) => {
   return false
 }
 
+/** What opens on a finger's pointerup is under the finger as the browser then makes its click of the tap, and would have it (bibcat's
+ *  details, just opened: their Move to trash). Call as the finger lifts, before opening: that click goes through only on `target` (what the
+ *  finger came down on), what's in it or what it's in. press(), and so useList, do it themselves */
+export function onlyClickOn(target: EventTarget | null | undefined) {
+  const its = (e: Event) => target instanceof Node && e.target instanceof Node && (target.contains(e.target) || e.target.contains(target))
+  const gone = new AbortController()
+  const look = (e: Event) => {
+    if (e.type === 'click') gone.abort()
+    if (its(e)) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }
+  for (const kind of ['mousedown', 'mouseup', 'click']) window.addEventListener(kind, look, { capture: true, signal: gone.signal })
+  window.addEventListener('pointerdown', () => gone.abort(), { capture: true, signal: gone.signal })
+  setTimeout(() => gone.abort(), 500)
+}
+
 /** Call on pointerdown. Returns what calls it off. */
 export function press(down: Down, { scroller, slack = 6, click, start, move, drop, end }: Handlers): () => void {
   // (a second finger: the two are for scrolling or zooming, not for this)
@@ -122,7 +139,10 @@ export function press(down: Down, { scroller, slack = 6, click, start, move, dro
       if (!menu) showMenu()
       return
     }
-    if (!dragging) click?.()
+    if (!dragging) {
+      if (finger && click) onlyClickOn(down.target)
+      click?.()
+    }
     else {
       move?.(at) // (where it was let go, though no frame came since)
       drop?.(at)

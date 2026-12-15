@@ -1,7 +1,9 @@
 // Each component of @corecat/ui once, in the colours of the app asked for (?app=pdfcat|bibcat|tabcat|dbcat; none: the hub's), light or
 // dark (?mode=dark): to look at, and for Playwright to photograph beside the apps' own screens.
 import './demo.css'
-import { StrictMode, useEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, StrictMode, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { press } from '../src/lib/press'
 import { createRoot } from 'react-dom/client'
 import { Bold, Italic, Underline, Folder, Inbox, Star, Settings, PanelLeft, Plus } from 'lucide-react'
 import { Rail, useRail } from '../src/components/rail'
@@ -461,7 +463,7 @@ function Demo() {
           <Drawer open={drawer} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)} label="Menu">
             {() => <div className="p-4 text-sm" id="drawer-body">A side panel. Pull it with a finger; Back closes it.</div>}
           </Drawer>
-          <PanelWithBack /><DeepWithBack /><HoldWithBack />
+          <PanelWithBack /><DeepWithBack /><HoldWithBack /><OpensUnderFinger /><OpensUnderFinger late />
         </Row>
         <Row label="Tooltips">
           <Button variant="outline" id="tip-plain" title={'Open all\nOpens every link of this group in a tab group'}>Plain</Button>
@@ -567,6 +569,20 @@ function HoldWithBack() {
   return (
     <button type="button" id="hold-me" data-held={held || undefined} className="touch-none rounded border px-3 py-1 text-sm select-none" onContextMenu={(e) => e.preventDefault()}
       onPointerDown={() => { timer.current = window.setTimeout(() => setHeld(true), 350) }} onPointerUp={() => clearTimeout(timer.current)} onPointerCancel={() => clearTimeout(timer.current)}>{held ? 'Held' : 'Hold me'}</button>
+  )
+}
+
+// (a tap that opens something over where the finger is, with a button under it: the tap's click isn't that button's; `late`: drawn a moment
+// after the tap, as an answer awaited)
+function OpensUnderFinger({ late }: { late?: boolean }) {
+  const [open, setOpen] = useState(false), [pressed, setPressed] = useState(0), name = late ? 'late' : 'under'
+  useBack(true, open, () => setOpen(false))
+  const show = () => { if (late) setTimeout(() => startTransition(() => setOpen(true)), 120); else setOpen(true) }
+  return (
+    <>
+      <div id={`${name}-open`} data-pressed={pressed} className="rounded border px-3 py-1 text-sm select-none" onPointerDown={(e) => press(e, { click: show })}>Opens {late ? 'late' : 'under the finger'}</div>
+      {open && createPortal(<div id={`${name}-sheet`} className="bg-background fixed inset-0 z-50"><button type="button" className="size-full" onClick={() => setPressed((n) => n + 1)}>Move to trash</button></div>, document.body)}
+    </>
   )
 }
 

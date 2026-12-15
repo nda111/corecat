@@ -162,6 +162,9 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
   `atEdge(x)` in `lib/press`, for an app's own swipes.
 - Back swiped in from the edge with a menu open closes the menu only. The finger's own touch had closed it, as a press outside does, and
   the Back after it closed the next thing too, or left the page.
+- Back pressed right as the finger lifts from a tap closes what that tap opens, drawn already or a moment later; before, it left the page.
+- A tap that opens something under the finger doesn't press what's there: the click the browser makes of it goes only to what the finger
+  came down on. `useList` and `press()` do so themselves; an app opening on its own pointerup calls `onlyClickOn(target)` (`lib/press`).
 - A box drawn to pick no longer makes the page flicker as the pointer wanders. While it's drawn `<html>` has `data-boxing`
   (`lib/marquee`: `boxing`, `useBoxing`, `startBoxing` for an app's own box), and `useSettled(value)` holds what hangs on how many are
   picked as it was at the press. What's covered shows it at once, nothing passed over is hovered, and Escape puts back what was picked
