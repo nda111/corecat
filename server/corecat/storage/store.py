@@ -19,6 +19,7 @@ import secrets
 import time
 
 from .blocks import BlockError, MAX_BLOCK, StoreAway
+from .uses import Uses
 
 GB = 1024 ** 3
 DEFAULTS = {
@@ -42,10 +43,10 @@ class StoreError(Exception):
 
 class Who:
     """Who asks: the account (a users row) and the app the request came by; `drive`: that app is the files app"""
-    __slots__ = ('user', 'app', 'drive')
+    __slots__ = ('user', 'app', 'drive', 'picks')
 
-    def __init__(self, user, app: str, drive: bool = False):
-        self.user, self.app, self.drive = user, app, drive
+    def __init__(self, user, app: str, drive: bool = False, picks: bool = False):
+        self.user, self.app, self.drive, self.picks = user, app, drive, picks
 
     @property
     def uid(self) -> int:
@@ -69,12 +70,13 @@ def check_name(name, locked: bool) -> str:
     return name
 
 
-class Store:
+class Store(Uses):
     def __init__(self, db, blocks, notify=None):
         self.db, self.blocks = db, blocks
         self.notify = notify or (lambda uids, kind, data=None: None)
         self.mail = None  # (mail an account is sent (app, to, from, body): routes/files.py gives core.send_mail)
         self.thumbs = None  # (where the small pictures are kept (storage/thumbs.py): routes/files.py says; none, none made)
+        self.pickers = set()  # (the apps whose files are the person's (App(picks=True), storage/uses.py))
         self.made = None  # (told of each new object (its row, its name): routes/files.py makes its picture in the background)
         for k, v in DEFAULTS.items():
             if db.one('select 1 from settings where key = ?', k) is None:
@@ -122,7 +124,7 @@ class Store:
             return self.db.one('select * from store_nodes where id = ?', nid)
 
     def node(self, nid: str) -> dict:
-        r = self.db.one('select * from store_nodes where id = ?', str(nid))
+        r = self.db.one('select * from store_nodes where id = ?', str(nid)) or self.db.one('select * from store_nodes where id = ?', self._real(nid))
         if not r:
             raise StoreError(404, 'no such file or folder')
         return r
@@ -143,14 +145,18 @@ class Store:
 
     # ---------- who may ----------
     def may(self, who: Who, n: dict, need: str = 'read') -> bool:
+        # (need: 'read', 'write'; 'look', its name and small picture; 'put', something new in it. An app that picks its files from the
+        # person's looks through them all, and puts new ones where the person says)
         chain = self.path(n)
         if n['account'] == who.uid:
             if who.drive or n['space'] == f'apps/{who.app}':
                 return True
+            if who.picks and n['space'] == 'files' and need in ('look', 'put'):
+                return True
             ids = [x['id'] for x in chain]
             marks = ','.join('?' * len(ids))
             for g in self.db.q(f'select mode from store_grants where app = ? and node in ({marks})', who.app, *ids):
-                if need == 'read' or g['mode'] == 'write':
+                if need in ('read', 'look') or g['mode'] == 'write':
                     return True
             return False
         # (another account's: shared with this one)
@@ -161,7 +167,7 @@ class Store:
         for s in self.db.q(f'select role, app from store_shares where user_id = ? and node in ({marks})', who.uid, *ids):
             if not who.drive and s['app'] != who.app:
                 continue
-            if need == 'read' or s['role'] == 'editor':
+            if need in ('read', 'look') or s['role'] == 'editor':
                 return True
         return False
 
@@ -176,10 +182,12 @@ class Store:
     def place(self, who: Who, parent: str | None) -> dict:
         """Where something new goes: the folder given (written to), or the app's own space (the files app: My files)"""
         if parent:
-            p = self.need(who, parent, 'write')
+            p = self.need(who, parent, 'put')
             if p['kind'] != 'folder':
                 raise StoreError(400, 'not a folder')
             return p
+        if who.picks and not who.drive:
+            return self.appdata(who.uid, who.app)
         return self.root(who.uid, 'files' if who.drive else f'apps/{who.app}')
 
     def _own(self, who: Who, nid: str):
@@ -214,9 +222,11 @@ class Store:
         out = {'id': n['id'], 'kind': n['kind'], 'name': n['name'], 'name_locked': bool(n['name_locked']), 'parent': n['parent'],
                'space': n['space'], 'made': n['made'], 'changed': n['changed'], 'trashed': n['trashed'], 'owner': n['account']}
         if n['kind'] == 'file' and n['object']:
-            o = self.db.one('select size, type, locked, sha256 from store_objects where id = ?', n['object'])
+            o = self.db.one('select size, type, locked, sha256, about from store_objects where id = ?', n['object'])
             out |= {'size': o['size'], 'type': o['type'], 'locked': bool(o['locked']), 'sha256': o['sha256'], 'object': n['object'],
                     'versions': self.db.one('select count(*) n from store_versions where node = ?', n['id'])['n']}
+            if o['locked'] and o['about']:
+                out['about'] = o['about']  # (what it was locked as: the vault opens it with that, in any app)
             if self.thumbs:
                 from . import thumbs
                 out['thumb'] = thumbs.has(self, n['account'], n['object'])
@@ -227,12 +237,13 @@ class Store:
         that has one; another app, its own"""
         uid = who.uid
         names = ['files'] + sorted(r['space'] for r in self.db.q(
-            "select distinct space from store_nodes where account = ? and parent is null and space like 'apps/%'", uid)) if who.drive else [f'apps/{who.app}']
+            "select distinct space from store_nodes where account = ? and parent is null and space like 'apps/%'", uid)) if who.drive else \
+            ['files'] if who.picks else [f'apps/{who.app}']
         use = self.usage(uid)['spaces']
         return [{'space': s, 'root': self.info(self.root(uid, s)), 'bytes': use.get(s, 0)} for s in names]
 
     def list(self, who: Who, folder: str | None, offset: int = 0, limit: int = 500) -> dict:
-        f = self.need(who, folder, 'read') if folder else self.place(who, None)
+        f = self.need(who, folder, 'look') if folder else self.place(who, None)
         if f['kind'] != 'folder':
             raise StoreError(400, 'not a folder')
         rows = self.db.q("select * from store_nodes where parent = ? and trashed is null order by kind desc, name collate nocase limit ? offset ?",
@@ -332,7 +343,7 @@ class Store:
                 self.db.run('insert or ignore into store_blocks (account, hash, size, at) values (?, ?, ?, ?)', dest['account'], h, len(self.blocks.get(dest['account'], h)), time.time())
         with self.db.lock:
             cid, now = _id(), time.time()
-            oid = self._object(dest['account'], o['size'], o['type'], o['sha256'], bool(o['locked']), o['blocks'], now)
+            oid = self._object(dest['account'], o['size'], o['type'], o['sha256'], bool(o['locked']), o['blocks'], now, o['about'])
             name = self._free_name(dest['id'], n['name'], bool(n['name_locked']), conflict)
             self.db.run("insert into store_nodes (id, account, space, parent, kind, name, name_locked, object, made, changed) values (?, ?, ?, ?, 'file', ?, ?, ?, ?, ?)",
                         cid, dest['account'], dest['space'], dest['id'], name, n['name_locked'], oid, now, now)
@@ -346,16 +357,37 @@ class Store:
             raise StoreError(400, "a space's root isn't deleted")
         if n['account'] != who.uid:
             raise StoreError(403, "only its owner deletes it")
+        self._only_its_own(who, n)
         self.db.run('update store_nodes set trashed = ?, trashed_from = parent where id = ?', time.time(), n['id'])
         self.changed(n['account'], 'trashed', n['id'])
         return self.info(self.node(n['id']))
 
+    def _only_its_own(self, who: Who, n: dict):
+        """In My files an app deletes only what it made and nobody else uses, whatever its plugin asks (one made before files were the
+        person's, say): a file it only points at, or one another app points at too, isn't its to delete. Its use of it is (`unuse`)"""
+        if who.drive or n['space'] != 'files' or n['account'] != who.uid:
+            return
+        ids = self._within(n['id'])
+        for i in range(0, len(ids), 500):
+            q = ','.join('?' * len(ids[i:i + 500]))
+            part = ids[i:i + 500]
+            if self.db.one(f'select 1 from store_grants where node in ({q}) and (app != ? or picked = 1)', *part, who.app) \
+                    or self.db.one(f'select 1 from store_uses where node in ({q}) and app != ? and gone is null', *part, who.app) \
+                    or self.db.one(f"select 1 from store_nodes n where n.id in ({q}) and n.kind = 'file' and not exists "
+                                   f"(select 1 from store_grants g where g.node = n.id and g.app = ?)", *part, who.app):
+                raise StoreError(403, "not this app's to delete: it only uses it, or another app uses it too")
+
     def restore(self, who: Who, nid: str) -> dict:
-        n = self.need(who, nid, 'write', trashed_ok=True)
-        if n['trashed'] is None:
+        n = self.node(nid)
+        # (an app that uses a file may bring it back, though it may only read it)
+        uses = self.db.one('select 1 from store_uses where node = ? and account = ? and app = ? and gone is null', n['id'], who.uid, who.app)
+        n = self.need(who, nid, 'read' if uses else 'write', trashed_ok=True)
+        above = next((x for x in self.path(n) if x['trashed'] is not None), None)
+        if above is None:
             raise StoreError(409, 'not in the trash')
         with self.db.lock:
-            parent = n['trashed_from']
+            # (in a folder that was trashed: it alone comes back, to where that folder was)
+            parent = above['trashed_from']
             p = self.db.one('select * from store_nodes where id = ?', parent) if parent else None
             # (its folder gone, or in the trash itself: back to the space's root)
             if not p or self.in_trash(p):
@@ -371,10 +403,12 @@ class Store:
 
     def purge(self, uid: int, nid: str):
         """Gone for good (the trash emptied, or by its rule): the node and what's in it; their objects left to GC"""
+        nid = self._real(nid)
         with self.db.lock:
             n = self.db.one('select * from store_nodes where id = ? and account = ?', nid, uid)
             if not n or n['trashed'] is None:
                 raise StoreError(404, 'not in the trash')
+            self._gone(nid)
             self.db.run('delete from store_nodes where id = ?', nid)  # (what's in it: on delete cascade)
         self.changed(uid, 'deleted', nid)
 
@@ -402,7 +436,7 @@ class Store:
 
     # ---------- uploads ----------
     def begin(self, who: Who, *, parent=None, replace=None, base=None, name='', size=0, type='', locked=False, sha256=None, blocks=None,
-              name_locked=False, conflict='rename') -> dict:
+              name_locked=False, conflict='rename', about=None) -> dict:
         """An upload, begun: which of its blocks the server still needs. `replace`: a new version of that file (`base`: the object
         it was made from; a newer one there meanwhile: 409, a conflict). `blocks`: [[hash, size], ...] as the client cut it."""
         if not isinstance(size, int) or size < 0:
@@ -435,7 +469,7 @@ class Store:
         self._room(account, sum(s for h, s in {b[0]: b[1] for b in blocks}.items() if h in set(missing)))
         uid, now = _id(), time.time()
         self.db.run('insert into store_uploads (id, account, app, parent, replace, base, name, size, type, locked, sha256, blocks, at, expires) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                    uid, account, who.app, parent, replace, base, json.dumps({'name': name, 'name_locked': bool(name_locked), 'conflict': conflict, 'relabel': bool(replace) and relabel}),
+                    uid, account, who.app, parent, replace, base, json.dumps({'name': name, 'name_locked': bool(name_locked), 'conflict': conflict, 'relabel': bool(replace) and relabel, 'about': str(about)[:300] if about and locked else None}),
                     size, str(type)[:100], int(bool(locked)), sha256, json.dumps(blocks), now, now + UPLOAD_HOURS * 3600)
         return {'upload': uid, 'missing': missing}
 
@@ -490,7 +524,7 @@ class Store:
         meta = json.loads(u['name'])
         with self.db.lock:
             now = time.time()
-            oid = self._object(u['account'], u['size'], u['type'], u['sha256'], bool(u['locked']), u['blocks'], now)
+            oid = self._object(u['account'], u['size'], u['type'], u['sha256'], bool(u['locked']), u['blocks'], now, meta.get('about'))
             if u['replace']:
                 n = self.node(u['replace'])
                 if u['base'] and n['object'] != u['base']:
@@ -522,7 +556,7 @@ class Store:
             self.made(oid, self.node(nid)['name'])
         return self.info(self.node(nid))
 
-    def _object(self, account: int, size: int, type: str, sha256: str | None, locked: bool, blocks: str, now: float) -> str:
+    def _object(self, account: int, size: int, type: str, sha256: str | None, locked: bool, blocks: str, now: float, about: str | None = None) -> str:
         """The object for this content: one the account has already, the same content (the same size and whole hash; locked, the
         same sealed blocks), or a new one. Several nodes pointing at one object are hard links (decided 2026-12-15): each its own
         name, folder, trash, star, shares, links; the content kept once, and gone (GC) only once no node nor version points at it;
@@ -534,8 +568,8 @@ class Store:
         if same:
             return same['id']
         oid = _id()
-        self.db.run('insert into store_objects (id, account, size, type, sha256, locked, blocks, at) values (?, ?, ?, ?, ?, ?, ?, ?)',
-                    oid, account, size, type, sha256, int(locked), blocks, now)
+        self.db.run('insert into store_objects (id, account, size, type, sha256, locked, blocks, at, about) values (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    oid, account, size, type, sha256, int(locked), blocks, now, about if locked else None)
         # (which blocks it uses, one row each: what GC asks of every object, without reading their JSON (DB 9))
         for i, (h, n) in enumerate(json.loads(blocks)):
             self.db.run('insert into store_object_blocks (object, seq, account, hash, size) values (?, ?, ?, ?, ?)', oid, i, account, h, n)
@@ -571,7 +605,8 @@ class Store:
         n = self.need(who, nid, mode)
         if n['account'] != who.uid:
             raise StoreError(403, "only its owner's apps hand it on")
-        self.db.run('insert into store_grants (node, app, mode, at) values (?, ?, ?, ?) on conflict(node, app) do update set mode = excluded.mode', n['id'], app, mode, time.time())
+        # (handed over, not made by it: not its to delete)
+        self.db.run('insert into store_grants (node, app, mode, at, picked) values (?, ?, ?, ?, 1) on conflict(node, app) do update set mode = excluded.mode', n['id'], app, mode, time.time())
         self.changed(n['account'], 'shared', n['id'])
         return {'ok': True}
 
@@ -680,27 +715,33 @@ class Store:
                     also.setdefault(r['object'], []).append({'node': r['id'], 'space': r['space']})
         def others(x):
             return [o for o in also.get(x.get('object'), []) if o['node'] != x['id']]
-        return [x | {'starred': x['id'] in stars, 'linked': x['id'] in links, 'shared': x['id'] in shares,
+        uses: dict = {}
+        if who.drive:  # (for the files app: which apps use it, and where in them)
+            for r in self.db.q(f'select node, app, ref, label from store_uses where gone is null and account = ? and node in ({q})', who.uid, *ids):
+                uses.setdefault(r['node'], []).append({'app': r['app'], 'ref': r['ref'], 'label': r['label']})
+        return [x | ({'uses': uses[x['id']]} if x['id'] in uses else {}) | {'starred': x['id'] in stars, 'linked': x['id'] in links, 'shared': x['id'] in shares,
                      **({'also': others(x)} if x.get('object') and x.get('owner') == who.uid else {})} for x in infos]
 
     # ---------- an app's own files, taken in by the server itself ----------
     def ingest(self, uid: int, app: str, src, name: str, *, type: str = '', locked: bool = False, name_locked: bool = False,
-               folder: tuple | list = ()) -> dict:
+               folder: tuple | list = (), replace: str | None = None, about: str | None = None) -> dict:
         """A file the server has (an app's own, kept by its plugin: bibcat's PDFs, pdfcat's bookshelf), put in the app's space for
         this account, as an upload from the app's page would: cut as the browser cuts (storage/chunk.py), each block kept once; in
         `folder` (names from the space's top, made if not there). `src`: a path, or bytes. Not held to the quota (what's moved in
-        was the account's already; the admin page shows who's over). The node, as a list shows it."""
+        was the account's already; the admin page shows who's over). The node, as a list shows it.
+        `replace`: a new version of that file, instead. `about`: what a locked one was locked as.
+        An app whose files are the person's (App(picks=True)): a file of this content in My files already is that one, the app given it
+        (no second file); else a new one in AppData/<app>. One another app alone had in its own folder there goes to AppData's top, both
+        apps' now (storage/uses.py)."""
         from pathlib import Path
         from .chunk import blocks as cut
         user = self.db.one('select * from users where id = ?', uid)
         if not user:
             raise StoreError(404, 'no such account')
-        who = Who(user, app)
-        parent = self.place(who, None)
-        for f in folder:
-            there = self.db.one("select * from store_nodes where parent = ? and kind = 'folder' and name = ? collate nocase and name_locked = 0 and trashed is null",
-                                parent['id'], f)
-            parent = there or self.node(self.mkdir(who, parent['id'], f)['id'])
+        who = Who(user, app, picks=app in self.pickers)
+        into = self.need(who, replace, 'write') if replace else None
+        if into and (into['kind'] != 'file' or into['account'] != uid):
+            raise StoreError(400, "a file of the account's own")
         name = check_name(name, name_locked)
         whole, listed, size = hashlib.sha256(), [], 0
         data = Path(src).open('rb') if not isinstance(src, (bytes, bytearray)) else None
@@ -718,7 +759,19 @@ class Store:
                 data.close()
         with self.db.lock:
             nid, now = _id(), time.time()
-            oid = self._object(uid, size, type, None if locked else whole.hexdigest(), bool(locked), json.dumps(listed), now)
+            oid = self._object(uid, size, type, None if locked else whole.hexdigest(), bool(locked), json.dumps(listed), now, about)
+            if into:
+                if into['object'] != oid:
+                    self._new_version(into, oid)
+                    self.changed(uid, 'changed', into['id'])
+                    if self.made:
+                        self.made(oid, into['name'])
+                return self.info(self.node(into['id']))
+            if who.picks and (there := self.same_in_drive(uid, oid)):
+                return self.info(self._together(there, app))
+            parent = self.place(who, None)
+            for f in folder:
+                parent = self._folder(parent, f)
             label = self._free_name(parent['id'], name, name_locked, 'rename')
             self.db.run("insert into store_nodes (id, account, space, parent, kind, name, name_locked, object, made, changed) values (?, ?, ?, ?, 'file', ?, ?, ?, ?, ?)",
                         nid, uid, parent['space'], parent['id'], label, int(name_locked), oid, now, now)
@@ -735,7 +788,7 @@ class Store:
         """Used just now by this account (opened, read, made, changed): first in its Recent; its other pages told (no entry in the
         change feed for a file only opened)"""
         self.db.run('insert into store_recent (account, node, at) values (?, ?, ?) on conflict(account, node) do update set at = excluded.at',
-                    uid, nid, time.time())
+                    uid, self.node(nid)['id'], time.time())
         self.db.run('delete from store_recent where account = ? and node not in (select node from store_recent where account = ? order by at desc limit ?)',
                     uid, uid, self.RECENT_KEEP)
         if tell:
@@ -821,7 +874,7 @@ class Store:
     def sign(self, who: Who, nid: str, secret: bytes, minutes: int = 10, object_id: str | None = None) -> str:
         """A short-lived signature for one file (one object of it), for the browser to fetch straight from the server, not through
         the hub: valid `minutes`, for that object only. The account's token never leaves the hub"""
-        return self.signature(self.object_of(who, nid, object_id)['id'], nid, secret, minutes)
+        return self.signature(self.object_of(who, nid, object_id)['id'], self.node(nid)['id'], secret, minutes)
 
     @staticmethod
     def signature(oid: str, nid: str, secret: bytes, minutes: int = 10) -> str:
@@ -843,6 +896,7 @@ class Store:
         good = hmac.new(secret, f'{oid}.{nid}.{exp}'.encode(), hashlib.sha256).hexdigest()[:40]
         if not hmac.compare_digest(good, sig) or exp < time.time():
             raise StoreError(404, 'no such file')
+        nid = self._real(nid)
         n = self.db.one('select * from store_nodes where id = ?', nid)
         if not n or self.in_trash(n) or (n['object'] != oid and not self.db.one('select 1 from store_versions where node = ? and object = ?', nid, oid)):
             raise StoreError(404, 'no such file')

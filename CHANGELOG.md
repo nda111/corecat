@@ -8,7 +8,7 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 
 Storage for the apps' files, on the server. The design: `.claude/tasks/63` and `64`. The apps need change nothing for it: bibcat's and
 pdfcat's own PDFs (`/api/<app>/files`) stay as they are, and a server's data and its database backups go on as before. The database
-goes to version 6 as the server first starts.
+goes to version 10 as the server first starts (a copy of it as it was is kept beside it).
 
 **corecat-server**
 - Storage (`corecat/storage/`):
@@ -76,6 +76,16 @@ goes to version 6 as the server first starts.
   at start-up; one too small or not writable can't be picked). A store moved keeps a mark in its folder: its disk not connected, files
   wait (503), nothing is written to the empty mount point, and the upkeep takes nothing for damaged.
 - A refusal from the server's guard (413, 429, 503) can be read by the page that asked (CORS), not seen as "not reached".
+- One drive: the person's files are all in My files, and an app only points into it (`App(picks=True)`; design: `.claude/tasks/74`).
+  - Such an app may look through My files (names, folders, small pictures); it reads a file once the person picks it, or it's used.
+  - It says where it uses a file (`/uses`). The files app sees that, for a folder's files too, before they go to the trash. An app may
+    restore a file it uses, and is told once one is gone for good.
+  - New files with no folder said go to `AppData/<app>`. A file the server puts in (`ingest`) whose content is in My files already is
+    that file; `replace` makes it a new version, and `about` keeps what a locked one was locked as (`store.tag` for those before).
+  - What apps kept in spaces of their own moves into My files as the server starts, once the app's plugin says `picks`: the same content
+    merged into the file already there (the oldest), one that two apps have into `AppData`, the rest into `AppData/<app>`. Ids, stars,
+    shares, links, versions and the trash are kept; an id merged away still finds its file. The database as it was is kept beside it.
+  - In My files an app deletes only what it made and no other app uses, whatever its plugin asks.
 
 **@corecat/client**
 - dbcat, the files app, is one of the apps (`APPS.dbcat`: dbcat.ghyeok.com). An app with a `Record<AppName, …>` of its own gives it
@@ -92,6 +102,9 @@ goes to version 6 as the server first starts.
   - `spaces`: the spaces the app reaches, each its root (the files app: My files and every app's).
   - Also `list`, `mkdir`, `rename`, `move`, `copy`, `remove`, `restore`, `purge`, `versions`, `grant`, `share`, `link`, `usage`,
     `changes`.
+- `files`: `find`, `pick`, `use`, `unuse`, `uses`, `usedBy`, `thumb`; a node's `path`, `in_trash`, `uses` and `about`.
+- Files are locked as `drive` in every app unless it says otherwise, and what one was locked as is kept with it and in its name (`v2.`):
+  any app with the vault opens it. `openLocked(node, key)` opens what dbcat and pdfcat 2.0 locked too.
 
 **@corecat/ui**
 - `themes/dbcat.css`: dbcat's blue.
@@ -120,6 +133,8 @@ goes to version 6 as the server first starts.
 - `NodeShareDialog` (`@corecat/ui/share`): a file or folder of the storage shared, as ShareDialog looks and moves (the people found as
   a name is typed, photos, roles, rows growing in and out), at once rather than by invites; no ShareUiProvider needed. Its backend:
   `nodeShares(files, id)` from `@corecat/client/files`.
+- `@corecat/ui/drive`: My files in any app. `DriveView` (a shelf: folders, list or icons, search, recent, new folders, uploads) and the
+  dialogs `pickFile()` and `pickFolder()` (with `DriveHost` once in the page), the same in every app.
 
 **Tools**
 - `tools/stage`: the release's four files made from the branch checked out, in `~/.cache/csw-studio/stage/corecat/<branch>/`, to try

@@ -14,6 +14,7 @@ let kept = {}
 // (a file over 5 GB: one 64 MB random piece, 81 times: the cut finds the same blocks each time, so few are sent and kept)
 const PIECE = 64 << 20
 Object.assign(f, {
+  files,
   ready: () => hub.ready({ hub: `http://hub.csw.localhost:${location.port}`, wait: 2500 }),
   make: (name, n) => { kept[name] = new File([random(n)], name, { type: 'application/octet-stream' }); return n },
   upload: async (name, o = {}) => {

@@ -313,7 +313,7 @@ def make(app, config, db, plugins) -> SimpleNamespace:
     # (A flood bigger than one computer: for what's in front of it, a proxy or Tailscale, to stop.)
     hits: dict[str, deque] = {}
     FILES_OPEN = re.compile(r'^/api/core/(files/blob/[^/]+|links/[^/]+(/content)?)$')
-    FILES_BLOCK = re.compile(r'^/api/[^/]+/store/uploads/[^/]+/blocks/[^/]+$')
+    FILES_BLOCK = re.compile(r'^/api/[^/]+/store/(uploads/[^/]+/blocks/[^/]+|[^/]+/thumb)$')  # (many at once by nature: blocks, a grid's pictures)
     OPEN_CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges, Content-Disposition, ETag'}
     held: dict[str, tuple] = {}  # (an address held off: how many since last kept in the record, and when)
 

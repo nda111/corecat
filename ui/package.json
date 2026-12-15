@@ -14,6 +14,7 @@
     "./lib/*": "./src/lib/*.ts",
     "./components/*": "./src/components/*.tsx",
     "./share": "./src/share/index.ts",
+    "./drive": "./src/drive/index.ts",
     "./first-connect": "./src/first-connect/index.tsx",
     "./account": "./src/account/index.tsx"
   },

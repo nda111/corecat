@@ -39,15 +39,16 @@ DATA = tempfile.mkdtemp()
 SERVE = f"""
 import sys; sys.path.insert(0, 'tests')
 from plugins import tabcat_like, bibcat_like
-from corecat import config as C
+from corecat import App, config as C
 from corecat.server import create_app
-import uvicorn
-uvicorn.run(create_app(C.load({DATA!r}, port={SERVER}, hub_origins='{HUB}'), apps=[tabcat_like.app, bibcat_like.app]), port={SERVER}, log_level='warning')
+import os, uvicorn
+bibcat_like.app.picks = 'PICKS' in os.environ
+uvicorn.run(create_app(C.load({DATA!r}, port={SERVER}, hub_origins='{HUB}'), apps=[tabcat_like.app, bibcat_like.app, App(name='dbcat', version='1', drive=True)]), port={SERVER}, log_level='warning')
 """
 
 
-def start_server():
-    p = subprocess.Popen(['uv', 'run', 'python', '-c', SERVE], cwd=CORECAT / 'server', env={**os.environ, 'CORECAT_NO_UPDATES': '1', 'CORECAT_NO_MDNS': '1', 'CORECAT_NO_TAILSCALE': '1'})
+def start_server(**env):
+    p = subprocess.Popen(['uv', 'run', 'python', '-c', SERVE], cwd=CORECAT / 'server', env={**os.environ, 'CORECAT_NO_UPDATES': '1', 'CORECAT_NO_MDNS': '1', 'CORECAT_NO_TAILSCALE': '1', **env})
     until(lambda: urllib.request.urlopen(f'{SRV}/api/core/server').status == 200, 30)
     return p
 
@@ -137,7 +138,7 @@ try:
         check('error' in r['node'], 'locked with the vault: cut off part way')
         r = f(X, "f.vaultLocked('vault.bin')")
         n = r['node']
-        check(n.get('locked') is True and n.get('name_locked') is True and n.get('name', '').startswith('v1.') and 'vault' not in n['name'], f"kept locked, its name too ({n.get('name', '')[:12]}…) {n.get('error', '')}")
+        check(n.get('locked') is True and n.get('name_locked') is True and n.get('name', '').startswith('v2.') and 'vault' not in n['name'], f"kept locked, its name too ({n.get('name', '')[:12]}…) {n.get('error', '')}")
         check(0 < r['sent'][1] < 17 * MB, f"begun again after the cut: only the rest sent ({r['sent'][1] // MB} MB): the same blocks locked the same way")
         o = f(X, f"f.openLocked('{n['id']}')")
         check(o['size'] == 17 * MB + 3 and o['sha'] == f(X, f"f.sha('vault.bin', 0, {17 * MB + 3})") and o['steps'] > 1, f"opened in the browser, block by block as it came: the same bytes ({o['steps']} steps)")
@@ -188,6 +189,30 @@ try:
             check(got['status'] == 206 and got['sha'] == want, f'read at {at / 1024 ** 3:.2f} GB: the right bytes ({got["range"]})')
         use = f(X, 'f.usage()')
         check(use['used'] < 300 * MB, f"kept once: {use['used'] // MB} MB used for it and the rest")
+
+        # ---------- one drive: the server started again, bibcat's files the person's now (storage/uses.py) ----------
+        ctx = X.context
+        for pg in ctx.pages: pg.close()  # (their open streams would keep the server from stopping)
+        server.terminate(); server.wait(30)
+        server = start_server(PICKS='1')
+        X = open_app(ctx)
+        up = f(X, "f.files.get('" + n['id'] + "')")
+        check([x['name'] for x in up['path']][1:] == ['AppData', 'bibcat'] and up['space'] == 'files', f"its files in My files, by the ids it had ({[x['name'] for x in up['path']]})")
+        check(f(X, f"f.files.find('b.bin')")[0]['name'] == 'b.bin', 'found by name')
+        check(f(X, f"f.files.mkdir('Theses').then((d) => f.files.upload(new File(['pdf of mine'], 'mine.pdf', {{ type: 'application/pdf' }}), {{ parent: d.id }})).then((x) => f.files.get(x.id))")['path'][-1]['name'] == 'Theses', 'put in a folder the person picks')
+        mine = f(X, "f.files.find('mine.pdf')")[0]['id']
+        f(X, f"f.files.use('{mine}', 'ref 1/2', 'My thesis')")
+        u = f(X, "f.files.uses()")
+        check([(x['ref'], x['state'], x['file']['name']) for x in u] == [('ref 1/2', 'ok', 'mine.pdf')], f'where it is used, said ({u})')
+        f(X, f"f.files.remove('{mine}')")
+        check(f(X, "f.files.uses()")[0]['state'] == 'trash' and f(X, f"f.files.restore('{mine}').then(() => f.files.uses())")[0]['state'] == 'ok', 'in the trash, then restored')
+        check(f(X, f"f.files.unuse('{mine}', 'ref 1/2', true)") == {'left': 0, 'trashed': True} and f(X, "f.files.uses()") == [], 'used no more: to the trash, as asked')
+        f(X, "(async () => { const c = new OffscreenCanvas(900, 600); c.getContext('2d').fillRect(0, 0, 900, 600); return f.files.upload(new File([await c.convertToBlob()], 'photo.png', { type: 'image/png' })) })()")
+        ph = until(lambda: next((x for x in f(X, "f.files.find('photo.png')") if x.get('thumb')), None))
+        check(f(X, f"f.files.thumb('{ph['id']}').then((b) => b.type)") == 'image/webp', 'its small picture, through the hub')
+        key = "crypto.subtle.importKey('raw', new Uint8Array(32).fill(9), 'AES-GCM', false, ['encrypt', 'decrypt'])"
+        got = f(X, f"{key}.then(async (key) => {{ const x = await f.files.upload(new File(['a secret'], 'diary.txt'), {{ lock: {{ key }} }}); return [(await f.files.get(x.id)).about, await (await f.files.openLocked(x.id, key)).text()] }})")
+        check(got == ['drive', 'a secret'], f'locked, and opened with nothing but the key: what as is kept with it ({got})')
         browser.close()
 finally:
     server.terminate(); static.terminate()

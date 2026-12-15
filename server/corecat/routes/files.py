@@ -61,6 +61,7 @@ def install(c):
         except queue.Full:
             pass  # (the hourly upkeep makes it)
     store.made = made
+    store.pickers = {a.name for a in c.plugins.apps.values() if getattr(a, 'picks', False) and not getattr(a, 'drive', False)}
     # (a file or folder shared with an account: mail for it, in the mailbox of the app it was shared through (a files app's, or an app
     # with sync's: one with a mailbox), saying what it is; the app's page shows it (MailboxDialog's appMail) and opens it)
     mailboxes = {a.name for a in c.plugins.apps.values() if a.sync or getattr(a, 'drive', False)}
@@ -87,6 +88,15 @@ def install(c):
 
     # (the apps' own files moved in (each app's 'store_ready' hook), once the server's up: in a thread, the server answering meanwhile,
     # each app's in turn; one failing doesn't stop the others, and is tried again at the next start)
+    # (first, at once: what the apps whose files are the person's kept in spaces of their own, into My files (storage/uses.py, gather);
+    # an app whose plugin doesn't say so (App(picks=True)) keeps its space, so a server updated before its plugins moves nothing)
+    try:
+        got = store.gather(store.pickers)
+        if any(got.values()):
+            print(f"{config.name}: the apps' files are in My files now: {got['moved']} moved, {got['merged']} the same as a file there, {got['together']} used by two apps")
+    except Exception as e:
+        print(f"{config.name}: the apps' files could not be moved into My files, and stay where they were: {e}")
+
     def ready():
         for fn in c.plugins.hooks.get('store_ready', []):
             try:
@@ -143,11 +153,11 @@ def install(c):
         return StreamingResponse(store.read(o, start, end), status_code=status, headers=headers, media_type=kind)
 
     # ---------- each app's ----------
-    def mount(name: str, drive: bool):
+    def mount(name: str, drive: bool, picks: bool):
         base = f'/api/{name}/store'
 
         def who(request: Request) -> Who:
-            return Who(c.sync_user(request), name, drive)
+            return Who(c.sync_user(request), name, drive, picks)
 
         def listed(w, folder, offset=0, limit=500):
             out = store.list(w, folder, offset, limit)
@@ -184,6 +194,33 @@ def install(c):
         async def recent(request: Request, limit: int = 50):
             return {'nodes': await run(store.recent, who(request), limit)}
 
+        @app.get(base + '/find')
+        async def find(request: Request, q: str = '', type: str = '', limit: int = 100):
+            return {'nodes': await run(store.find, who(request), q, type, limit)}
+
+        # (where this app uses the person's files, and how each is now: storage/uses.py)
+        @app.get(base + '/uses')
+        async def my_uses(request: Request):
+            return {'uses': await run(store.uses, who(request))}
+
+        @app.get(base + '/{node}/uses')
+        async def used_by(node: str, request: Request):
+            return await run(store.used_by, who(request), node)
+
+        @app.put(base + '/{node}/uses')
+        async def use(node: str, request: Request):
+            w, d = who(request), await body(request)
+            return await run(store.use, w, node, d.get('ref'), d.get('label') or '')
+
+        @app.delete(base + '/{node}/uses')
+        async def unuse(node: str, request: Request, ref: str = '', trash: int = 0):
+            return await run(store.unuse, who(request), node, ref, bool(trash))
+
+        @app.post(base + '/{node}/pick')
+        async def pick(node: str, request: Request):
+            w, d = who(request), await body(request)
+            return await run(store.pick, w, node, d.get('mode') or 'read')
+
         @app.get(base + '/starred')
         async def starred(request: Request):
             return {'nodes': await run(store.starred, who(request))}
@@ -199,7 +236,8 @@ def install(c):
             w, d = who(request), await body(request)
             return await run(store.begin, w, parent=d.get('parent'), replace=d.get('replace'), base=d.get('base'), name=d.get('name', ''),
                              size=d.get('size'), type=str(d.get('type') or ''), locked=bool(d.get('locked')), sha256=d.get('sha256'),
-                             blocks=d.get('blocks'), name_locked=bool(d.get('name_locked')), conflict=d.get('conflict', 'rename'))
+                             blocks=d.get('blocks'), name_locked=bool(d.get('name_locked')), conflict=d.get('conflict', 'rename'),
+                             about=d.get('about'))
 
         @app.get(base + '/uploads/{upload}')
         async def upload_status(upload: str, request: Request):
@@ -223,9 +261,10 @@ def install(c):
         @app.get(base + '/{node}')
         async def get_node(node: str, request: Request):
             w = who(request)
-            n = await run(store.need, w, node)
-            out = store.marks(w, [store.info(n)])[0]
-            if n['kind'] == 'folder':
+            # (in the trash too, said so: an app using it shows that, and may bring it back. `path`: the folders it's in now)
+            n = await run(store.need, w, node, 'look', True)
+            out = store.marks(w, [store.info(n)])[0] | {'path': store.crumbs(n), 'in_trash': store.in_trash(n)}
+            if n['kind'] == 'folder' and not out['in_trash']:
                 out |= await run(listed, w, node)
             return out
 
@@ -246,17 +285,32 @@ def install(c):
                 store.touched(w.uid, node)
             return serve(o, store.node(node), request, bool(download))
 
+        @app.get(base + '/{node}/thumb')
+        async def small_picture(node: str, request: Request):
+            """Its small picture, through the hub: for an app whose pages may show no other site's pictures (its CSP)"""
+            n = await run(store.need, who(request), node, 'look')
+            p = thumbs.path_of(store, n['account'], n['object']) if n['kind'] == 'file' else None
+            if p is None or not p.is_file():
+                raise HTTPException(404, 'no picture of it')
+            return FileResponse(p, media_type='image/webp', headers={'Cache-Control': 'private, max-age=600', 'X-Content-Type-Options': 'nosniff'})
+
         @app.post(base + '/{node}/url')
         async def url(node: str, request: Request):
             """A short-lived address of its own for the file (or a version), straight from the server: the page hands it to the browser
             (a download, a player, a PDF viewer reading the pages it needs), which doesn't go through the hub"""
             w, d = who(request), await body(request)
+            if d.get('thumb'):  # (its picture only, for whoever may look at it: signed apart, so it opens nothing else)
+                n = await run(store.need, w, node, 'look')
+                if n['kind'] != 'file':
+                    raise HTTPException(400, 'not a file')
+                sig = store.signature(n['object'], n['id'], secret() + b'thumb', 10)
+                return {'path': f'/api/core/files/blob/{sig}?thumb=1', 'expires': int(time.time()) + 600}
             sig = await run(store.sign, w, node, secret(), 10, d.get('version') or None)
-            # (asked for: to be opened, downloaded or played; but a picture (`thumb`), or a look while going through files (`preview`),
-            # isn't a use: Recent isn't filled by a grid scrolled through)
-            if not d.get('thumb') and not d.get('preview'):
+            # (asked for: to be opened, downloaded or played; but a look while going through files (`preview`) isn't a use, nor a picture:
+            # Recent isn't filled by a grid scrolled through)
+            if not d.get('preview'):
                 store.touched(w.uid, node)
-            return {'path': f"/api/core/files/blob/{sig}{'?thumb=1' if d.get('thumb') else ''}", 'expires': int(time.time()) + 600}
+            return {'path': f'/api/core/files/blob/{sig}', 'expires': int(time.time()) + 600}
 
         @app.patch(base + '/{node}')
         async def change(node: str, request: Request):
@@ -289,6 +343,7 @@ def install(c):
             n = await run(store.need, w, node, 'write', True)
             if n['account'] != w.uid:
                 raise HTTPException(403, 'only its owner')
+            await run(store._only_its_own, w, n)
             await run(store.purge, w.uid, node)
             return {'ok': True}
 
@@ -345,13 +400,13 @@ def install(c):
             return await run(store.unlink, who(request), link)
 
     for a in c.plugins.apps.values():
-        mount(a.name, bool(getattr(a, 'drive', False)))
+        mount(a.name, bool(getattr(a, 'drive', False)), a.name in store.pickers)
 
     # ---------- signed: straight from the server ----------
     @app.api_route('/api/core/files/blob/{sig}', methods=['GET', 'HEAD'])
     async def blob(sig: str, request: Request, download: int = 0, thumb: int = 0):
         try:
-            o, n = store.signed(sig, secret())
+            o, n = store.signed(sig, secret() + b'thumb' if thumb else secret())
         except StoreError as e:
             fail(e)
         if thumb:

@@ -1,4 +1,5 @@
 """The server's database: one SQLite file in the data folder (copy it to back up)."""
+import contextlib
 import hashlib
 import re
 import sqlite3
@@ -409,6 +410,27 @@ def _v9(conn):
     conn.execute('create unique index store_nodes_name on store_nodes(parent, name collate nocase) where trashed is null and name_locked = 0')
 
 
+def _v10(conn):
+    """One drive, the apps pointing into it (.claude/tasks/74): where in an app each file is used; a merged file's old id; a grant made
+    by picking a file (not by making it); and what a locked file was locked as (its `about`: no secret, and without it no other app
+    could open it with the same vault)"""
+    conn.execute('''create table store_uses (
+  node text not null,              -- (no foreign key: gone for good, the use stays, `gone` set, till its app has let go of it)
+  account integer not null references users(id) on delete cascade,
+  app text not null,
+  ref text not null,               -- the place in the app (bibcat: the reference's id)
+  label text not null default '',  -- what a person calls it
+  at real not null,
+  gone real,
+  primary key (node, app, ref)
+)''')
+    conn.execute('create index store_uses_app on store_uses(account, app)')
+    conn.execute('create table store_alias (old text primary key, new text not null)')
+    conn.execute('create index store_alias_new on store_alias(new)')
+    conn.execute('alter table store_grants add column picked integer not null default 0')
+    conn.execute('alter table store_objects add column about text')
+
+
 # Each version's step from the one before (index n takes version n to n + 1). Versions:
 #   1  corecat 1.0.0
 #   2  corecat 1.0.0: users.merged_passwords (moving 1.x servers in)
@@ -421,7 +443,9 @@ def _v9(conn):
 #   8  corecat 1.6.0: store_recent (what an account used lately: opened, read, made or changed)
 #   9  corecat 1.6.0: the storage's references tidied for hard links (hubcat's review, corecat 72): the same content one object,
 #      store_object_blocks, reverse indexes, one plain name per folder
-MIGRATIONS = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9]
+#  10  corecat 1.6.0: one drive, the apps pointing into it (store_uses, store_alias, store_grants.picked, store_objects.about); what
+#      the apps kept in spaces of their own is moved by the store itself, as the server starts (storage/uses.py, gather)
+MIGRATIONS = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -505,6 +529,21 @@ class DB:
     def one(self, sql, *args):
         rows = self.q(sql, *args)
         return rows[0] if rows else None
+
+    @contextlib.contextmanager
+    def all_or_nothing(self):
+        """Several writes as one: all of them kept, or (stopped or failed midway) none"""
+        with self.lock:
+            if self.conn.in_transaction:
+                yield
+                return
+            self.conn.execute('begin immediate')
+            try:
+                yield
+                self.conn.execute('commit')
+            except BaseException:
+                self.conn.execute('rollback')
+                raise
 
     def run(self, sql, *args):
         with self.lock:

@@ -49,7 +49,7 @@ jobs:
           node test/dist-node/sync.test.mjs
       - name: The server's tests
         working-directory: server
-        run: for t in test_api test_plugins test_connect test_bus test_migrate test_site test_manage test_store test_files test_migrate_v9; do uv run python tests/$t.py; done
+        run: for t in test_api test_plugins test_connect test_bus test_migrate test_site test_manage test_store test_files test_migrate_v9 test_one_drive; do uv run python tests/$t.py; done
       - name: Files
         run: |
           mkdir -p dist

@@ -1,0 +1,68 @@
+// My files in an app (the shelf, and the dialogs that pick from it), against a storage kept in the page
+import { useState } from 'react'
+import { BookOpen } from 'lucide-react'
+import { FilesError, type Node } from '@corecat/client/files'
+import { Button } from '../src/components/button'
+import { DriveHost, DriveView, pickFile, pickFolder, type DriveFiles } from '../src/drive'
+
+const params = new URLSearchParams(location.search), lang = params.get('lang') === 'ko' ? 'ko' : 'en'
+const all = new Map<string, Node>()
+let count = 0
+const now = Date.now() / 1000
+const add = (name: string, parent: string | null, o: Partial<Node> = {}): Node => {
+  const id = o.id ?? `n${++count}`
+  const n: Node = { id, kind: o.type ? 'file' : 'folder', name, name_locked: false, parent, space: 'files', made: now, changed: now - count * 4000, trashed: null, owner: 1, ...(o.type ? { size: 120000 * (count + 1), object: `o-${id}-1` } : {}), ...o }
+  all.set(id, n)
+  return n
+}
+add('files', null, { id: 'root' })
+const PDF = { type: 'application/pdf' }
+const papers = add('Papers', 'root'), deep = add('A rather long name for a folder of old things', papers.id), data = add('AppData', 'root')
+add('bibcat', data.id)
+add('car check.pdf', 'root', { ...PDF, thumb: true }); add('holiday.jpg', 'root', { type: 'image/jpeg', thumb: true }); add('v1.x.y', 'root', { ...PDF, name_locked: true, locked: true })
+for (const i of [1, 2, 10]) add(`Paper ${i}.pdf`, papers.id, { ...PDF, thumb: true })
+add('oldest.pdf', deep.id, PDF)
+for (let i = 0; i < +(params.get('many') ?? 0); i++) add(`Scan ${i}.pdf`, 'root', { ...PDF, thumb: true })
+
+const later = <T,>(x: T) => new Promise<T>((r) => setTimeout(() => r(x), 60))
+const path = (n: Node) => { const out = []; for (let p = n.parent && all.get(n.parent); p; p = p.parent && all.get(p.parent)) out.unshift({ id: p.id, name: p.name, name_locked: false }); return out }
+const inside = (id: string) => [...all.values()].filter((n) => n.parent === id)
+const said: string[] = []
+const files: DriveFiles = {
+  spaces: () => later([{ space: 'files', root: all.get('root')!, bytes: 0 }]),
+  get: async (id) => { const n = all.get(id); if (!n) throw new FilesError(404, 'no such file'); const nodes = inside(id).slice(0, 500); return later({ ...n, path: path(n), in_trash: false, folder: n, nodes, total: inside(id).length }) },
+  list: (id = 'root', o = {}) => later({ folder: all.get(id)!, nodes: inside(id).slice(o.offset ?? 0, (o.offset ?? 0) + (o.limit ?? 500)), total: inside(id).length }),
+  find: (q, o = {}) => later([...all.values()].filter((n) => n.parent && !n.name_locked && n.name.toLowerCase().includes(q.toLowerCase()) && (!o.type || n.type === o.type)).map((n) => ({ ...n, path: path(n) }))),
+  recent: () => later([...all.values()].filter((n) => n.kind === 'file').sort((a, b) => b.changed - a.changed)),
+  mkdir: async (name, o = {}) => {
+    if (inside(o.parent ?? 'root').some((n) => n.kind === 'folder' && n.name.toLowerCase() === name.toLowerCase())) throw new FilesError(409, 'taken')
+    said.push(`mkdir ${name}`)
+    return later(add(name, o.parent ?? 'root'))
+  },
+  upload: async (f, o = {}) => { o.onProgress?.('send', 1, 2); await later(0); return add(o.name ?? (f as File).name, o.parent ?? 'root', { type: f.type, size: f.size }) },
+  pick: async (id, mode = 'read') => { said.push(`pick ${all.get(id)!.name} ${mode}`); return later(all.get(id)!) },
+  thumb: async (id) => {
+    const c = new OffscreenCanvas(180, 240), g = c.getContext('2d')!
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 180, 240); g.fillStyle = '#888'
+    for (let y = 30; y < 210; y += 14) g.fillRect(20, y, 90 + ((y * 7 + id.length * 13) % 50), 4)
+    return c.convertToBlob({ type: 'image/webp' })
+  },
+}
+Object.assign(window, { __drive: said })
+
+export function Drive() {
+  const [last, setLast] = useState('')
+  return (
+    <div className="grid w-full max-w-2xl gap-3">
+      <DriveHost files={files} lang={lang} nameOf={() => 'A secret.pdf'} />
+      <div className="flex flex-wrap gap-2">
+        <Button id="drive-file" variant="outline" onClick={async () => { const got = await pickFile({ type: 'application/pdf', several: true, ok: 'Attach' }); setLast(got ? got.map((n) => n.name).join(', ') : 'called off') }}>Choose PDFs…</Button>
+        <Button id="drive-save" variant="outline" onClick={async () => { const to = await pickFolder({ name: 'Paper 1.pdf', start: ['AppData', 'bibcat', 'PDFs'] }); setLast(to ? `${to.folder.name}/${to.name}${to.replace ? ' (version)' : ''} ${Object.keys(to.upload).filter((k) => to.upload[k as 'name']).join(' ')}` : 'called off') }}>Save to My files…</Button>
+        <Button id="drive-move" variant="outline" onClick={async () => { const to = await pickFolder({ title: 'Move to', ok: 'Move', exclude: new Set([papers.id]), not: 'root' }); setLast(to ? to.folder.name : 'called off') }}>Move “Papers”…</Button>
+      </div>
+      <p id="drive-said" className="text-muted-foreground min-h-5 text-sm">{last}</p>
+      <DriveView files={files} lang={lang} type="application/pdf" several className="h-96" nameOf={() => 'A secret.pdf'} onOpen={(n) => setLast(`open ${n.name}`)}
+        menu={(ns) => [[{ label: 'Open', icon: BookOpen, run: () => setLast(`open ${ns.length}`) }]]} />
+    </div>
+  )
+}
