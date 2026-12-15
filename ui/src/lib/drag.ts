@@ -340,7 +340,7 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
         copy.style.transition = 'none'
         if (to && to.width && (to.bottom > 0 && to.top < innerHeight)) {
           const a = copy.animate([
-            { translate: copy.style.translate, opacity: 0.6 },
+            { translate: copy.style.translate, opacity: seeThrough(copy) },
             { translate: `${to.left - parseFloat(copy.style.left)}px ${to.top - parseFloat(copy.style.top)}px`, width: `${to.width}px`, height: `${to.height}px`, opacity: 1 },
           ], { duration: ms(), easing: ease, fill: 'forwards' })
           a.finished.then(gone, gone)
@@ -349,7 +349,7 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
           const t = into?.getBoundingClientRect() ?? from
           const s = into ? Math.max(0.08, Math.min(t.width / from.width, t.height / from.height)) : 0.9
           const dx = t.left + t.width / 2 - (from.left + from.width / 2), dy = t.top + t.height / 2 - (from.top + from.height / 2)
-          const a = copy.animate([{ transform: 'none', opacity: 0.6 }, { transform: `translate(${dx}px, ${dy}px) scale(${s})`, opacity: 0 }], { duration: ms(), easing: ease, fill: 'forwards' })
+          const a = copy.animate([{ transform: 'none', opacity: seeThrough(copy) }, { transform: `translate(${dx}px, ${dy}px) scale(${s})`, opacity: 0 }], { duration: ms(), easing: ease, fill: 'forwards' })
           a.finished.then(gone, gone)
           if (into) setTimeout(() => (into as HTMLElement).animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: ms(), easing: ease }), ms())
         }
@@ -364,13 +364,16 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
         const back = el.isConnected ? el : now(el), to = back?.getBoundingClientRect()
         copy.style.transition = 'none'
         const a = to
-          ? copy.animate([{ translate: copy.style.translate, opacity: 0.6 }, { translate: `${to.left - parseFloat(copy.style.left)}px ${to.top - parseFloat(copy.style.top)}px`, opacity: 1 }], { duration: ms(), easing: ease, fill: 'forwards' })
-          : copy.animate([{ opacity: 0.6 }, { opacity: 0 }], { duration: ms(), fill: 'forwards' })
+          ? copy.animate([{ translate: copy.style.translate, opacity: seeThrough(copy) }, { translate: `${to.left - parseFloat(copy.style.left)}px ${to.top - parseFloat(copy.style.top)}px`, opacity: 1 }], { duration: ms(), easing: ease, fill: 'forwards' })
+          : copy.animate([{ opacity: seeThrough(copy) }, { opacity: 0 }], { duration: ms(), fill: 'forwards' })
         a.finished.then(gone, gone)
       }
     },
   }
 }
+
+/** How see-through a carried copy is now (--lifted-opacity, in the app's CSS; .6): landing or going back, it starts from there */
+const seeThrough = (copy: HTMLElement) => +getComputedStyle(copy).opacity
 
 /** The click that comes of the press just let go, only that one */
 function swallowClick() {

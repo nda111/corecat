@@ -129,6 +129,19 @@ with sync_playwright() as p:
     last = pg.evaluate("document.querySelector('[data-g=g20]').closest('li').getBoundingClientRect().top")
     check(first is not None and first - last > 50, f'two a row: g20, come into the page, glides up from where it was ({first} → {last})')
     pg.close()
+    # ---------- how see-through what's carried is: the app's say, kept as it lands ----------
+    for want, css in ((.6, ''), (.3, ':root { --lifted-opacity: .3 }')):
+        pg = b.new_page(viewport={'width': 1100, 'height': 900}); pg.goto(HOME)
+        if css: pg.add_style_tag(content=css)
+        pg.click('#list-dialog-open'); pg.wait_for_selector('#list-in-dialog'); time.sleep(.4)
+        r = pg.locator('#list-in-dialog [data-key=One]').bounding_box(); pg.mouse.move(r['x'] + 40, r['y'] + 8); pg.mouse.down()
+        pg.mouse.move(r['x'] + 50, r['y'] + 60, steps=8); time.sleep(.3)
+        held = pg.evaluate("+getComputedStyle(document.querySelector('.corecat-lifted')).opacity")
+        pg.evaluate("() => { const a = Element.prototype.animate; window.__from = []; Element.prototype.animate = function (k, o) { if (this.classList.contains('corecat-lifted')) window.__from.push(k[0].opacity); return a.call(this, k, o) } }")
+        pg.mouse.up(); time.sleep(.5)
+        starts = pg.evaluate('__from')
+        check(abs(held - want) < .01 and starts and all(abs(x - want) < .01 for x in starts), f'carried at {want}, and lands from there ({held}, {starts})')
+        pg.close()
     # ---------- My files in an app: the shelf, and picking from it ----------
     pg = b.new_page(viewport={'width': 1100, 'height': 900}); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))

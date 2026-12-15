@@ -133,6 +133,7 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
 - `NodeShareDialog` (`@corecat/ui/share`): a file or folder of the storage shared, as ShareDialog looks and moves (the people found as
   a name is typed, photos, roles, rows growing in and out), at once rather than by invites; no ShareUiProvider needed. Its backend:
   `nodeShares(files, id)` from `@corecat/client/files`.
+- How see-through what's dragged is: an app may set `--lifted-opacity` on `:root` (.6 by default).
 - `@corecat/ui/drive`: My files in any app. `DriveView` (a shelf: folders, list or icons, search, recent, new folders, uploads) and the
   dialogs `pickFile()` and `pickFolder()` (with `DriveHost` once in the page), the same in every app.
 

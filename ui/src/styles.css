@@ -232,7 +232,8 @@
 
 /* the things themselves, carried (lib/drag.ts `carry`): hidden where they are, a see-through copy of each under the pointer */
 .corecat-carried { visibility: hidden; }
-.corecat-lifted { opacity: .6; pointer-events: none; box-shadow: 0 8px 24px rgb(0 0 0 / .2); }
+/* (how see-through what's carried is: an app may set --lifted-opacity on :root) */
+.corecat-lifted { opacity: var(--lifted-opacity, .6); pointer-events: none; box-shadow: 0 8px 24px rgb(0 0 0 / .2); }
 .corecat-carried-count { position: fixed; inset: auto; left: 0; top: 0; margin: 0; z-index: 61; pointer-events: none; min-width: 20px; padding: 1px 6px; border: 0;
   border-radius: 10px; background: var(--primary); color: var(--primary-foreground); font: 600 11px/18px inherit; text-align: center; overflow: visible; }
 /* picked in a list (lib/list.ts), and where the keys are in it */
