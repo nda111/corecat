@@ -178,7 +178,8 @@ export function createShareStreams<D, C>(o: ShareStreamsOptions<D, C>) {
 
   return {
     forget,
-    /** Once the account's own data is in step (its engine started): the shares followed from then on. Switched for another account, they
+    /** Once the account's own data is in step (its engine 'synced' or 'sending': start() resolves too when the server didn't answer,
+     *  'offline', and what the engine clears at its next try would take the shares' data with it): the shares followed from then on. Switched for another account, they
      *  stop by themselves; started again once that one's data is in step (asked while they run for the account signed in: nothing) */
     start(): Promise<void> {
       asked = true // (asked while one's on its way, which a switch may have called off: once more after it)

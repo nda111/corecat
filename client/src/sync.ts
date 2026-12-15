@@ -219,8 +219,9 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
     const account = String(me.space ?? me.id)
     await loaded
     if (kept.account === account) {
-      // (a share in step, as far as its keep says, but nothing of it here (its data went with another account's, before 1.6): taken again)
-      if (streamShare && kept.seq > 0 && o.local.empty()) take(await api<State<D, C>>('GET', '/state'))
+      // (a share in step, as far as its keep says, but nothing of it here (its data went with another account's, before 1.6): taken again. One not
+      // changed since it was shared is at 0 too; a share always has its root, so an empty one isn't here)
+      if (streamShare && o.local.empty()) take(await api<State<D, C>>('GET', '/state'))
       return
     }
     const fresh = !kept.account // (made here before this browser was ever connected, or since an account was signed out)

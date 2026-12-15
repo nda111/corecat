@@ -351,6 +351,13 @@ function app(start: string[] = [], kept?: object) {
   streams = mk(); await streams.start(); await until(() => words.length === 3)
   check(words.join() === 's,o1,unsent', `a share gone from here though its keep says it's here: back by itself (${words})`)
   streams.stop()
+  // (one never changed since it was shared: only the copy it was shared with, its keep at 0)
+  const still = server({ snapshot: { words: ['root'] } }), real = srv.api
+  srv.api = still.api
+  keeps.set('s1', { account: '1', seq: 0, copied: 0, pending: [] }); words.splice(0)
+  streams = mk(); await streams.start(); await until(() => words.length === 1)
+  check(words.join() === 'root', `...and one never changed since it was shared (${words})`)
+  streams.stop(); srv.api = real
 }
 
 // 22. sending fails, reading doesn't: tried again a while on, not at once
