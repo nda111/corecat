@@ -110,6 +110,7 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
   const streamShare = o.stream?.startsWith('sync/shares/') ? o.stream.slice('sync/shares/'.length) : null
   let status: SyncStatus = 'off'
   let running = false, timer = 0, ticker = 0, pushing = false, pulling: Promise<void> | null = null
+  let turn = 0 // (each start and stop another: one overtaken does nothing more)
   let who = 0 // (the account it's syncing: another, as the hub switches, and it starts over)
   let catching = true // (catching up: from a start, a reload or a reset, until a pull has brought it up to date)
   const listeners = new Set<(s: SyncStatus) => void>()
@@ -119,7 +120,7 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
 
   async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
     const r = await call(method, base + path, body, kept.account ? { 'X-Corecat-Account': kept.account } : undefined)
-    if (r.status === 409 && (r.body as { detail?: string })?.detail === 'another account is signed in') { void restart(); throw new SyncError(409, 'another account') }
+    if (r.status === 409 && (r.body as { detail?: string })?.detail === 'another account is signed in') { if (streamShare) stop(); else void restart(); throw new SyncError(409, 'another account') }
     if (r.status >= 400) throw new SyncError(r.status, `${method} ${base}${path}: ${r.status}`)
     return r.body as T
   }
@@ -170,6 +171,7 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
   async function push() {
     if (pushing || !kept.pending.length || !running) return
     pushing = true
+    let wait = 400
     set('sending')
     try {
       const going = kept.pending.slice(0, 500)
@@ -189,11 +191,11 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
         return
       }
       if (!(e instanceof SyncError) || e.status !== 409) console.warn(e)
-      if (running) { set('offline'); later(15_000) }
+      if (running) { set('offline'); wait = 15_000 }
     } finally {
       pushing = false
     }
-    if (kept.pending.length) later()
+    if (kept.pending.length && running) later(wait)
   }
 
   /** A whole copy, once enough has changed since the last (and nothing of this browser's is waiting) */
@@ -216,7 +218,11 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
     who = me.id
     const account = String(me.space ?? me.id)
     await loaded
-    if (kept.account === account) return
+    if (kept.account === account) {
+      // (a share in step, as far as its keep says, but nothing of it here (its data went with another account's, before 1.6): taken again)
+      if (streamShare && kept.seq > 0 && o.local.empty()) take(await api<State<D, C>>('GET', '/state'))
+      return
+    }
     const fresh = !kept.account // (made here before this browser was ever connected, or since an account was signed out)
     const before = fresh ? kept.pending : [] // (changes made here before: kept on, over whatever the account has)
     const held = { ...kept.held }
@@ -272,8 +278,10 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
     if (!hub.state.server && !o.api) { if (hub.state.hub) await forget(); return set('off') }
     running = true
     catching = true
+    const mine = ++turn
     set('sending')
-    try { await begin(); tries = 0 } catch (e) {
+    try { await begin(); if (mine !== turn) return; tries = 0 } catch (e) {
+      if (mine !== turn) return // (stopped, or started again, meanwhile)
       if (e === putOff) { running = false; return set('waiting') }
       // (not begun: tried again, a while on (longer each time), from the start)
       console.warn(e)
@@ -305,6 +313,7 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
   }
 
   function stop() {
+    turn++
     running = false
     clearTimeout(timer); clearInterval(ticker); clearTimeout(retry)
     offs.splice(0).forEach((f) => f())

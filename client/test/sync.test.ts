@@ -287,6 +287,83 @@ function app(start: string[] = [], kept?: object) {
   streams.stop()
 }
 
+// 17–21. switched straight to another account and back, a share open: the streams let the one go, start for the other, and the share's
+// data is here again with what wasn't sent; no flood of questions; nothing of one account's asked or kept as the other's
+{
+  type S = { listeners: { change: Set<(s: object) => void> } }
+  const say = (id: number) => (hub as unknown as S).listeners.change.forEach((f) => f({ server: 'https://x', user: { id }, hub: true, apps: {}, bus: 'open', problem: null }))
+  const srv = server({ snapshot: { words: ['s'] }, ops: [{ add: 'o1' }] })
+  let who = 1, offline = false, asked = 0, slowList: Promise<void> | null = null
+  const words: string[] = [], keeps = new Map<string, object>(), dropped: string[] = []
+  let list: { account: string; refs: { id: string; root: string; role: string }[] } | undefined
+  const api = async (m: string, p: string, b?: unknown, h?: Record<string, string>) => {
+    asked++
+    if (p === '/api/core/me') return { status: 200, body: { id: who } }
+    if (p === '/api/toy/sync/shares' && slowList) await slowList
+    if (h?.['X-Corecat-Account'] && h['X-Corecat-Account'] !== String(who)) return { status: 409, body: { detail: 'another account is signed in' } }
+    if (p === '/api/toy/sync/shares') return { status: 200, body: { shares: who === 1 ? [{ id: 's1', root: 'w', role: 'editor' }] : [] } }
+    if (offline && m === 'POST') throw new Error('offline')
+    return srv.api(m, p, b)
+  }
+  const mk = () => createShareStreams<D, C>({
+    app: 'toy', api, every: 600_000,
+    local: () => ({ copy: () => ({ words: [...words] }), replace: (c) => { words.splice(0, words.length, ...(c?.words ?? [])) }, apply: (cs) => { for (const c of cs) if (!words.includes(c.add)) words.push(c.add) }, empty: () => !words.length }),
+    keep: (id) => ({ load: async () => structuredClone(keeps.get(id)) as never, save: async (k) => { keeps.set(id, JSON.parse(JSON.stringify(k))) }, drop: async () => { dropped.push(id); keeps.delete(id) } }),
+    list: { load: async () => list as never, save: async (v) => { list = JSON.parse(JSON.stringify(v)) } },
+  })
+  type K = { account: string; seq: number; held?: Record<string, { body: C }[]> }
+  let streams = mk()
+  await streams.start(); await until(() => streams.status('s1') === 'synced')
+  offline = true
+  await streams.change('s1', { add: 'unsent' })
+  await new Promise((r) => setTimeout(r, 500))
+  // (told only by the server's 409 at first, as a page is that hears of the switch late)
+  who = 2; asked = 0
+  await streams.refresh().catch(() => {})
+  await new Promise((r) => setTimeout(r, 600))
+  const k = keeps.get('s1') as K
+  check(asked < 10 && !streams.running, `another account signed in: the streams stop, no flood (${asked} asked)`)
+  check(!dropped.length && k.account === '' && k.seq === 0 && k.held?.['1']?.[0]?.body.add === 'unsent', `...the share's keep let go of, what wasn't sent held for account 1 (${JSON.stringify(k)})`)
+  words.splice(0) // (as the account's clear takes it)
+  say(2); await streams.start()
+  check(streams.running && streams.refs.size === 0 && words.length === 0, `started for account 2: none of account 1's (${words})`)
+  // (and back, the app asking to start before the streams hear of the switch: running still, for the one before)
+  who = 1; offline = false; asked = 0
+  await streams.start()
+  await until(() => words.includes('unsent') && srv.ops.some((x) => x.body.add === 'unsent'))
+  check(words.join() === 's,o1,unsent' && srv.ops.filter((x) => x.body.add === 'unsent').length === 1 && asked < 15, `back to account 1: the share here again, its unsent change sent once (${words}; ${asked} asked)`)
+  // (a list asked for as the switch comes: not taken for the other's)
+  let go = () => {}
+  slowList = new Promise((r) => { go = r })
+  const late = streams.refresh()
+  who = 2; say(2); go(); slowList = null
+  await late.catch(() => {}); await new Promise((r) => setTimeout(r, 100))
+  check(!dropped.length && list?.account === '' && !streams.running, `a list on its way as it's switched: nothing dropped for it (${JSON.stringify(list)})`)
+  // a new page for account 2, the list kept being account 1's (switched with the app closed)
+  streams.stop(); list = { account: '1', refs: [{ id: 's1', root: 'w', role: 'editor' }] }
+  keeps.set('s1', { account: '1', seq: 3, copied: 0, pending: [] }); words.splice(0)
+  streams = mk(); await streams.start()
+  check((keeps.get('s1') as K).seq === 0, 'a page begun with another account: the one before\'s shares taken anew when it is back')
+  streams.stop()
+  // a browser that lost its shares before this: its keep says they're here, they aren't
+  who = 1; list = { account: '1', refs: [{ id: 's1', root: 'w', role: 'editor' }] }
+  keeps.set('s1', { account: '1', seq: 3, copied: 0, pending: [] }); words.splice(0)
+  streams = mk(); await streams.start(); await until(() => words.length === 3)
+  check(words.join() === 's,o1,unsent', `a share gone from here though its keep says it's here: back by itself (${words})`)
+  streams.stop()
+}
+
+// 22. sending fails, reading doesn't: tried again a while on, not at once
+{
+  const srv = server(), a = app([], { account: '1', seq: 0, copied: 0, pending: [] })
+  let posts = 0
+  const sync = createSync<D, C>({ app: 'toy', local: a.local, keep: a.keep, api: (m, p, b) => { if (m === 'POST') { posts++; return Promise.reject(new Error('no')) } return srv.api(m, p, b) }, device: 'd1', every: 600_000 })
+  await sync.start(); sync.change({ add: 'x' })
+  await new Promise((r) => setTimeout(r, 2200))
+  check(posts === 1 && sync.status === 'offline', `a send that failed: not sent again at once (${posts} in 2 s)`)
+  sync.stop()
+}
+
 // 9. what's handed to the app says whether the engine is catching up (on start: all of it; a change pulled once synced: not)
 {
   const srv = server({ snapshot: { words: ['s'] }, ops: [{ add: 'o1' }] }), a = app([], { account: '1', seq: 0, copied: 0, pending: [] })

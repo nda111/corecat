@@ -213,6 +213,11 @@ try:
         admin = ctx.new_page(); admin.goto(f'{SRV}/admin'); admin.wait_for_load_state('networkidle')
         tokens = lambda: admin.evaluate("fetch('/api/core/admin/tokens').then((r) => r.json()).then((d) => d.tokens.map((t) => t.id))")
         before = tokens()
+        # (a question of the other tab's, asked with the token before, its answer held till after the switch: the server's no to that token)
+        held = []
+        B.route('**/api/bibcat/sync/state?late', lambda r: held.append(r) if r.request.method != 'OPTIONS' else r.continue_())
+        B.evaluate("() => { t.api('GET', '/api/bibcat/sync/state?late').then((r) => { window.__late = r }) }")
+        until(lambda: t(B, '1') and held, 5)
         A.evaluate('t.hub.switchAccount()')
         A.wait_for_url(f'{SRV}/connect?**')
         A.locator('#choose .pick-row[aria-pressed=true]').click()  # (the accounts signed in there: which one)
@@ -223,6 +228,12 @@ try:
         check(s['server'] == SRV and s['user']['username'] == 'boss' and len(after) == len(before) and set(after) != set(before),
               f"switching account from the app: the server's page asked which, back in the app connected; the token before ended ({before} -> {after})")
         check(until(lambda: t(B, 't.hub.state.server') == SRV), "(the app's other tabs: still connected, with the new one)")
+        if held:
+            held[0].fulfill(status=401, json={'detail': 'sign in first'}, headers={'Access-Control-Allow-Origin': HUB})
+        late = until(lambda: t(B, 'window.__late'), 5); time.sleep(.5)
+        check(bool(held) and (late or {}).get('error') == 'not-connected' and t(B, 't.hub.state.server') == SRV and t(A, 't.hub.state.server') == SRV,
+              f"a late 401 for the token before: that question fails, the new connection stays ({late})")
+        B.unroute('**/api/bibcat/sync/state?late')
         r = t(A, "t.hub.call({ op: 'reconnect', back: 'https://evil.example/' }).then(() => 'sent', (e) => e.reason)")
         check(r == 'refused', f"back to another site after: refused by the hub ({r})")
         admin.close()

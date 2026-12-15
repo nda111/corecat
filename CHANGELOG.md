@@ -103,6 +103,10 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
   - Also `list`, `mkdir`, `rename`, `move`, `copy`, `remove`, `restore`, `purge`, `versions`, `grant`, `share`, `link`, `usage`,
     `changes`.
 - `files`: `find`, `pick`, `use`, `unuse`, `uses`, `usedBy`, `thumb`; a node's `path`, `in_trash`, `uses` and `about`.
+- Switching account while an app is open in another tab: its shares (`createShareStreams`) let the one account go and start for the
+  other. Before, they asked the server without a pause, and the shares were missing when the first account was back. A browser that
+  lost them so has them back by itself.
+- A late answer to a connection already replaced doesn't end the new one. A send that failed is tried again 15 seconds on, not at once.
 - `createSync`: switched straight to another account, the one before's data is cleared (`local.clear`), as at a sign-out, before the
   other's comes; `clear` is told whose it was. The server not answering meanwhile, nothing of the one's is taken for the other's.
 - Files are locked as `drive` in every app unless it says otherwise, and what one was locked as is kept with it and in its name (`v2.`):

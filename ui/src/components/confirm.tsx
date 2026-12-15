@@ -50,7 +50,7 @@ export function ConfirmHost({ lang = 'en', id = 'confirm' }: { lang?: 'en' | 'ko
     <Dialog open={now !== null} onOpenChange={(on) => { if (!on) close(false) }}>
       <DialogContent id={id} className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>{a.title}</DialogTitle>
+          <DialogTitle className="px-4 leading-snug break-keep sm:pl-0">{a.title}</DialogTitle>
           {a.text ? <DialogDescription className="break-keep whitespace-pre-line">{a.text}</DialogDescription> : null}
         </DialogHeader>
         <DialogFooter>

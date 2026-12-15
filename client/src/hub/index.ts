@@ -45,7 +45,8 @@ export function runHub(options: HubOptions = {}) {
   }
   const changed = () => emit({ event: 'change', state: state() })
   /** The token's no good any more (ended on the server): forgotten, for every app */
-  const gone = () => { keep(null); bus.close(); changed() }
+  /** The server let go of this token: not connected any more; but one no longer in use (an answer come late, after a switch) ends nothing */
+  const gone = (token: string) => { if (connection()?.token !== token) return; keep(null); bus.close(); changed() }
 
   // ---------- the bus: one WebSocket per iframe, its token's; back after a drop with what it missed ----------
   const bus = new (class {
@@ -69,7 +70,7 @@ export function runHub(options: HubOptions = {}) {
         if (this.ws !== ws) return
         this.ws = null
         this.set('closed')
-        if (e.code === 4401) return gone() // (its token ended)
+        if (e.code === 4401) return connection()?.token === c.token ? gone(c.token) : this.open() // (its token ended; another since: that one's)
         if (e.code === 4403) return // (this hub isn't one the server knows: no use trying again)
         if (this.tries === 0) { problem = await whyFailed(c.server); changed() } // (never opened: why)
         this.retry = window.setTimeout(() => this.open(), Math.min(15_000, 1000 * 2 ** this.tries++))
@@ -183,7 +184,7 @@ export function runHub(options: HubOptions = {}) {
         throw new Refused(problem, 'the server could not be reached')
       }
       if (problem) { problem = null; changed() }
-      if (r.status === 401) { gone(); throw new Refused('not-connected', 'the connection ended') }
+      if (r.status === 401) { gone(c.token); throw new Refused('not-connected', 'the connection ended') }
       const out: ApiResult = { status: r.status, body: blob && r.ok ? await r.blob() : r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text() }
       return out
     },
@@ -265,7 +266,7 @@ export function runHub(options: HubOptions = {}) {
       x.onerror = async () => { problem = await whyFailed(c.server); changed(); fail(new Refused(problem, 'the server could not be reached')) }
       x.onload = async () => {
         if (problem) { problem = null; changed() }
-        if (x.status === 401) { gone(); return fail(new Refused('not-connected', 'the connection ended')) }
+        if (x.status === 401) { gone(c.token); return fail(new Refused('not-connected', 'the connection ended')) }
         const got = x.response as Blob, ok = x.status >= 200 && x.status < 300
         if (blob && ok) { told(got.size, got.size, true); return done({ status: x.status, body: got }) } // (all of it, its size known now)
         const text = await got.text()

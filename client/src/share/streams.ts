@@ -53,22 +53,29 @@ export function createShareStreams<D, C>(o: ShareStreamsOptions<D, C>) {
   const told = () => listeners.forEach((f) => f())
 
   /** The engine's way to the server: a share gone meanwhile (404) has the list asked again */
-  const apiFor = (): Call => async (method, path, body, headers) => {
+  const apiFor = (g: number): Call => async (method, path, body, headers) => {
     const r = await call(method, path, body, headers)
+    if (g !== gen) return r // (an engine let go meanwhile)
     if (r.status === 404) soon()
+    if (another(r)) void forget()
     return r
   }
+  /** Another account signed in here meanwhile: nothing of this one's goes on (the app starts them again, once that one's data is here) */
+  const another = (r: { status: number; body: unknown }) => r.status === 409 && (r.body as { detail?: string } | null)?.detail === 'another account is signed in'
   let me: { id: number; space?: string } | null = null // (the account: asked once for every share's engine)
+  let gen = 0 // (each stop, sign-out or switch is another: what was on its way from before does nothing more)
+  let letting: Promise<void> = Promise.resolve() // (an account being let go: the next waits for it)
+  let starting: Promise<void> | null = null, asked = false
 
   function startEngine(ref: ShareRef) {
     if (engines.has(ref.id) || !running) return
-    const keep = o.keep(ref.id)
+    const keep = o.keep(ref.id), g = gen
     const e = createSync<D, C>({
-      app: o.app, stream: `sync/shares/${ref.id}`, local: o.local(ref), keep, api: apiFor(), every: o.every ?? 60_000,
+      app: o.app, stream: `sync/shares/${ref.id}`, local: o.local(ref), keep, api: apiFor(g), every: o.every ?? 60_000,
       // (a viewer sends no whole copy; a change made just as the account became one is turned down: dropped, the data taken again)
       readOnly: () => refs.get(ref.id)?.role === 'viewer',
       onRefused: () => o.onRefused?.(ref.id),
-      me: async () => me ?? (me = (await call('GET', '/api/core/me')).body as { id: number; space?: string }),
+      me: async () => { if (g !== gen || !me) throw new Error('let go'); return me },
     })
     engines.set(ref.id, e as unknown as Engine)
     e.on((s) => { statuses.set(ref.id, s); told() })
@@ -81,17 +88,23 @@ export function createShareStreams<D, C>(o: ShareStreamsOptions<D, C>) {
   }
 
   async function look() {
-    const list = (await call('GET', base)) as { status: number; body: { shares?: ShareRef[] } }
+    // (for this account only: switched meanwhile, another's list would have this one's shares gone, with what they hadn't sent)
+    const g = gen
+    const list = (await call('GET', base, undefined, { 'X-Corecat-Account': account })) as { status: number; body: { shares?: ShareRef[] } }
+    if (g !== gen) return
+    if (another(list)) return void forget()
     if (list.status >= 400 || !Array.isArray(list.body?.shares)) throw new Error(`GET ${base}: ${list.status}`)
     const now = new Map(list.body.shares.map((r) => [r.id, { id: r.id, root: r.root, role: r.role }]))
     const joined = [...now.values()].filter((r) => !refs.has(r.id))
     const gone = [...refs.values()].filter((r) => !now.has(r.id))
     const changed = [...now.values()].filter((r) => refs.has(r.id) && refs.get(r.id)!.role !== r.role)
     for (const r of gone) { stopEngine(r.id); await o.keep(r.id).drop().catch(() => {}) }
+    if (g !== gen) return
     refs = now
     await o.list.save({ account, refs: [...now.values()] })
     // (each time: the app may hold roots of shares no longer anyone's, let go while it wasn't looking)
     await o.onList?.([...now.values()], { joined, gone, changed })
+    if (g !== gen) return
     told()
     for (const r of now.values()) startEngine(r)
   }
@@ -105,15 +118,16 @@ export function createShareStreams<D, C>(o: ShareStreamsOptions<D, C>) {
   }
   const soon = (ms = 200) => { clearTimeout(timer); timer = window.setTimeout(() => { if (running) void refresh().catch(console.warn) }, ms) }
 
-  /** Signed out: every share's engine stopped, what each hadn't sent kept for the account (sent when it's back), the list forgotten */
-  async function forget() {
-    const was = account
+  function halt() {
+    gen++
     running = false
     clearTimeout(timer)
     offs.splice(0).forEach((f) => f())
-    for (const [id, e] of [...engines]) { await e.forget(); stopEngine(id) }
-    // (those whose engines weren't running: their keep, as an engine's forget leaves it)
-    for (const id of refs.keys()) {
+  }
+  /** Shares' keeps let go of, their engines not running: what an account hadn't sent kept for it (sent when it's back), the rest taken
+   *  from the server's start again when one runs. (Their data here goes with the account's: a keep saying it's here would have it missing) */
+  async function release(ids: Iterable<string>) {
+    for (const id of ids) {
       const keep = o.keep(id)
       const k = await keep.load().catch(() => undefined)
       if (!k?.account) continue
@@ -121,34 +135,57 @@ export function createShareStreams<D, C>(o: ShareStreamsOptions<D, C>) {
       if (k.pending.length) held[k.account] = [...(held[k.account] ?? []), ...k.pending]
       await keep.save({ account: '', seq: 0, copied: 0, pending: [], ...(Object.keys(held).length && { held }) })
     }
+  }
+  /** Signed out, or switched for another account: every share's engine stopped (at once), what each hadn't sent kept for the account (sent
+   *  when it's back), the list forgotten */
+  function forget(): Promise<void> {
+    const was = account, ids = [...refs.keys()], going = [...engines.values()]
+    halt()
+    for (const id of [...engines.keys()]) stopEngine(id)
     refs = new Map()
     account = ''
     me = null
-    if (was) await o.list.save({ account: '', refs: [] })
-    told()
+    return (letting = letting.then(async () => {
+      for (const e of going) await e.forget().catch(console.warn)
+      await release(ids)
+      if (was) await o.list.save({ account: '', refs: [] })
+      told()
+    }).catch(console.warn))
+  }
+  type Me = { id: number; space?: string }
+  const whoNow = async () => (await call('GET', '/api/core/me')).body as Me
+  async function begin() {
+    // (running already: for the account signed in now? Switched without its being told, the one before let go first)
+    if (running) { const now = await whoNow(); if (!running || now.id === me?.id) return; void forget() }
+    await letting
+    const g = gen, now = await whoNow()
+    if (g !== gen) return
+    const mine = String(now.space ?? now.id), had = await o.list.load().catch(() => undefined)
+    // (another account's, from before this page: its data isn't here any more)
+    if (had?.account && had.account !== mine) await release(had.refs.map((r) => r.id))
+    if (g !== gen) return
+    me = now
+    account = mine
+    refs = new Map(had?.account === account ? had.refs.map((r) => [r.id, r]) : [])
+    running = true
+    offs.push(hub.on('server', (kind) => { if (kind === 'shares') soon() }))
+    offs.push(hub.on('reset', () => soon()))
+    offs.push(hub.on('change', (s) => { if (s.server ? s.user && s.user.id !== me?.id : s.hub) void forget() }))
+    await refresh().catch((e) => { console.warn('shares:', e); if (g === gen) soon(15_000) })
+    // (the list as it was, if it couldn't be asked: those known go on)
+    if (g === gen) for (const r of refs.values()) startEngine(r)
   }
 
   return {
     forget,
-    /** Once the account's own data is in step (its engine started): the shares followed from then on */
-    async start() {
-      if (running) return
-      me = (await call('GET', '/api/core/me')).body as { id: number; space?: string }
-      account = String(me.space ?? me.id)
-      const had = await o.list.load().catch(() => undefined)
-      refs = new Map(had?.account === account ? had.refs.map((r) => [r.id, r]) : [])
-      running = true
-      offs.push(hub.on('server', (kind) => { if (kind === 'shares') soon() }))
-      offs.push(hub.on('reset', () => soon()))
-      offs.push(hub.on('change', (s) => { if (!s.server && s.hub) void forget() }))
-      await refresh().catch((e) => { console.warn('shares:', e); soon(15_000) })
-      // (the list as it was, if it couldn't be asked: those known go on)
-      for (const r of refs.values()) startEngine(r)
+    /** Once the account's own data is in step (its engine started): the shares followed from then on. Switched for another account, they
+     *  stop by themselves; started again once that one's data is in step (asked while they run for the account signed in: nothing) */
+    start(): Promise<void> {
+      asked = true // (asked while one's on its way, which a switch may have called off: once more after it)
+      return (starting ??= (async () => { try { while (asked) { asked = false; await begin() } } finally { starting = null } })())
     },
     stop() {
-      running = false
-      clearTimeout(timer)
-      offs.splice(0).forEach((f) => f())
+      halt()
       for (const id of [...engines.keys()]) stopEngine(id)
       told()
     },
