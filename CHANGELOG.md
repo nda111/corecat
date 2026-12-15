@@ -152,9 +152,8 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
   dialogs `pickFile()` and `pickFolder()` (with `DriveHost` once in the page), the same in every app.
 - The system's Back, through Chrome's own button: the page was left with something still open, as Chrome skips a step of history added
   with no press since the last Back. So with one thing over another, and after a long press that the phone ended with `touchcancel`.
-  On a touch screen `useBack` now has Android's Back told to it (`CloseWatcher`, where there is one: no press and no history needed),
-  and keeps steps laid ahead in the history at any real press, for the browsers without it. With nothing open, Back leaves at once;
-  in the first page of a tab, at the second press, until `CloseWatcher` is known to work there.
+  On a touch screen `useBack` now keeps steps laid ahead in the history at any real press. Before the first press Android's Back is told
+  to it (`CloseWatcher`, where there is one). With nothing open, Back leaves at once; in the first page of a tab, at the second press.
 - `useBack`'s `held` may be a number, where each Back goes one back (folders gone into: how deep). `DriveView` gives its own.
 - `useBack` is on for every touch screen, whatever its width and whatever `on` says: an app's `held` shouldn't ask for a narrow screen
   either. A list whose picked row says what's shown (a sidebar) gives `useList` `back: false`, or Back never leaves the page. An open

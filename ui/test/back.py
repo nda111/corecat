@@ -136,14 +136,15 @@ with sync_playwright() as p:
     n0, got = ev('history.length'), []
     for _ in range(5): hold('touchCancel'); got.append(ev(STATE)); got += android()
     check(got == ['held', 1, ''] * 5 and ev('__w.length') == 0 and ev('navigator.userActivation.hasBeenActive') is False, f'CloseWatcher, the page never pressed: held and Back five times ({got})')
-    hold('touchEnd'); got = [ev(STATE), *android()]
-    check(got == ['held', 1, ''] and ev('history.length') == n0, f'...known to work here: no steps added to the history, pressed or not ({got})')
     # (Escape is told to it as well as to the page: one thing closed, not two)
-    hold('touchEnd'); ev("document.querySelector('#panel-open').click()"); time.sleep(.5); both = ev(STATE)
+    hold('touchCancel'); ev("document.querySelector('#panel-open').click()"); time.sleep(.5); both = ev(STATE)
     ev("document.querySelector('#list-dialog-open').click()"); time.sleep(.6); three = ev(STATE)
     for kind in ('keyDown', 'keyUp'): cdp.send('Input.dispatchKeyEvent', {'type': kind, 'key': 'Escape', 'code': 'Escape', 'windowsVirtualKeyCode': 27})
     time.sleep(.8); got = [both, three, ev(STATE), *android(), *android()]
     check(got == ['panel+held', 'panel+held+dialog', 'panel+held', 1, 'held', 1, ''], f'...one over another: Escape closes one, then Back one at a time ({got})')
+    # (pressed at last: from then on the steps in the history do it, as one made after a press may be passed by)
+    hold('touchEnd'); got = [ev(STATE), ev('__w.length'), ev('history.state["corecat-over"]'), ev('localStorage.length')]
+    check(got == ['held', 0, 8, 0], f'...once pressed, the steps take over ({got})')
     c.close()
 srv.shutdown()
 sys.exit(1 if failed else 0)

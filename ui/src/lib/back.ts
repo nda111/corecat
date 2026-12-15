@@ -1,19 +1,20 @@
 import { useEffect, useRef } from 'react'
 
 // On a touch screen of any width (a phone, a tablet, an unfolded Fold), the system's Back closes what's over the page (a dialog or a
-// menu, the drawer, a tool in hand, what's picked) before it leaves the app. Two ways at once, as neither does it everywhere:
+// menu, the drawer, a tool in hand, what's picked) before it leaves the app.
 //
-// 1. CloseWatcher (Chrome on Android from 126, Samsung Internet): Android's Back is told to it, with nothing in the history and no
-//    press needed. One is there while anything is open. Once it has had a Back here, it's known to work in this browser (PROVEN),
-//    and no steps are added to the history any more.
-// 2. Steps of the page's own in the browser's history: Back takes one, and what's on top is closed. Chrome's own Back skips a step
-//    added with no press in the page since the last Back, and a long press is no press when the phone ends it with touchcancel. So on a
-//    touch screen they're laid ahead: STOCK of them at any real press, not taken away as things close. With nothing open, Back goes
-//    past them all and leaves at once. The first page of a tab has nothing to go to: Back goes to the first step, and the next
-//    one leaves. Without a touch screen (a narrow window) they're there only while something is open.
+// By steps of the page's own in the browser's history: Back takes one, and what's on top is closed. Chrome's own Back skips a step added
+// with no press in the page since the last Back, and a long press is no press when the phone ends it with touchcancel. So on a touch
+// screen they're laid ahead: STOCK of them at any real press, not taken away as things close. With nothing open, Back goes past them
+// all and leaves at once. The first page of a tab has nothing to go to: Back goes to the first step, and the next one leaves. Without a
+// touch screen (a narrow window) they're there only while something is open.
 //
-// Not covered: a browser without CloseWatcher, in a page not pressed once yet. Playwright's go_back and evaluate hide all this (go_back
-// skips nothing, evaluate counts as a press): ui/test/back.py goes through the browser's own Back.
+// Where no step can be laid yet (a page not pressed once, a long press its first touch), CloseWatcher, where the browser has it: Android's
+// Back is told to it. Only there: in Chrome 145 on Android 17, one made during a long press after an earlier tap was passed by, and
+// Back left the page (tried on an emulator, 2026-12-15).
+//
+// Playwright's go_back and evaluate hide all this (go_back skips nothing, evaluate counts as a press): ui/test/back.py goes through the
+// browser's own Back.
 //
 //   useBack(narrow, drawerOpen, () => setDrawer(false)) // (narrow or not, on a touch screen)
 //
@@ -28,7 +29,6 @@ import { useEffect, useRef } from 'react'
 const OVER = '[role=dialog][data-state=open], [role=alertdialog][data-state=open], [role=menu][data-state=open], [role=listbox][data-state=open]'
 const MINE = 'corecat-over'
 const STOCK = 8
-const PROVEN = 'corecat-back'
 /** How long a going back may take to begin before there's taken to be nowhere to go */
 const NOWHERE = 600
 
@@ -52,7 +52,6 @@ type Watcher = { onclose: (() => void) | null; destroy(): void }
 const Watchers = () => (window as unknown as { CloseWatcher?: new () => Watcher }).CloseWatcher
 let watcher: Watcher | null = null
 let escaped = -Infinity // (Escape is told to it too, after the page's own keydown has closed what it closes)
-const proven = () => { try { return localStorage.getItem(PROVEN) === 'watcher' } catch { return false } }
 function watch(on: boolean) {
   if (!on) {
     watcher?.destroy()
@@ -64,10 +63,7 @@ function watch(on: boolean) {
   try { watcher = new Made() } catch { return }
   watcher.onclose = () => {
     watcher = null
-    if (performance.now() - escaped > 150) {
-      try { localStorage.setItem(PROVEN, 'watcher') } catch { /* (asked again the next time) */ }
-      closeTop()
-    }
+    if (performance.now() - escaped > 150) closeTop()
     check() // (something still open: the next one, at once)
     setTimeout(sync, 350)
   }
@@ -76,10 +72,9 @@ function watch(on: boolean) {
 // ---------- the history ----------
 function sync() {
   const n = open()
-  watch(n > 0 && holders.size > 0)
   if (ignore) return // (steps back of ours are on their way: the history isn't as it'll be yet)
   const have = steps(), ahead = touchScreen()
-  const want = !holders.size || proven() ? 0 : ahead ? Math.max(STOCK, n + 1) : n ? n + 1 : 0
+  const want = !holders.size ? 0 : ahead ? Math.max(STOCK, n + 1) : n ? n + 1 : 0
   if (have < want && mayAdd()) {
     for (let i = have + 1; i <= want; i++) history.pushState({ ...(history.state ?? {}), [MINE]: i }, '')
   } else if (!n && have && !ahead) {
@@ -87,6 +82,7 @@ function sync() {
     history.go(-have)
   }
   last = ignore ? 0 : steps()
+  watch(n > 0 && holders.size > 0 && !last)
 }
 const check = () => requestAnimationFrame(sync)
 function closeTop() {
