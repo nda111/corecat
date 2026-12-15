@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 
 export type ConfirmAsk = {
   title: string
+  /** (a line break in it is one: a list of things, one a line) */
   text?: string
   /** the button that says yes (what it does: "Delete", not "OK") */
   ok: string
@@ -50,7 +51,7 @@ export function ConfirmHost({ lang = 'en', id = 'confirm' }: { lang?: 'en' | 'ko
       <DialogContent id={id} className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>{a.title}</DialogTitle>
-          {a.text ? <DialogDescription className="break-keep">{a.text}</DialogDescription> : null}
+          {a.text ? <DialogDescription className="break-keep whitespace-pre-line">{a.text}</DialogDescription> : null}
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" id={`${id}-cancel`} onClick={() => close(false)}>{a.cancel ?? CANCEL[lang] ?? CANCEL.en}</Button>
