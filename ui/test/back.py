@@ -122,6 +122,17 @@ with sync_playwright() as p:
         fresh(); touch('h1')
         got = [swipe(4, 130, 'touchCancel'), swipe(4, 130, 'touchEnd'), swipe(120, 420, 'touchCancel'), ev("[...document.querySelectorAll('[role=dialog][inert]')].map((d) => d.getBoundingClientRect().right <= 0).join()"), back()]
         check(got == ['', '', '', 'true', 'left'], f'{w}x{h}: a swipe from the edge, or one the system takes: the drawer stays shut, and Back leaves at once ({got})')
+        # (that finger comes down in the page: a menu closes by it, as by a press outside. The Back it makes closes nothing more)
+        for side, x0, x1 in (('left', 4, 60), ('right', w - 4, w - 60)):
+            def edge(): swipe(x0, x1, 'touchCancel'); return back()
+            for name, doing, want in (('a menu', [menu], ['', 'left']), ('something picked, a menu over it', [pick, menu], ['picked', '', 'left']), ('a panel, a dialog over it', [panel, dialog], ['panel', '', 'left'])):
+                fresh(); touch('h1')
+                for d in doing: d()
+                got = []
+                while len(got) < len(want) and 'left' not in got: got.append(edge())
+                check(got == want, f'{w}x{h}: {name}, Back swiped in from the {side}: one thing at a time ({got})')
+        fresh(); touch('h1'); pick(); menu(); swipe(4, 30, 'touchEnd'); got = [ev(STATE), back(), back()]
+        check(got == ['picked', '', 'left'], f'{w}x{h}: a touch at the edge that was no Back closes the menu, and the next Back does its own work ({got})')
         fresh(); touch('h1'); got = [swipe(120, 420, 'touchEnd'), back(), back()]
         check(got == ['drawer', '', 'left'], f'{w}x{h}: a swipe from further in opens it, Back closes it ({got})')
         # (the first page of a tab, with nowhere to go back to: the first Back goes to its first step, not nowhere over and over)

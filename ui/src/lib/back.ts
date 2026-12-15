@@ -9,6 +9,9 @@ import { useEffect, useRef } from 'react'
 // all and leaves at once. The first page of a tab has nothing to go to: Back goes to the first step, and the next one leaves. Without a
 // touch screen (a narrow window) they're there only while something is open.
 //
+// Back swiped in from the screen's edge: that finger comes down in the page first, and a menu or a dialog closes by a press outside it. The
+// Back that follows has done its work then (`came`): nothing more is closed, nor the page left.
+//
 // Not covered: a page not pressed once yet, whose first touch is a long press the phone ends with touchcancel. CloseWatcher, made for
 // Android's Back, isn't used: in Chrome 145 on Android 17 one made after a press was passed by, and one going as the steps came took
 // the first Back for nothing (tried on an emulator, 2026-12-15).
@@ -38,6 +41,7 @@ let ignore = 0 // (our own Back: its popstate isn't the user's)
 let order = 0
 let last = 0 // (how many of our steps there were, before the latest popstate)
 let pressed: boolean | null = null // (a press since the user's last Back; null: no Back yet, the browser knows)
+let came: { open: number; timer: number } | null = null // (a finger down, anywhere, as how wide the edge is differs by phone: how much was open as it came)
 let stop: (() => void) | null = null
 
 const over = () => document.querySelectorAll(OVER).length
@@ -101,6 +105,9 @@ function popped() {
   if (going && !open()) return leave()
   if (have > before) return // (Forward)
   pressed = false
+  const closed = !!came && open() < came.open
+  forget()
+  if (closed) return void setTimeout(sync, 350)
   if (!open()) {
     if (before) leave() // (one of our steps taken with nothing open: the person is leaving)
     return
@@ -117,6 +124,7 @@ function press(e: Event) {
   sync() // (at once: Back may come within a few ms of the finger lifting)
   check()
 }
+const forget = () => { clearTimeout(came?.timer); came = null }
 function listen() {
   const gone = new AbortController(), { signal } = gone
   const watched = new MutationObserver(check)
@@ -124,7 +132,15 @@ function listen() {
   last = steps()
   window.addEventListener('popstate', popped, { signal })
   for (const type of ['touchend', 'mousedown', 'keydown']) window.addEventListener(type, press, { capture: true, passive: true, signal })
-  return () => { watched.disconnect(); gone.abort() }
+  const passive = { capture: true, passive: true, signal }
+  // (before anything hears of it and closes; lifted as any touch, it was no Back; taken by the system, Back comes soon)
+  window.addEventListener('pointerdown', (e) => {
+    forget()
+    if (e.pointerType === 'touch') came = { open: open(), timer: 0 }
+  }, passive)
+  window.addEventListener('touchend', forget, passive)
+  window.addEventListener('touchcancel', () => { if (came) came.timer = window.setTimeout(forget, 1000) }, passive)
+  return () => { watched.disconnect(); forget(); gone.abort() }
 }
 
 function hold(h: Holder, held: number) {

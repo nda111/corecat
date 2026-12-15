@@ -146,4 +146,9 @@ export function press(down: Down, { scroller, slack = 6, click, start, move, dro
 /** The sides of the screen where Android's Back (and iOS's) is swiped in from: that finger's first few moves reach the page before the
  *  system takes it, so a drawer or a swipe of the page's leaves a touch that comes down there alone */
 const BACK_EDGE = 32
-export const atEdge = (x: number) => x < BACK_EDGE || x > innerWidth - BACK_EDGE
+/** `x`: a touch's clientX (counted on the screen, the page zoomed or not) */
+export const atEdge = (x: number) => {
+  const v = window.visualViewport
+  const on = v ? (x - v.offsetLeft) * v.scale : x, wide = v ? v.width * v.scale : innerWidth
+  return on < BACK_EDGE || on > wide - BACK_EDGE
+}

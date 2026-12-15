@@ -160,6 +160,8 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
 - `Drawer`: a touch that comes down at the screen's side edges, where the system's Back is swiped in, isn't the drawer's, and one the system
   takes over (`touchcancel`) puts it back as it was. Before, that Back opened the drawer a little, and only closed it again.
   `atEdge(x)` in `lib/press`, for an app's own swipes.
+- Back swiped in from the edge with a menu open closes the menu only. The finger's own touch had closed it, as a press outside does, and
+  the Back after it closed the next thing too, or left the page.
 - A box drawn to pick no longer makes the page flicker as the pointer wanders. While it's drawn `<html>` has `data-boxing`
   (`lib/marquee`: `boxing`, `useBoxing`, `startBoxing` for an app's own box), and `useSettled(value)` holds what hangs on how many are
   picked as it was at the press. What's covered shows it at once, nothing passed over is hovered, and Escape puts back what was picked
