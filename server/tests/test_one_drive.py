@@ -98,8 +98,10 @@ check(both['id'] == get(c, 'dbcat', p_both['id'])['id'] and where(both['id']) ==
 stars = {n['id'] for n in c.get('/api/dbcat/store/starred').json()['nodes']}
 check(stars == {mine_a2['id'], b_paper['id']}, 'stars kept, on the file merged into too')
 check([s['username'] for s in c.get(f"/api/dbcat/store/{mine_a2['id']}/shares").json()['shares']] == ['ann'], '...and shares')
+check(get(c, 'bibcat', b_old['id']).get('in_trash') is True and get(c, 'pdfcat', b_old['id']).get('in_trash') is True and c.get(f"/api/pdfcat/store/{b_old['id']}/content").status_code == 404,
+      "one in the trash as it moved: its app sees it there")
 trash = c.get('/api/dbcat/store/trash').json()['nodes']
-check([n['id'] for n in trash] == [b_old['id']] and c.post(f"/api/dbcat/store/{b_old['id']}/restore").status_code == 200 and where(b_old['id']) == ['AppData', 'bibcat', 'PDFs', 'thrown away.pdf'],
+check([n['id'] for n in trash] == [b_old['id']] and c.post(f"/api/bibcat/store/{b_old['id']}/restore").status_code == 200 and where(b_old['id']) == ['AppData', 'bibcat', 'PDFs', 'thrown away.pdf'],
       'what was in the trash: there still, and restored to its folder in AppData')
 check([s['space'] for s in c.get('/api/dbcat/store/spaces').json()['spaces']] == ['files'], "the apps' spaces: gone")
 snap = lambda s: sorted((r['id'], r['parent'] or '', r['name'], r['space'], r['object'] or '') for r in s.db.q('select * from store_nodes'))
@@ -158,6 +160,10 @@ check(two == {'left': 0, 'trashed': True} and read(c, 'bibcat', car1['id']).stat
 c.post(f"/api/dbcat/store/{car1['id']}/restore")
 check(c.delete(f"/api/pdfcat/store/{car1['id']}").status_code == 403, "an app can't trash a file of the person's it only uses (an old plugin's delete, after the merge)")
 check(c.delete(f"/api/pdfcat/store/{both['id']}").status_code == 403, '...nor one another app uses too')
+check([c.patch(f"/api/pdfcat/store/{car1['id']}", json=d).status_code for d in ({'name': 'mine now.pdf'}, {'parent': test['id']})] == [403, 403] and get(c, 'dbcat', car1['id'])['name'] == 'car.pdf', '...nor rename or move it')
+own = put(c, 'bibcat', b'its own', 'own.pdf').json()
+top_ = c.get('/api/bibcat/store/spaces').json()['spaces'][0]['root']['id']
+check([c.patch(f"/api/bibcat/store/{own['id']}", json=d).status_code for d in ({'name': 'renamed.pdf'}, {'parent': top_})] == [200, 200] and where(own['id']) == ['renamed.pdf'], "what it made: renamed, and moved to a folder of the person's")
 check(c.delete(f"/api/bibcat/store/{new['id']}").status_code == 200, "what it made and nobody else uses: it can")
 
 # ---------- the server's own side ----------

@@ -85,7 +85,7 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
   - What apps kept in spaces of their own moves into My files as the server starts, once the app's plugin says `picks`: the same content
     merged into the file already there (the oldest), one that two apps have into `AppData`, the rest into `AppData/<app>`. Ids, stars,
     shares, links, versions and the trash are kept; an id merged away still finds its file. The database as it was is kept beside it.
-  - In My files an app deletes only what it made and no other app uses, whatever its plugin asks.
+  - In My files an app deletes, renames and moves only what it made and no other app uses, whatever its plugin asks.
 
 **@corecat/client**
 - dbcat, the files app, is one of the apps (`APPS.dbcat`: dbcat.ghyeok.com). An app with a `Record<AppName, …>` of its own gives it

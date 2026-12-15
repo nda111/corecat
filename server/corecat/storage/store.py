@@ -285,6 +285,7 @@ class Store(Uses):
         n = self.need(who, nid, 'write')
         if not n['parent']:
             raise StoreError(400, "a space's root keeps its name")
+        self._only_its_own(who, n)
         with self.db.lock:
             name = self._free_name(n['parent'], check_name(name, name_locked), name_locked, 'fail', but=n['id'])
             self.db.run('update store_nodes set name = ?, name_locked = ?, changed = ? where id = ?', name, int(bool(name_locked)), time.time(), n['id'])
@@ -293,7 +294,8 @@ class Store(Uses):
 
     def move(self, who: Who, nid: str, to: str, conflict='fail') -> dict:
         n = self.need(who, nid, 'write')
-        dest = self.need(who, to, 'write')
+        self._only_its_own(who, n)
+        dest = self.need(who, to, 'put')
         if dest['kind'] != 'folder':
             raise StoreError(400, 'not a folder')
         if not n['parent']:
@@ -363,8 +365,8 @@ class Store(Uses):
         return self.info(self.node(n['id']))
 
     def _only_its_own(self, who: Who, n: dict):
-        """In My files an app deletes only what it made and nobody else uses, whatever its plugin asks (one made before files were the
-        person's, say): a file it only points at, or one another app points at too, isn't its to delete. Its use of it is (`unuse`)"""
+        """In My files an app deletes, renames and moves only what it made and nobody else uses, whatever its plugin asks (one made before files were the
+        person's, say): a file it only points at, or one another app points at too, isn't its to (a new version of it, picked to write, is). Its use of it is (`unuse`)"""
         if who.drive or n['space'] != 'files' or n['account'] != who.uid:
             return
         ids = self._within(n['id'])
@@ -375,7 +377,7 @@ class Store(Uses):
                     or self.db.one(f'select 1 from store_uses where node in ({q}) and app != ? and gone is null', *part, who.app) \
                     or self.db.one(f"select 1 from store_nodes n where n.id in ({q}) and n.kind = 'file' and not exists "
                                    f"(select 1 from store_grants g where g.node = n.id and g.app = ?)", *part, who.app):
-                raise StoreError(403, "not this app's to delete: it only uses it, or another app uses it too")
+                raise StoreError(403, "not this app's to change: it only uses it, or another app uses it too")
 
     def restore(self, who: Who, nid: str) -> dict:
         n = self.node(nid)

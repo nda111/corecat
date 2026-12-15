@@ -220,11 +220,13 @@ class Uses:
     def _gather(self, uid: int, apps: list, done: dict):
         spaces = [f'apps/{a}' for a in apps]
         marks = ','.join('?' * len(spaces))
-        files = [n for n in self.db.q(f"select * from store_nodes where account = ? and space in ({marks}) and kind = 'file' order by made, id", uid, *spaces) if not self.in_trash(n)]
+        files = [n for n in self.db.q(f"select * from store_nodes where account = ? and space in ({marks}) and kind = 'file' order by made, id", uid, *spaces)]
         by: dict = {}
         for n in files:
-            by.setdefault(n['object'], []).append(n)
+            # (one in the trash stays itself, its app's still: it sees it there, and may restore it)
             self._grant(n['id'], n['space'][5:], 'write')
+            if not self.in_trash(n):
+                by.setdefault(n['object'], []).append(n)
         plain = lambda n: not self.db.one('select 1 from store_versions where node = ?', n['id'])
         for oid, nodes in by.items():
             there = self.same_in_drive(uid, oid)
