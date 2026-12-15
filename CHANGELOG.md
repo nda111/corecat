@@ -67,6 +67,10 @@ goes to version 6 as the server first starts.
   leaves the others; changing the content through one gives that one alone a new object; the content goes once no node points at it;
   counted once in the quota. Each of the account's file nodes says `also`: its other nodes on the same content, as far as the app
   reaches (dbcat: "also in pdfcat, bibcat").
+- The database goes to version 9 (hubcat's review of the live schema): the same content one object (an account's duplicates from
+  before hard links merged, their nodes and versions pointing at the oldest; the database refuses a second one); which blocks each
+  object uses in rows of their own (`store_object_blocks`: GC reads them, not every object's JSON); indexes for finding references
+  backwards; one plain name per folder held by the database too (a clash already there renamed "name (2)" first).
 - A refusal from the server's guard (413, 429, 503) can be read by the page that asked (CORS), not seen as "not reached".
 
 **@corecat/client**

@@ -736,16 +736,16 @@ check(isinstance(c.get('/api/core/admin/users').json().get('users'), list) and i
 # the database at version 2 (corecat 1.0.0: tabcat-server 1.x's two in one; then an account's other password, moving 1.x in):
 # one at 1 brought up, a copy kept first; its indexes there, and used where looked up by them
 from corecat.db import SCHEMA_VERSION as V, MIGRATIONS
-check(V == 8, f'the database at version 8 ({V})')
+check(V == 9, f'the database at version 9 ({V})')
 one = pathlib.Path(tempfile.mkdtemp()) / 'corecat.db'
 with sqlite3.connect(one) as raw:
     MIGRATIONS[0](raw); raw.execute('pragma user_version = 1')
 raw.close()
 up = DB(one)
-check(up.conn.execute('pragma user_version').fetchone()[0] == 8 and 'store_quota' in {r[1] for r in up.conn.execute('pragma table_info(users)')}
-      and {'store_blocks', 'store_nodes', 'store_objects', 'store_stars', 'store_recent'} <= {r[0] for r in up.conn.execute("select name from sqlite_master where type = 'table'")} and {'merged_passwords', 'vault'} <= {r[1] for r in up.conn.execute('pragma table_info(users)')}
+check(up.conn.execute('pragma user_version').fetchone()[0] == 9 and 'store_quota' in {r[1] for r in up.conn.execute('pragma table_info(users)')}
+      and {'store_blocks', 'store_nodes', 'store_objects', 'store_stars', 'store_recent', 'store_object_blocks'} <= {r[0] for r in up.conn.execute("select name from sqlite_master where type = 'table'")} and {'merged_passwords', 'vault'} <= {r[1] for r in up.conn.execute('pragma table_info(users)')}
       and {'body', 'note'} <= {r[1] for r in up.conn.execute('pragma table_info(mail)')}
-      and one.with_name('corecat.db.v1.bak').exists(), 'one at version 1: brought up to 8 (the store\'s tables too), a copy of it kept first')
+      and one.with_name('corecat.db.v1.bak').exists(), 'one at version 1: brought up to 9 (the store\'s tables too), a copy of it kept first')
 idx_db = DB(pathlib.Path(tempfile.mkdtemp()) / 'corecat.db')
 idx = {r['name'] for r in idx_db.q("select name from sqlite_master where type = 'index'")}
 check({'sessions_user', 'sessions_short', 'mail_deleted', 'invites_created_by', 'invites_used_by'} <= idx and not any('device_tabs' in i for i in idx), f'its indexes, none of an app\'s ({sorted(idx)})')

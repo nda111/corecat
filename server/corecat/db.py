@@ -349,6 +349,66 @@ def _v8(conn):
     conn.execute('create index store_recent_at on store_recent(account, at)')
 
 
+def _v9(conn):
+    """The storage's references, tidied for hard links (one content, several nodes: decided 2026-12-15; hubcat's review, corecat 72):
+    1. the same content one object: an account's objects of the same plain content (the same sha256 and size), or of the same sealed
+       blocks, merged into the oldest, its nodes and versions pointing there; the others gone (their blocks are the same ones, and
+       stay). From now on the database holds it: one object per (account, sha256);
+    2. which blocks an object uses, one row each (store_object_blocks), not only in its JSON: GC asks it of every object;
+    3. indexes for finding references backwards (an object's nodes and versions, the shares of an account, a node's links, an
+       account's uploads);
+    4. one plain name per folder (case aside), held by the database too (two uploads of a name at once can't both land); a clash
+       already there is renamed "name (2)" first. Sealed names can't be compared, and the trash isn't a folder."""
+    import json
+
+    def merge(groups):
+        for keep, *rest in groups:
+            for old in rest:
+                # (a version of a node that's now the node's own content, or twice: once)
+                conn.execute('delete from store_versions where object = ? and (node in (select id from store_nodes where object = ?) '
+                             'or node in (select node from store_versions where object = ?))', (old, keep, keep))
+                conn.execute('update store_nodes set object = ? where object = ?', (keep, old))
+                conn.execute('update store_versions set object = ? where object = ?', (keep, old))
+                conn.execute('delete from store_objects where id = ?', (old,))
+    ids = lambda rows: [r[0].split(',') for r in rows]
+    merge(ids(conn.execute("select group_concat(id) from (select id, account, sha256, size from store_objects where sha256 is not null "
+                           "order by at, id) group by account, sha256, size having count(*) > 1").fetchall()))
+    merge(ids(conn.execute("select group_concat(id) from (select id, account, blocks, size from store_objects where locked = 1 "
+                           "order by at, id) group by account, size, blocks having count(*) > 1").fetchall()))
+    conn.execute('create unique index store_objects_content on store_objects(account, sha256) where sha256 is not null')
+    conn.execute('''create table store_object_blocks (
+  object text not null references store_objects(id) on delete cascade,
+  seq integer not null,
+  account integer not null,
+  hash text not null,
+  size integer not null,
+  primary key (object, seq)
+)''')
+    conn.execute('create index store_object_blocks_hash on store_object_blocks(account, hash)')
+    for oid, account, blocks in conn.execute('select id, account, blocks from store_objects').fetchall():
+        conn.executemany('insert into store_object_blocks (object, seq, account, hash, size) values (?, ?, ?, ?, ?)',
+                         [(oid, i, account, h, n) for i, (h, n) in enumerate(json.loads(blocks))])
+    for stmt in ('create index store_nodes_object on store_nodes(object)', 'create index store_versions_object on store_versions(object)',
+                 'create index store_shares_user on store_shares(user_id)', 'create index store_links_node on store_links(node)',
+                 'create index store_uploads_account on store_uploads(account)'):
+        conn.execute(stmt)
+    # (4: a clash already there renamed first, the oldest keeping its name)
+    for parent, name in conn.execute("select parent, name from store_nodes where trashed is null and name_locked = 0 and parent is not null "
+                                     "group by parent, name collate nocase having count(*) > 1").fetchall():
+        rows = conn.execute("select id, name from store_nodes where parent = ? and name = ? collate nocase and trashed is null and name_locked = 0 "
+                            "order by made, id", (parent, name)).fetchall()
+        taken = {r[0].lower() for r in conn.execute('select name from store_nodes where parent = ? and trashed is null and name_locked = 0', (parent,))}
+        for nid, nm in rows[1:]:
+            stem, dot, ext = nm.rpartition('.') if '.' in nm.strip('.') else (nm, '', '')
+            for i in range(2, 10000):
+                x = f'{stem} ({i}).{ext}' if dot else f'{nm} ({i})'
+                if x.lower() not in taken:
+                    break
+            taken.add(x.lower())
+            conn.execute('update store_nodes set name = ? where id = ?', (x, nid))
+    conn.execute('create unique index store_nodes_name on store_nodes(parent, name collate nocase) where trashed is null and name_locked = 0')
+
+
 # Each version's step from the one before (index n takes version n to n + 1). Versions:
 #   1  corecat 1.0.0
 #   2  corecat 1.0.0: users.merged_passwords (moving 1.x servers in)
@@ -359,7 +419,9 @@ def _v8(conn):
 #      users.store_quota)
 #   7  corecat 1.6.0: store_stars (an account's starred nodes; apart from 6, which a dev build was already tried on)
 #   8  corecat 1.6.0: store_recent (what an account used lately: opened, read, made or changed)
-MIGRATIONS = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8]
+#   9  corecat 1.6.0: the storage's references tidied for hard links (hubcat's review, corecat 72): the same content one object,
+#      store_object_blocks, reverse indexes, one plain name per folder
+MIGRATIONS = [_v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 

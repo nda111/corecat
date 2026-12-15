@@ -331,9 +331,8 @@ class Store:
                 self.blocks.put(dest['account'], h, self.blocks.get(o['account'], h))
                 self.db.run('insert or ignore into store_blocks (account, hash, size, at) values (?, ?, ?, ?)', dest['account'], h, len(self.blocks.get(dest['account'], h)), time.time())
         with self.db.lock:
-            oid, cid, now = _id(), _id(), time.time()
-            self.db.run('insert into store_objects (id, account, size, type, sha256, locked, blocks, at) values (?, ?, ?, ?, ?, ?, ?, ?)',
-                        oid, dest['account'], o['size'], o['type'], o['sha256'], o['locked'], o['blocks'], now)
+            cid, now = _id(), time.time()
+            oid = self._object(dest['account'], o['size'], o['type'], o['sha256'], bool(o['locked']), o['blocks'], now)
             name = self._free_name(dest['id'], n['name'], bool(n['name_locked']), conflict)
             self.db.run("insert into store_nodes (id, account, space, parent, kind, name, name_locked, object, made, changed) values (?, ?, ?, ?, 'file', ?, ?, ?, ?, ?)",
                         cid, dest['account'], dest['space'], dest['id'], name, n['name_locked'], oid, now, now)
@@ -535,6 +534,9 @@ class Store:
         oid = _id()
         self.db.run('insert into store_objects (id, account, size, type, sha256, locked, blocks, at) values (?, ?, ?, ?, ?, ?, ?, ?)',
                     oid, account, size, type, sha256, int(locked), blocks, now)
+        # (which blocks it uses, one row each: what GC asks of every object, without reading their JSON (DB 9))
+        for i, (h, n) in enumerate(json.loads(blocks)):
+            self.db.run('insert into store_object_blocks (object, seq, account, hash, size) values (?, ?, ?, ?, ?)', oid, i, account, h, n)
         return oid
 
     # ---------- reading ----------

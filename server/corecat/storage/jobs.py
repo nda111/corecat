@@ -59,8 +59,8 @@ def gc(store, older_than: float | None = None) -> dict:
         for acc in db.q('select distinct account from store_blocks'):
             uid = acc['account']
             used = set()
-            for o in db.q('select blocks from store_objects where account = ?', uid):
-                used.update(h for h, _ in json.loads(o['blocks']))
+            # (the blocks its objects use: one row each since DB 9, not each object's JSON read)
+            used.update(r['hash'] for r in db.q('select distinct hash from store_object_blocks where account = ?', uid))
             for u in db.q('select blocks from store_uploads where account = ?', uid):
                 used.update(h for h, _ in json.loads(u['blocks']))
             for b in db.q('select hash from store_blocks where account = ? and at < ?', uid, time.time() - wait):
