@@ -6,6 +6,8 @@ import { hub } from '../src/app.ts'
 import { createSync, LATER } from '../src/sync.ts'
 import { shares } from '../src/share/split.ts'
 import { createShareStreams } from '../src/share/streams.ts'
+import { createShareLive } from '../src/share/live.ts'
+import { shareApi } from '../src/share/api.ts'
 import { flatShares, type FlatChange } from '../src/share/flat.ts'
 
 // (Node has no window: what the engine asks of one, at run time)
@@ -369,6 +371,36 @@ function app(start: string[] = [], kept?: object) {
   await new Promise((r) => setTimeout(r, 2200))
   check(posts === 1 && sync.status === 'offline', `a send that failed: not sent again at once (${posts} in 2 s)`)
   sync.stop()
+}
+
+// 23. the same through the hub, which says 'change' for a question that failed and for the next that didn't: no flood either, of the sync's
+// nor of the shares' list and mail; the bus back after a drop, it's sent at once
+{
+  type H = { listeners: { change: Set<(s: object) => void> }; state: object }
+  const h = hub as unknown as H, was = h.state
+  const say = (o: object) => { h.state = { server: 'https://x', user: { id: 1 }, hub: true, apps: {}, bus: 'open', problem: null, ...o }; h.listeners.change.forEach((f) => f(h.state)) }
+  const srv = server(), a = app([], { account: '1', seq: 0, copied: 0, pending: [] })
+  let down = true, posts = 0, gets = 0, bad = false, lists = 0
+  const through = async (m: string, p: string, ok: () => Promise<{ status: number; body: unknown }>) => {
+    await new Promise((r) => setTimeout(r, 2))
+    if (down && (m === 'POST' || /\/mail\b/.test(p))) { bad = true; say({ problem: 'unreachable' }); throw new Error('unreachable') }
+    if (bad) { bad = false; say({}) }
+    return ok()
+  }
+  say({})
+  const sync = createSync<D, C>({ app: 'toy', local: a.local, keep: a.keep, api: (m, p, b) => { if (m === 'POST') posts++; else gets++; return through(m, p, () => srv.api(m, p, b)) }, device: 'd1', every: 600_000 })
+  await sync.start(); sync.change({ add: 'x' })
+  await new Promise((r) => setTimeout(r, 2000))
+  check(posts === 1 && gets < 6, `a send that fails while reads go through: tried once, not over and over (${posts} sent, ${gets} read in 2 s)`)
+  const live = createShareLive(shareApi('toy', (m, p) => { lists++; return through(m, p, async () => ({ status: 200, body: { shares: [] } })) }))
+  live.start()
+  await new Promise((r) => setTimeout(r, 2000))
+  check(lists <= 4, `...nor the shares' list and mail (${lists} asked in 2 s)`)
+  down = false
+  say({ bus: 'closed' }); say({ bus: 'open' })
+  await until(() => srv.ops.length === 1, 1000)
+  check(srv.ops.length === 1 && posts === 2, `the bus back after a drop: sent at once (${srv.ops.length}; ${posts} sent)`)
+  sync.stop(); h.state = was
 }
 
 // 9. what's handed to the app says whether the engine is catching up (on start: all of it; a change pulled once synced: not)

@@ -49,14 +49,16 @@ export function createShareLive(api: ShareApi) {
     if (which === 'rows') { clearTimeout(tRows); tRows = window.setTimeout(() => void refreshShares(), ms) }
     else { clearTimeout(tMail); tMail = window.setTimeout(() => void refreshMail(), ms) }
   }
+  let open = false
   function follow() {
-    const s = hub.state
+    const s = hub.state, back = s.bus === 'open' && !open // (open again: not each 'change' while it is, as one comes of a failed question too)
+    open = s.bus === 'open'
     const on = !!(s.server && s.user)
     const me = s.user?.id ?? null
     if (on !== state.on || me !== state.me) {
       set({ on, me, ...(on && me === state.me ? {} : { rows: [], mail: [], asking: 0, mailLoaded: false }) })
       if (on) { void refreshShares(); void refreshMail() }
-    } else if (on && s.bus === 'open') { later('rows'); later('mail') } // (the bus back: what was missed)
+    } else if (on && back) { later('rows'); later('mail') } // (the bus back: what was missed)
   }
 
   return {

@@ -300,10 +300,15 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
       if (kind === 'shares' && streamShare && (!share || share === streamShare) && (!(d?.head) || d.head > kept.seq)) void pull().catch(() => {})
     }))
     offs.push(hub.on('reset', () => { catching = true; void pull().catch(() => {}) }))
+    // (the hub says 'change' for a question that failed, and for the next that didn't, too: only the bus open again after it wasn't is the
+    // server back. Every one taken for that, a send that fails while reads go through was sent over a hundred times a second)
+    let open = hub.state.bus === 'open'
     offs.push(hub.on('change', (s) => {
+      const back = s.bus === 'open' && !open
+      open = s.bus === 'open'
       if (!s.server) { stop(); if (s.hub) void forget(); return } // (the hub saying so: signed out; the hub gone: nothing known)
       if (s.user && s.user.id !== who) return void restart()
-      if (s.bus === 'open') { void pull().catch(() => {}); void push() } // (the server back: what waited here goes now, not at the next try)
+      if (back) { void pull().catch(() => {}); void push() } // (the server back: what waited here goes now, not at the next try)
     }))
     const online = () => { void pull().catch(() => {}); void push() }
     addEventListener('online', online)
