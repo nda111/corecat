@@ -173,6 +173,12 @@ v2 = os.urandom(500)
 r = st.ingest(1, 'pdfcat', v2, 'A2XP (2).pdf', replace=p_only['id'])
 check(r['id'] == p_only['id'] and read(c, 'pdfcat', p_only['id']).content == v2 and len(st.versions(type('W', (), {'uid': 1, 'drive': True, 'app': 'dbcat', 'picks': False})(), p_only['id'])) == 1,
       'a new version put in a file by the plugin')
+sealed = b'CCVAULT1' + os.urandom(70)
+r = st.ingest(1, 'pdfcat', sealed, 'v1.p.q', replace=p_only['id'], locked=True, name_locked=True, about='file 3')
+vs = c.get(f"/api/dbcat/store/{p_only['id']}/versions").json()['versions']
+now_ = get(c, 'dbcat', p_only['id'])
+check(vs == [] and now_['locked'] and now_['name'] == 'v1.p.q' and now_['about'] == 'file 3' and read(c, 'pdfcat', p_only['id']).content == sealed,
+      f'a locked version put in by the plugin: nothing readable of it left, neither its earlier versions nor its name ({vs})')
 lk = st.ingest(1, 'pdfcat', b'CCVAULT1' + os.urandom(60), 'v1.a.b', locked=True, name_locked=True)
 check('about' not in get(c, 'dbcat', lk['id']), '(a locked file, not said what as)')
 st.tag(lk['id'], 'file 7')

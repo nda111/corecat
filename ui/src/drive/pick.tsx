@@ -9,6 +9,7 @@ import type { Node } from '@corecat/client/files'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { Button } from '../components/button'
+import { Checkbox } from '../components/checkbox'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../components/dialog'
 import { Input } from '../components/input'
 import { useKept } from '../lib/kept'
@@ -39,6 +40,9 @@ export type PickFolder = Common & {
   not?: string
   /** a file of that name there already: 'ask' (default: a new version of it, or both kept), or 'both' (kept, the new one "name (2)") */
   clash?: 'ask' | 'both'
+  /** "Lock with my vault" offered, off at first (true) or on ('on'); none: not offered. The app asks for the vault and locks it
+   *  (`upload`'s `lock`), as the answer's `locked` says */
+  lock?: boolean | 'on'
 }
 export type PickedFolder = {
   folder: Node
@@ -46,6 +50,8 @@ export type PickedFolder = {
   name: string
   /** the file it's to be a new version of, if the person said so */
   replace?: Node
+  /** to be locked with the vault (only where `lock` offered it) */
+  locked: boolean
   /** for files.upload(): the folder and the name, or the file it's a new version of */
   upload: { parent?: string; name?: string; replace?: string; base?: string }
 }
@@ -84,7 +90,7 @@ function Asked({ a, files, lang, nameOf, end }: { a: Ask; files: DriveFiles; lan
   const t = say(lang), view = useRef<DriveViewHandle>(null)
   const [picked, setPicked] = useState<Node[]>([]), [place, setPlace] = useState<DrivePlace>({ node: null, rest: [] })
   const folder = a.kind === 'folder' ? a.o : null
-  const [name, setName] = useState(folder?.name ?? ''), [busy, setBusy] = useState(false), [clash, setClash] = useState<{ there: Node; folder: Node } | null>(null)
+  const [name, setName] = useState(folder?.name ?? ''), [busy, setBusy] = useState(false), [lock, setLock] = useState(folder?.lock === 'on'), [clash, setClash] = useState<{ there: Node; folder: Node } | null>(null)
   useEffect(() => setClash(null), [name, place.node?.id])
   const chosen = picked.filter((n) => n.kind === 'file')
   const tried = async (fn: () => Promise<void>) => {
@@ -104,7 +110,7 @@ function Asked({ a, files, lang, nameOf, end }: { a: Ask; files: DriveFiles; lan
     const label = name.trim()
     if (how === 'version' && clash) {
       const n = await files.pick(clash.there.id, 'write')
-      return end(() => a.done({ folder: clash.folder, name: n.name, replace: n, upload: { replace: n.id, base: n.object } }))
+      return end(() => a.done({ folder: clash.folder, name: n.name, replace: n, locked: lock, upload: { replace: n.id, base: n.object } }))
     }
     // (picked in the list, not gone into: that one)
     let into = picked.length === 1 && picked[0]!.kind === 'folder' ? picked[0]! : null
@@ -117,7 +123,7 @@ function Asked({ a, files, lang, nameOf, end }: { a: Ask; files: DriveFiles; lan
       if (there) return setClash({ there, folder: into })
     }
     const to = into
-    end(() => a.done({ folder: to, name: label, upload: { parent: to.id, name: label || undefined } }))
+    end(() => a.done({ folder: to, name: label, locked: lock, upload: { parent: to.id, name: label || undefined } }))
   })
   const target = picked.length === 1 && picked[0]!.kind === 'folder' ? picked[0]!.id : place.rest.length ? null : place.node?.id
   const off = busy || (a.kind === 'file' ? !chosen.length : !place.node || (folder!.name !== undefined && !name.trim()) || (!!folder!.not && target === folder!.not))
@@ -133,9 +139,12 @@ function Asked({ a, files, lang, nameOf, end }: { a: Ask; files: DriveFiles; lan
       <DriveView ref={view} files={files} lang={lang} nameOf={nameOf} className="min-h-0 flex-1" back={false} picking start={a.o.start} exclude={a.o.exclude}
         foldersOnly={a.kind === 'folder'} {...(a.kind === 'file' ? { type: a.o.type, several: a.o.several, upload: a.o.upload } : {})}
         onPick={setPicked} onPlace={setPlace} onOpen={(n) => void takeFiles([n])} />
+      {folder?.lock && (
+        <label className="flex w-fit items-center gap-2 text-sm select-none"><Checkbox id="drive-pick-lock" checked={lock} onCheckedChange={(on) => setLock(on === true)} />{t('lock')}</label>
+      )}
       {clash ? (
         <div role="alert" id="drive-pick-clash" className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <span className="min-w-0 flex-1 text-sm break-keep"><b className="font-medium">{t('clash', { name: clash.there.name })}</b><br /><span className="text-muted-foreground">{t('clashText')}</span></span>
+          <span className="min-w-0 flex-1 text-sm break-keep"><b className="font-medium">{t('clash', { name: clash.there.name })}</b><br /><span className="text-muted-foreground">{t(lock ? 'clashLocked' : 'clashText')}</span></span>
           <span className="flex shrink-0 justify-end gap-2">
             <Button variant="ghost" onClick={() => setClash(null)}>{t('back')}</Button>
             <Button variant="outline" id="drive-pick-both" disabled={busy} onClick={() => void takeFolder('both')}>{t('both')}</Button>

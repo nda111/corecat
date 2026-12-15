@@ -431,6 +431,13 @@ class Store(Uses):
 
     def _new_version(self, n: dict, object_id: str):
         now = time.time()
+        locked = lambda oid: bool(oid) and bool(self.db.one('select locked from store_objects where id = ?', oid)['locked'])
+        if n['object'] and locked(object_id) and not locked(n['object']):
+            # (locked now, however it came: nothing of it readable may stay, so its plain versions go, the one it replaces too (decided
+            # 2026-12-14); their blocks left to GC. Locked versions, from before, can stay: the server can't read them anyway)
+            self.db.run('delete from store_versions where node = ? and object in (select id from store_objects where locked = 0)', n['id'])
+            self.db.run('update store_nodes set object = ?, changed = ? where id = ?', object_id, now, n['id'])
+            return
         if n['object'] and n['object'] != object_id:
             self.db.run('insert or replace into store_versions (node, object, at) values (?, ?, ?)', n['id'], n['object'], now)
         self.db.run('delete from store_versions where node = ? and object = ?', n['id'], object_id)
@@ -532,14 +539,7 @@ class Store(Uses):
                 if u['base'] and n['object'] != u['base']:
                     self.db.run('delete from store_uploads where id = ?', u['id'])
                     raise StoreError(409, 'changed meanwhile: a newer version is there')
-                was = self.db.one('select locked from store_objects where id = ?', n['object']) if n['object'] else None
-                if u['locked'] and was is not None and not was['locked']:
-                    # (locked now: nothing of it readable may stay, so its plain versions go, the one it replaces too (decided
-                    # 2026-12-14); their blocks left to GC. Locked versions, from before, can stay: the server can't read them anyway)
-                    self.db.run('delete from store_versions where node = ? and object in (select id from store_objects where locked = 0)', n['id'])
-                    self.db.run('update store_nodes set object = ?, changed = ? where id = ?', oid, now, n['id'])
-                else:
-                    self._new_version(n, oid)
+                self._new_version(n, oid)
                 if meta.get('relabel'):
                     label = meta['name'] if meta['name_locked'] else self._free_name(n['parent'], meta['name'], False, 'rename', but=n['id'])
                     self.db.run('update store_nodes set name = ?, name_locked = ? where id = ?', label, int(meta['name_locked']), n['id'])
@@ -744,7 +744,9 @@ class Store(Uses):
         into = self.need(who, replace, 'write') if replace else None
         if into and (into['kind'] != 'file' or into['account'] != uid):
             raise StoreError(400, "a file of the account's own")
-        name = check_name(name, name_locked)
+        # (a new version keeps the file's name; but one locked now, or no longer, takes the name given with it, as an upload's does)
+        relabel = bool(into and name) and ((locked and name_locked) or (not locked and bool(into['name_locked']) and not name_locked))
+        name = check_name(name, name_locked) if not into or relabel else into['name']
         whole, listed, size = hashlib.sha256(), [], 0
         data = Path(src).open('rb') if not isinstance(src, (bytes, bytearray)) else None
         try:
@@ -765,9 +767,12 @@ class Store(Uses):
             if into:
                 if into['object'] != oid:
                     self._new_version(into, oid)
+                    if relabel:
+                        label = name if name_locked else self._free_name(into['parent'], name, False, 'rename', but=into['id'])
+                        self.db.run('update store_nodes set name = ?, name_locked = ? where id = ?', label, int(name_locked), into['id'])
                     self.changed(uid, 'changed', into['id'])
                     if self.made:
-                        self.made(oid, into['name'])
+                        self.made(oid, self.node(into['id'])['name'])
                 return self.info(self.node(into['id']))
             if who.picks and (there := self.same_in_drive(uid, oid)):
                 return self.info(self._together(there, app))

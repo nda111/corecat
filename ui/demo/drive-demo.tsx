@@ -57,7 +57,7 @@ export function Drive() {
       <DriveHost files={files} lang={lang} nameOf={() => 'A secret.pdf'} />
       <div className="flex flex-wrap gap-2">
         <Button id="drive-file" variant="outline" onClick={async () => { const got = await pickFile({ type: 'application/pdf', several: true, ok: 'Attach' }); setLast(got ? got.map((n) => n.name).join(', ') : 'called off') }}>Choose PDFs…</Button>
-        <Button id="drive-save" variant="outline" onClick={async () => { const to = await pickFolder({ name: 'Paper 1.pdf', start: ['AppData', 'bibcat', 'PDFs'] }); setLast(to ? `${to.folder.name}/${to.name}${to.replace ? ' (version)' : ''} ${Object.keys(to.upload).filter((k) => to.upload[k as 'name']).join(' ')}` : 'called off') }}>Save to My files…</Button>
+        <Button id="drive-save" variant="outline" onClick={async () => { const to = await pickFolder({ name: 'Paper 1.pdf', start: ['AppData', 'bibcat', 'PDFs'], lock: true }); setLast(to ? `${to.folder.name}/${to.name}${to.replace ? ' (version)' : ''}${to.locked ? ' locked' : ''} ${Object.keys(to.upload).filter((k) => to.upload[k as 'name']).join(' ')}` : 'called off') }}>Save to My files…</Button>
         <Button id="drive-move" variant="outline" onClick={async () => { const to = await pickFolder({ title: 'Move to', ok: 'Move', exclude: new Set([papers.id]), not: 'root' }); setLast(to ? to.folder.name : 'called off') }}>Move “Papers”…</Button>
       </div>
       <p id="drive-said" className="text-muted-foreground min-h-5 text-sm">{last}</p>
