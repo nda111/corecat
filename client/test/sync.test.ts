@@ -218,6 +218,25 @@ function app(start: string[] = [], kept?: object) {
   sync.stop()
 }
 
+// 12b. switched for another account: the one before's data cleared (and whose it was said) before the other's comes; the server not
+// answering meanwhile, nothing of it taken for the other's
+{
+  const srv = server({ ops: [{ add: 'theirs' }] }), a = app(['was ones'], { account: '1', seq: 3, copied: 0, pending: [{ id: 'p1', body: { add: 'unsent' } }] })
+  const cleared: string[] = []
+  let down = true
+  const api = (m: string, p: string, b?: unknown) => (down ? Promise.reject(new Error('down')) : srv.api(m, p, b))
+  const local = { ...a.local, clear: async (account: string) => { await new Promise((r) => setTimeout(r, 30)); cleared.push(`${account}:${a.words.join()}`); await a.local.replace(null) } }
+  const sync = createSync<D, C>({ app: 'toy', local, keep: a.keep, api, device: 'd1', every: 600_000, me: async () => ({ id: 2 }) })
+  await sync.start()
+  check(a.words.join() === 'was ones' && a.store?.account === '1' && !cleared.length, `switched, the server not answering: still account 1's, none of it the other's (${a.store?.account})`)
+  down = false; sync.stop(); await sync.start()
+  await until(() => a.words.includes('theirs'))
+  const st = a.store as unknown as { account: string; held?: Record<string, { body: C }[]> }
+  check(cleared.join() === '1:was ones' && a.words.join() === 'theirs', `...then account 1's cleared, said whose, before the other's came (${cleared}; ${a.words})`)
+  check(st.account === '2' && st.held?.['1']?.[0]?.body.add === 'unsent' && !srv.ops.some((x) => x.body.add === 'unsent'), `what account 1 hadn't sent: kept for it alone (${JSON.stringify(st.held)})`)
+  sync.stop()
+}
+
 // 13–14. a share's data taken whole (split.ts fill): in its own place, never another share's with the same root id
 {
   type R = { id: string; share?: string; ph?: boolean; open?: boolean }

@@ -279,6 +279,8 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
       background: inner ? 'transparent' : solid ? 'var(--card)' : look.background, ...(inner && { boxShadow: 'none' }), font: look.font, zIndex: String(60 - i), translate: '', transition: '',
       // (where it's seen is where it was put: what moved it there (a GlideList's item is placed by a transform) isn't the copy's)
       transform: 'none',
+      // (how see-through it is, .corecat-lifted says: not an opacity the thing has of its own, as motion leaves one on its elements)
+      opacity: '',
     })
     if (i > 3) copy.style.visibility = 'hidden' // (a stack of four says enough)
     el.after(copy)

@@ -288,12 +288,15 @@ function AccountDemo() {
     me: on ? { id: 1, username: 'ann', name: 'Ann Lee', avatar: null, color: 'teal', admin: true } : null,
   }
   const photo = async () => null
+  const before = async () => { const w = window as unknown as { __left?: string[] }; (w.__left ??= []).push('asked'); await new Promise((r) => setTimeout(r, 400)); w.__left.push('done'); return params.get('leave') !== 'no' }
   return (
     <>
       <AccountButton conn={conn} lang="en" photo={photo} onOpen={() => setOpen(true)} className="gap-2" data-tip-at="side" />
       <Button variant="outline" id="account-toggle" onClick={() => setOn((x) => !x)}>{on ? 'Disconnected' : 'Connected'}</Button>
       <AccountDialog open={open} onClose={() => setOpen(false)} conn={conn} lang="en" app="demo" intro="The demo keeps your data in this browser. Connect it to your server to have it in all your browsers."
         photo={photo} onConnect={() => toast('To the hub…')} hubName="hubcat.ghyeok.com" manageUrl="#" onAskAgain={() => toast('Asked again')}
+        // (?leave=no: the app says the account stays; yes: a moment later, it may go)
+        {...(params.get('leave') ? { onSwitch: before, onDisconnect: before } : {})}
         // (?storage: as the files app has it, the storage in the sync's place)
         {...(params.get('storage') !== null ? { storage: { used: 3.2 * 1024 ** 3, quota: 5 * 1024 ** 3, trashed: 4, uploading: +(params.get('storage') || 0) } } : { sync: true })} />
     </>

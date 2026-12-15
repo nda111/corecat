@@ -103,6 +103,8 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
   - Also `list`, `mkdir`, `rename`, `move`, `copy`, `remove`, `restore`, `purge`, `versions`, `grant`, `share`, `link`, `usage`,
     `changes`.
 - `files`: `find`, `pick`, `use`, `unuse`, `uses`, `usedBy`, `thumb`; a node's `path`, `in_trash`, `uses` and `about`.
+- `createSync`: switched straight to another account, the one before's data is cleared (`local.clear`), as at a sign-out, before the
+  other's comes; `clear` is told whose it was. The server not answering meanwhile, nothing of the one's is taken for the other's.
 - Files are locked as `drive` in every app unless it says otherwise, and what one was locked as is kept with it and in its name (`v2.`):
   any app with the vault opens it. `openLocked(node, key)` opens what dbcat and pdfcat 2.0 locked too.
 
@@ -133,6 +135,8 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
 - `NodeShareDialog` (`@corecat/ui/share`): a file or folder of the storage shared, as ShareDialog looks and moves (the people found as
   a name is typed, photos, roles, rows growing in and out), at once rather than by invites; no ShareUiProvider needed. Its backend:
   `nodeShares(files, id)` from `@corecat/client/files`.
+- `AccountDialog`: `onSwitch` is waited for and may say no (`false`), and `onDisconnect` is the same for disconnecting: an app puts
+  what isn't saved aside first.
 - How see-through what's dragged is: an app may set `--lifted-opacity` on `:root` (.6 by default).
 - `@corecat/ui/drive`: My files in any app. `DriveView` (a shelf: folders, list or icons, search, recent, new folders, uploads) and the
   dialogs `pickFile()` and `pickFolder()` (with `DriveHost` once in the page), the same in every app.

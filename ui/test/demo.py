@@ -129,12 +129,30 @@ with sync_playwright() as p:
     last = pg.evaluate("document.querySelector('[data-g=g20]').closest('li').getBoundingClientRect().top")
     check(first is not None and first - last > 50, f'two a row: g20, come into the page, glides up from where it was ({first} → {last})')
     pg.close()
+    # ---------- before the account leaves: the app's own, waited for (no hub here: its page is opened instead) ----------
+    for leave in ('no', 'yes'):
+        pg = b.new_page(viewport={'width': 1100, 'height': 900})
+        pg.add_init_script("window.__opened = 0; window.open = () => { window.__opened++; return null }")
+        pg.goto(f'{HOME}?leave={leave}'); gone = []
+        pg.route(lambda u: '/connect' in u, lambda r: (gone.append(r.request.url), r.fulfill(status=204)))  # (no hub here: to its /connect; 204: the page stays)
+        pg.click('#btn-account'); pg.wait_for_selector('#account-switch')
+        pg.click('#account-switch'); time.sleep(.15)
+        check(pg.locator('#account-switch').is_disabled() and not gone, 'switching account: the app asked first, and waited for')
+        pg.wait_for_function("window.__left?.includes('done')"); pg.wait_for_timeout(800)
+        check(len(gone) == (leave == 'yes'), f'...it says {leave}: {"off to switch" if gone else "the account stays"}')
+        if leave == 'no':
+            pg.click('#account-disconnect'); pg.click('#confirm-ok'); time.sleep(1)
+            check(pg.locator('#account-switch').count() == 1 and pg.evaluate('__opened') == 0 and pg.evaluate('__left').count('done') == 2, 'disconnecting: the same')
+        pg.close()
     # ---------- how see-through what's carried is: the app's say, kept as it lands ----------
     for want, css in ((.6, ''), (.3, ':root { --lifted-opacity: .3 }')):
         pg = b.new_page(viewport={'width': 1100, 'height': 900}); pg.goto(HOME)
         if css: pg.add_style_tag(content=css)
         pg.click('#list-dialog-open'); pg.wait_for_selector('#list-in-dialog'); time.sleep(.4)
-        r = pg.locator('#list-in-dialog [data-key=One]').bounding_box(); pg.mouse.move(r['x'] + 40, r['y'] + 8); pg.mouse.down()
+        r = pg.locator('#list-in-dialog [data-key=One]').bounding_box()
+        # (as motion leaves its elements: an opacity of their own, which isn't the copy's)
+        pg.evaluate("document.querySelector('#list-in-dialog [data-key=One]').style.opacity = '1'")
+        pg.mouse.move(r['x'] + 40, r['y'] + 8); pg.mouse.down()
         pg.mouse.move(r['x'] + 50, r['y'] + 60, steps=8); time.sleep(.3)
         held = pg.evaluate("+getComputedStyle(document.querySelector('.corecat-lifted')).opacity")
         pg.evaluate("() => { const a = Element.prototype.animate; window.__from = []; Element.prototype.animate = function (k, o) { if (this.classList.contains('corecat-lifted')) window.__from.push(k[0].opacity); return a.call(this, k, o) } }")

@@ -47,8 +47,10 @@ export type Local<D, C> = {
   /** nothing here yet (a browser that has never been used) */
   empty(): boolean
   /** signed out: the account's data taken out of this browser, what's left as a browser never connected has it (default:
-   *  `replace(null)`) */
-  clear?(): void | Promise<void>
+   *  `replace(null)`). Called as well as the account is switched for another here, before that one's data comes. `account`: whose it
+   *  was (as in `Kept.account`): what the app puts aside for it goes by this, not by who's signed in now, the next account already.
+   *  Awaited */
+  clear?(account: string): void | Promise<void>
 }
 
 /** Where `Kept` is kept (the app's IndexedDB, say) */
@@ -223,8 +225,17 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
     // (this account's, not sent when it was signed out here: sent now, over what the server has)
     const back = held[account] ?? []
     delete held[account]
+    const was = kept, sent = back.length
     kept = { account, seq: 0, copied: 0, pending: back, ...(Object.keys(held).length && { held }) }
-    const there = await api<State<D, C>>('GET', '/state')
+    // (not answered: as it was, to be begun again from the start; the data here isn't this account's yet)
+    const there = await api<State<D, C>>('GET', '/state').catch((e) => {
+      was.pending.push(...kept.pending.slice(sent)) // (made here meanwhile, over the data that's still here)
+      kept = was
+      void save()
+      throw e
+    })
+    // (another account's data here: gone, with the app's other copies of it, as at a sign-out, before this one's comes)
+    if (!fresh && o.local.clear) { run(() => o.local.clear!(was.account)); await applying }
     const theirs = !!there.snapshot || there.ops.length > 0
     const mine = fresh && !o.local.empty()
     if (!theirs && mine) {
@@ -305,13 +316,14 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
   /** Signed out: what wasn't sent kept for the account, the data here cleared, as a browser never connected (nothing if it's no one's) */
   async function forget() {
     await loaded
-    if (!kept.account) return
+    const was = kept.account
+    if (!was) return
     const held = { ...kept.held }
     if (kept.pending.length) held[kept.account] = [...(held[kept.account] ?? []), ...kept.pending]
     kept = { account: '', seq: 0, copied: 0, pending: [], ...(Object.keys(held).length && { held }) }
     who = 0
     await save()
-    run(() => (o.local.clear ? o.local.clear() : o.local.replace(null)))
+    run(() => (o.local.clear ? o.local.clear(was) : o.local.replace(null)))
     await applying
   }
 

@@ -77,14 +77,18 @@ function Photo({ me, name, size, photo, className }: { me: AccountMe | null; nam
 
 // Switching account and disconnecting are the hub's (for every app at once). A hub from before it could do them doesn't answer them:
 // then its own page.
-async function switchAccount(manageUrl: string, before?: () => void | (() => void)) {
-  // (the app's own first: a tab marked as connecting, say; what it gives back undoes it if the hub can't switch)
-  const undo = before?.()
-  try { await hub.switchAccount() } catch { if (typeof undo === 'function') undo(); window.open(manageUrl, '_blank', 'noopener') }
+async function leaveBy(how: () => Promise<unknown>, manageUrl: string, before?: BeforeLeaving, going?: () => void) {
+  // (the app's own first, waited for: what isn't saved put aside, a tab marked as connecting; what it gives back undoes it if the hub
+  // can't. false, or failed: the account stays)
+  let undo: unknown
+  try { undo = await before?.() } catch (e) { console.error(e); return }
+  if (undo === false) return
+  going?.()
+  try { await how() } catch { if (typeof undo === 'function') undo(); window.open(manageUrl, '_blank', 'noopener') }
 }
-async function disconnect(manageUrl: string) {
-  try { await hub.disconnect() } catch { window.open(manageUrl, '_blank', 'noopener') }
-}
+/** The app's own before the account leaves this page: waited for. false, or a rejection: the account stays (the app says why). A
+ *  function given back is called if the hub couldn't do it */
+export type BeforeLeaving = () => void | boolean | (() => void) | Promise<void | boolean | (() => void)>
 
 /** Off to a server's page (a new tab; or this one, switching account): the dialog gone at once, not closing as it does (a hidden tab
  *  holds its animation back, and it'd play when the person comes back; back from switching, the page as it was left, the dialog shrinking) */
@@ -115,9 +119,11 @@ export type AccountDialogProps = {
   hubName: string
   /** the hub's own page for the connection (where a hub too old to switch or disconnect itself sends the person) */
   manageUrl: string
-  /** just before going to switch account (the tab marked as connecting, say, so the page come back to waits for the data); what it gives
-   *  back is called if the hub couldn't switch (that mark taken away) */
-  onSwitch?: () => void | (() => void)
+  /** just before going to switch account: what isn't saved put aside while the vault's key is still in this page, the tab marked as
+   *  connecting so the page come back to waits for the data. Waited for */
+  onSwitch?: BeforeLeaving
+  /** the same, just before disconnecting (once the person has said yes) */
+  onDisconnect?: BeforeLeaving
   /** the first-connect question put off (sync 'waiting'): asked again ("Choose now"); none: no button */
   onAskAgain?: () => void
   /** shown with the sync (none: no sync line) */
@@ -137,6 +143,7 @@ export type AccountDialogProps = {
 function Body(p: AccountDialogProps) {
   const { conn: c, onClose } = p
   const w = wordsOf(p.lang, p.words)
+  const [leaving, setLeaving] = useState(false)
   if (!c.loaded) return <div className="grid place-items-center py-6"><Spinner /></div>
   if (!c.hub.hub) return <><p id="account-nohub" className="text-muted-foreground text-sm leading-relaxed break-keep">{w('noHub', { hub: p.hubName, app: p.app })}</p>{p.children}</>
   if (!c.hub.server) return (
@@ -180,11 +187,15 @@ function Body(p: AccountDialogProps) {
       )}
       {p.children}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" id="account-switch" onClick={(e) => { closeAtOnce(e, onClose); void switchAccount(p.manageUrl, p.onSwitch) }}><UserRoundCog />{w('switch')}</Button>
+        <Button type="button" variant="outline" size="sm" id="account-switch" disabled={leaving} onClick={(e) => {
+          const at = { currentTarget: e.currentTarget as Element }
+          setLeaving(true)
+          void leaveBy(() => hub.switchAccount(), p.manageUrl, p.onSwitch, () => closeAtOnce(at, onClose)).finally(() => setLeaving(false))
+        }}><UserRoundCog />{w('switch')}</Button>
         {/* (asked once more: every app lets go) */}
-        <Button type="button" variant="ghost" size="sm" id="account-disconnect" className="text-destructive" onClick={async () => {
+        <Button type="button" variant="ghost" size="sm" id="account-disconnect" disabled={leaving} className="text-destructive" onClick={async () => {
           const ask = p.confirm ?? corecatConfirm
-          if (await ask({ title: w('disconnectTitle', { server: hostOf(server) }), text: w('disconnectText'), ok: w('disconnect'), cancel: w('cancel'), danger: true })) void disconnect(p.manageUrl)
+          if (await ask({ title: w('disconnectTitle', { server: hostOf(server) }), text: w('disconnectText'), ok: w('disconnect'), cancel: w('cancel'), danger: true })) { setLeaving(true); void leaveBy(() => hub.disconnect(), p.manageUrl, p.onDisconnect).finally(() => setLeaving(false)) }
         }}><LogOut />{w('disconnect')}</Button>
       </div>
     </div>
