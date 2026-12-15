@@ -763,3 +763,14 @@ dd:has(> .app-grid) { align-self: start; }
   .btn.small { min-height: 36px; }
   .row-menu button { padding: 11px 12px; }
 }
+
+/* (moving the files: the computer's disks, one to pick) */
+#store-disks { display: grid; gap: 8px; margin: 6px 0 10px; }
+.disk { display: flex; align-items: center; gap: 12px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; font-weight: 400; cursor: pointer; transition: border-color .16s ease; flex-wrap: wrap; }
+.disk:hover:not(.no), .disk:has(input:checked) { border-color: var(--accent); }
+.disk.no { opacity: .65; cursor: default; }
+.disk-what { display: grid; gap: 3px; flex: 1; min-width: 160px; overflow-wrap: anywhere; }
+.disk-bar { height: 5px; border-radius: 99px; background: var(--hover); overflow: hidden; }
+.disk-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.disk .tag { margin: 0; }
+#store-move-form { margin-bottom: 16px; }

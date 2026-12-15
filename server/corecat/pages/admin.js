@@ -416,7 +416,14 @@ async function storage() {
   const s = await api('admin/storage');
   storeShown = s;
   const b = s.blocks;
-  $('#store-sum').replaceChildren(t('storeSum', { used: bytes(b.bytes || 0), n: (b.n || 0).toLocaleString(), free: bytes(s.free) }),
+  // (used, then what's promised to the accounts (their quotas added up), then what the disk has left; promised more than there is: said)
+  const over = s.there && s.promised > (b.bytes || 0) + s.free;
+  $('#store-sum').replaceChildren([t('storeSumUsed', { used: bytes(b.bytes || 0), n: (b.n || 0).toLocaleString() }),
+    s.promised || !s.unlimited ? t('storeSumPromised', { promised: bytes(s.promised), n: s.accounts.length - s.unlimited }) : null,
+    s.unlimited ? t('storeSumUnlimited', { n: s.unlimited }) : null,
+    s.there ? t('storeSumFree', { free: bytes(s.free) }) : null].filter(Boolean).join(' · '),
+    ...(s.there ? [] : [' ', h('span', { class: 'tag off' }, t('storeAway'))]),
+    ...(over ? [' ', h('span', { class: 'tag', id: 'store-over', title: t('storeOverText') }, t('storeOver'))] : []),
     ...(b.bad ? [' ', h('span', { class: 'tag off' }, t('storeBad', { n: b.bad }))] : []),
     ...(s.backup && b.unbacked ? [' ', h('span', { class: 'tag' }, t('storeUnbacked', { n: b.unbacked }))] : []));
   const typing = (el) => document.activeElement === el || Object.values(storeSteppers).some((x) => x.pending());
@@ -491,12 +498,36 @@ function storeRow(a, defaultGb) {
   return r.tr;
 }
 let storeFade = 0;
-$('#store-move-open').addEventListener('click', () => { $('#store-move').hidden = false; $('#store-move-open').hidden = true; $('#store-move-path').focus(); });
+// Moving the files: this computer's disks, each with its room and what to know of it (it can be pulled out; not there when the computer
+// starts; too small; the server can't write there); one picked puts its folder in the box below, where another may be typed
+let disk = null;
+async function showDisks() {
+  const { disks } = await api('admin/storage/disks');
+  const need = storeShown?.blocks.bytes || 0;
+  $('#store-disks').replaceChildren(...disks.map((d) => {
+    const no = d.current ? 'diskHere' : !d.writable ? 'diskNoWrite' : d.free < need ? 'diskSmall' : null;
+    const radio = h('input', { type: 'radio', name: 'store-disk', value: d.folder, disabled: !!no });
+    radio.addEventListener('change', () => { disk = d; $('#store-move-path').value = d.folder; });
+    return h('label', { class: `disk${no ? ' no' : ''}`, 'data-mount': d.mount }, radio,
+      h('span', { class: 'disk-what' }, h('b', {}, d.mount),
+        h('span', { class: 'muted small' }, t('diskRoom', { free: bytes(d.free), size: bytes(d.size) })),
+        h('span', { class: 'disk-bar', 'aria-hidden': 'true' }, h('span', { style: `width:${Math.round(100 * (1 - d.free / d.size))}%` }))),
+      no ? h('span', { class: 'tag' }, t(no)) : null,
+      d.removable ? h('span', { class: 'tag off' }, t('diskRemovable')) : !d.at_start ? h('span', { class: 'tag off' }, t('diskNotAtStart')) : null);
+  }));
+}
+$('#store-move-path').addEventListener('input', () => { if (disk && $('#store-move-path').value !== disk.folder) { disk = null; const r = $('input[name=store-disk]:checked'); if (r) r.checked = false; } });
+$('#store-move-open').addEventListener('click', async () => {
+  disk = null; $('#store-move-path').value = '';
+  try { await showDisks(); } catch (err) { say($('#store-move-msg'), err.message, 'error'); }
+  await fold($('#store-move'), true); $('#store-move-open').hidden = true;
+});
 $('#store-move-cancel').addEventListener('click', () => { $('#store-move').hidden = true; $('#store-move-open').hidden = false; say($('#store-move-msg'), ''); });
 $('#store-move-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const path = $('#store-move-path').value.trim();
-  if (!path || !(await modal({ title: t('storeMoveTitle'), text: t('storeMoveText', { to: path }), ok: t('storeMove') }))) return;
+  const risk = disk && (disk.removable || !disk.at_start);
+  if (!path || !(await modal({ title: t('storeMoveTitle'), text: t('storeMoveText', { to: path }) + (risk ? `\n\n${t('diskRisk')}` : ''), ok: t('storeMove'), danger: !!risk }))) return;
   try {
     await api('admin/storage/move', { method: 'POST', body: { path } });
     $('#store-move').hidden = true;

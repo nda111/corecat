@@ -21,7 +21,8 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from ..plugin import color_of, logo_of
 from ..storage import jobs, move as moving
-from ..storage.blocks import LocalBlocks, MAX_BLOCK
+from ..storage import disks as drives
+from ..storage.blocks import LocalBlocks, MAX_BLOCK, StoreAway
 from ..storage.store import DEFAULTS, Store, StoreError, Who
 
 RANGE = re.compile(r'^bytes=(\d*)-(\d*)$')
@@ -30,6 +31,12 @@ RANGE = re.compile(r'^bytes=(\d*)-(\d*)$')
 def install(c):
     app, db, body, config = c.app, c.db, c.body, c.config
     store = Store(db, LocalBlocks(config.store_path), notify=c.notify)
+    if config.store:  # (moved: its mark asked for; one moved before there were marks gets it, if its blocks are there)
+        store.blocks.marked = True
+        if not store.blocks.there() and any(store.blocks.root.glob('*/*/*')):
+            store.blocks.mark()
+        if not store.blocks.there():
+            print(f'{config.name}: the storage is at {config.store}, and its disk is not connected: files wait till it is')
     c.store = store
     # (the small pictures: kept in the data folder (made again if lost), each made in the background after an upload, one at a time)
     from ..storage import thumbs
@@ -72,6 +79,8 @@ def install(c):
             return await run_in_threadpool(fn, *a, **kw)
         except StoreError as e:
             fail(e)
+        except StoreAway as e:
+            raise HTTPException(503, str(e)) from None
 
     # ---------- the jobs: uploads left behind forgotten at start; all of them every hour (a thread, as backups.py's) ----------
     jobs.expire_uploads(db)
@@ -97,6 +106,8 @@ def install(c):
 
     # ---------- a file's bytes, streamed (with Range) ----------
     def serve(o: dict, n: dict, request: Request, download: bool):
+        if not store.blocks.there():
+            raise HTTPException(503, 'the storage disk is not connected')
         size, start, end, status = o['size'], 0, o['size'], 200
         rng = request.headers.get('range')
         # (a file's bytes: kept by no cache on the way (private, and its address a signature that ends), its address told to no
@@ -426,7 +437,9 @@ def install(c):
             'accounts': [{'id': r['id'], 'username': r['username'], 'used': r['used'], 'quota': store.quota(r['id']), 'own_quota': r['store_quota']} for r in rows],
             'settings': {k: store.setting(k) for k in DEFAULTS},
             'backup': db.setting('store_backup') or '',
-            'free': store.blocks.free(),
+            'free': store.blocks.free() if store.blocks.there() else 0, 'there': store.blocks.there(),
+            # (what's promised: the quotas of every account added up, those with none counted apart; it may be more than there is)
+            'promised': sum(q for r in rows if (q := store.quota(r['id'])) >= 0), 'unlimited': sum(1 for r in rows if store.quota(r['id']) < 0),
             'blocks': db.one('select count(*) n, coalesce(sum(size), 0) bytes, sum(bad) bad, sum(case when backed is null then 1 else 0 end) unbacked from store_blocks'),
             'jobs': json.loads(db.setting('store_jobs_last') or 'null'),
             # (where the blocks are, and moving them: on the server's own computer only, as the database)
@@ -476,6 +489,14 @@ def install(c):
         db.run('update users set store_quota = ? where id = ?', q, uid)
         c.log('settings_changed', request, actor=me, detail=f'storage quota of {uid}: {q}')
         return {'quota': store.quota(uid)}
+
+    @app.get('/api/core/admin/storage/disks')
+    def admin_disks(request: Request):
+        """This computer's disks, to keep the files on one of them (as moving them: on the server's own computer only)"""
+        c.need_admin(request)
+        if not c.allowed(request, config.setup_from):
+            raise HTTPException(403, 'only on the server computer')
+        return {'disks': drives.disks(config.data_dir / 'store' / 'blocks', store.blocks.root, config.name)}
 
     @app.post('/api/core/admin/storage/move')
     async def admin_store_move(request: Request):

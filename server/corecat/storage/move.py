@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from .blocks import HASH
+from .blocks import HASH, MARK
 
 state = {'running': False, 'to': None, 'done': 0, 'total': 0, 'bytes': 0, 'damaged': 0, 'error': None, 'finished': None}
 
@@ -103,9 +103,11 @@ def move(store, to: Path, save=None) -> dict:
                     p.unlink(missing_ok=True)
             # 3. turned
             blocks.root = to
+            blocks.mark()
             if save:
                 save(str(to))
         # 4. the old ones gone
+        (old / MARK).unlink(missing_ok=True)
         for acc, h, p in list(_blocks(old)):
             p.unlink(missing_ok=True)
         for d in sorted((x for x in old.rglob('*') if x.is_dir()), key=lambda x: -len(x.parts)):
@@ -128,7 +130,11 @@ def start(store, to: Path, save=None) -> dict:
     """The move, in a thread of its own; the state now (see `state`, asked again for how far it's got)"""
     if state['running']:
         raise ValueError('a move is under way')
+    if not store.blocks.there():
+        raise ValueError('the disk the files are on is not connected')
     to = check_target(store.blocks, to)
+    if shutil.disk_usage(to).free < store.db.one('select coalesce(sum(size), 0) n from store_blocks')['n']:
+        raise ValueError('not enough room there')
     state.update(running=True, to=str(to), done=0, total=0, error=None, finished=None)
     threading.Thread(target=move, args=(store, to, save), daemon=True).start()
     return dict(state)

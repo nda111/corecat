@@ -18,7 +18,7 @@ import re
 import secrets
 import time
 
-from .blocks import MAX_BLOCK, BlockError
+from .blocks import BlockError, MAX_BLOCK, StoreAway
 
 GB = 1024 ** 3
 DEFAULTS = {
@@ -460,6 +460,8 @@ class Store:
             raise StoreError(400, 'not the size it was said to be')
         try:
             self.blocks.put(u['account'], h, data)
+        except StoreAway:
+            raise
         except BlockError as e:
             raise StoreError(400, str(e)) from None
         self.db.run('insert or ignore into store_blocks (account, hash, size, at) values (?, ?, ?, ?)', u['account'], h, len(data), time.time())

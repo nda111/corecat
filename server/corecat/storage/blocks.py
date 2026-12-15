@@ -17,6 +17,13 @@ class BlockError(Exception):
     pass
 
 
+class StoreAway(BlockError):
+    """The folder the blocks are in isn't there: its disk isn't connected"""
+
+
+MARK = '.corecat-store'
+
+
 class LocalBlocks:
     """Blocks in a folder: <root>/<account>/<aa>/<hash>. Written to a temp file beside it, fsynced, renamed in: never half a block
     under a hash. A block's bytes are checked against its hash as they're written."""
@@ -26,6 +33,22 @@ class LocalBlocks:
         # (held while a block is written or deleted; and by a move of the folder, for its last pass: see storage/move.py)
         import threading
         self.lock = threading.RLock()
+        # (moved to a folder of its own, another disk most often: a mark kept in it (MARK). Not there (the disk not connected, its
+        # mount point an empty folder of another disk): nothing is read, written, or taken for damaged till it's back)
+        self.marked = False
+
+    def mark(self):
+        """This folder is the store: its mark put in it, and asked for from now on"""
+        self.root.mkdir(parents=True, exist_ok=True)
+        (self.root / MARK).write_text('The files of this server\'s storage. Moved or deleted by the server only (its admin page).\n')
+        self.marked = True
+
+    def there(self) -> bool:
+        return not self.marked or (self.root / MARK).is_file()
+
+    def _there(self):
+        if not self.there():
+            raise StoreAway('the storage disk is not connected')
 
     def _path(self, account: int, h: str) -> Path:
         if not HASH.match(h):
@@ -38,6 +61,7 @@ class LocalBlocks:
             raise BlockError(f'a block is {MAX_BLOCK} bytes at most')
         if hashlib.sha256(data).hexdigest() != h:
             raise BlockError('the block is not what its hash says')
+        self._there()
         p = self._path(account, h)
         if p.is_file() and p.stat().st_size == len(data):
             return len(data)
@@ -59,6 +83,7 @@ class LocalBlocks:
 
     def get(self, account: int, h: str, start: int = 0, end: int | None = None) -> bytes:
         """The block's bytes [start, end). BlockError: not there."""
+        self._there()
         p = self._path(account, h)
         try:
             with open(p, 'rb') as f:
@@ -71,6 +96,7 @@ class LocalBlocks:
         return self._path(account, h).is_file()
 
     def delete(self, account: int, h: str):
+        self._there()
         with self.lock:
             self._path(account, h).unlink(missing_ok=True)
 
@@ -89,6 +115,7 @@ class LocalBlocks:
 
     def free(self) -> int:
         """Bytes free on the disk it's on"""
+        self._there()
         self.root.mkdir(parents=True, exist_ok=True)
         st = os.statvfs(self.root) if hasattr(os, 'statvfs') else None
         if st:

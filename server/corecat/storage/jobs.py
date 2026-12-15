@@ -123,6 +123,10 @@ def backup(store, limit: int = 5000) -> dict:
 def run_all(store) -> dict:
     """Each job once, in order; one failing doesn't stop the others"""
     out = {}
+    if not store.blocks.there():  # (its disk away: nothing is tidied, and nothing taken for damaged)
+        out = {'error': 'the storage disk is not connected'}
+        store.db.set_setting('store_jobs_last', json.dumps({'at': time.time(), **out}))
+        return out
     from . import thumbs
     for name, fn in (('uploads', lambda: expire_uploads(store.db)), ('trash', lambda: purge_trash(store)),
                      ('versions', lambda: prune_versions(store)), ('gc', lambda: gc(store)), ('backup', lambda: backup(store)),

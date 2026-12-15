@@ -71,6 +71,10 @@ goes to version 6 as the server first starts.
   before hard links merged, their nodes and versions pointing at the oldest; the database refuses a second one); which blocks each
   object uses in rows of their own (`store_object_blocks`: GC reads them, not every object's JSON); indexes for finding references
   backwards; one plain name per folder held by the database too (a clash already there renamed "name (2)" first).
+- The admin page's Storage says what's promised to the accounts (their quotas added up), between what's used and what's free, and when
+  that's more than the disk has. Moving the files starts from this computer's disks (room, whether one can be unplugged or isn't there
+  at start-up; one too small or not writable can't be picked). A store moved keeps a mark in its folder: its disk not connected, files
+  wait (503), nothing is written to the empty mount point, and the upkeep takes nothing for damaged.
 - A refusal from the server's guard (413, 429, 503) can be read by the page that asked (CORS), not seen as "not reached".
 
 **@corecat/client**

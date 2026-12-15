@@ -126,6 +126,8 @@
         <!-- where the files are; moved (on the server's own computer only) to another folder, the server running all the while -->
         <div class="row store-where"><span class="small"><span data-t="storeWhere">Files are kept in</span></span><code class="small" id="store-path"></code><button type="button" class="btn small" id="store-move-open" hidden data-t="storeMove">Move</button></div>
         <div id="store-move" hidden>
+          <!-- this computer's disks: one picked gives its folder (or another, typed) -->
+          <div id="store-disks" role="radiogroup" aria-labelledby="store-move-open"></div>
           <form id="store-move-form" class="row" novalidate>
             <input type="text" id="store-move-path" data-t-placeholder="storeMoveHint" spellcheck="false" autocomplete="off" style="flex:1;min-width:220px;margin:0">
             <button type="submit" class="btn primary" data-t="storeMove">Move</button>

@@ -295,5 +295,19 @@ check(json.loads(st.db.one('select blocks from store_objects where id = ?', got[
 lk = st.ingest(ann['id'], 'pdfcat', b'CCVAULT1 sealed', 'v1.sealedname', locked=True, name_locked=True)
 check(lk['locked'] is True and lk['name_locked'] is True and raises(lambda: read(Who(ben, 'pdfcat'), lk['id']), 404) is True, 'locked, name and all: kept as it came, its own')
 
+# ---------- its disk away: nothing written elsewhere, nothing taken for damaged ----------
+from corecat.storage.blocks import MARK, StoreAway  # noqa: E402
+check(blocks.marked and (blocks.root / MARK).is_file(), 'moved: its folder has its mark')
+some = upload(drive, b'before it goes', 'there.txt')
+away = blocks.root.with_name('unplugged')
+blocks.root.rename(away)
+blocks.root.mkdir()  # (a mount point with nothing on it: an empty folder of another disk)
+check(raises(lambda: read(drive, some['id']), StoreAway) is True and raises(lambda: upload(drive, b'nowhere to go', 'x.txt'), StoreAway) is True, 'the disk away: neither read nor written')
+check(not any(blocks.root.iterdir()), '...and nothing put in the empty folder')
+bad_before = st.db.one('select count(*) n from store_blocks where bad = 1')['n']
+check('error' in jobs.run_all(st) and st.db.one('select count(*) n from store_blocks where bad = 1')['n'] == bad_before, 'the upkeep waits: no block marked damaged')
+blocks.root.rmdir(); away.rename(blocks.root)
+check(read(drive, some['id']) == b'before it goes', 'back: as it was')
+
 print('all passed' if not failed else f'{len(failed)} failed')
 sys.exit(1 if failed else 0)
