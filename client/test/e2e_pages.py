@@ -74,6 +74,7 @@ try:
             db.execute('insert into events (at, user_id, username, kind, ip, agent, actor, detail, tried) select ?, id, username, ?, ?, ?, ?, ?, null from users where name = ?', (time.time(), kind, IP6, AGENT, KO, detail, KO))
         db.execute("insert into events (at, kind, ip, agent, tried, detail) values (?, 'login_fail', ?, ?, ?, '')", (time.time(), IP6, AGENT, KO + EN))
         db.execute("update events set ip = ?", (IP6,))
+        db.execute('update users set last_seen = ?', (time.mktime((2025, 12, 28, 22, 58, 0, 0, 0, -1)),))  # (a long date and time)
         db.commit(); db.close()
         ask = f'{SRV}/connect?{urllib.parse.urlencode({"return": HUB + "/done", "state": "s", "challenge": "c" * 43})}'
         kept = first.storage_state()

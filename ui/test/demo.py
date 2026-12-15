@@ -90,7 +90,7 @@ with sync_playwright() as p:
     pg.go_back(); time.sleep(.8)
     check(pg.text_content('#picked') == '' and pg.url.startswith(HOME), 'Back again: the pick let go of, the page still there')
     pg.go_back(); time.sleep(.6)
-    check(pg.url == 'about:blank', '...and with nothing left, Back leaves')
+    check(pg.evaluate('location.href') == 'about:blank', '...and with nothing left, Back leaves')  # (pg.url isn't told of a history.go to another page)
     touch.close()
     # ---------- ↑/↓ in a list inside a scroller ----------
     pg = b.new_page(); pg.goto(HOME); pg.wait_for_selector('#arrow-list')
@@ -171,6 +171,33 @@ with sync_playwright() as p:
         starts = pg.evaluate('__from')
         check(abs(held - want) < .01 and starts and all(abs(x - want) < .01 for x in starts), f'carried at {want}, and lands from there ({held}, {starts})')
         pg.close()
+    # ---------- a box drawn, wandering over none, one and many: only it and what it covers change ----------
+    pg = b.new_page(viewport={'width': 1200, 'height': 900}); pg.goto(HOME)
+    first = pg.locator('[data-pick=words]').first; ul = first.locator('xpath=..'); ul.scroll_into_view_if_needed(); time.sleep(.3)
+    lb = ul.bounding_box(); rows = [r.bounding_box() for r in ul.locator('[data-pick=words]').all()]
+    first.click(); time.sleep(.3)
+    pg.evaluate('''() => { window.__seen = []; window.__marks = []; new MutationObserver((l) => l.forEach((m) => __seen.push(document.querySelector('#picked-bar').dataset.n))).observe(document.querySelector('#picked-bar'), { attributes: true, childList: true, characterData: true, subtree: true })
+      new MutationObserver(() => __marks.push(document.documentElement.hasAttribute('data-boxing'))).observe(document.documentElement, { attributes: true, attributeFilter: ['data-boxing'] }) }''')
+    x0, y0 = lb['x'] + 60, lb['y'] + lb['height'] - 3
+    empty = y0 > rows[-1]['y'] + rows[-1]['height']
+    pg.mouse.move(x0, y0); pg.mouse.down(); sizes, over = [], []
+    for y in (rows[-1]['y'] + 10, y0 - 5, rows[0]['y'] + 4, rows[-1]['y'] + 10, y0 + 40, rows[0]['y'] + 4):
+        pg.mouse.move(x0 + 30, y, steps=3)
+        r = pg.locator('.corecat-marquee').bounding_box(); over.append(abs(r['height'] - abs(y - y0)) < 1.5)
+        sizes.append(ul.locator('[data-picked]').count())
+    mid = pg.evaluate("[__seen.length, __marks.length, document.documentElement.hasAttribute('data-boxing'), document.querySelector('#picked-bar').dataset.n, document.querySelectorAll('[data-pick=words]:hover').length, getComputedStyle(document.querySelector('[data-pick=words]')).transitionDuration]")
+    check(empty and min(sizes) == 0 and 1 in sizes and max(sizes) > 1 and all(over), f'a box wandering: none, one and many covered, always from the press to the pointer ({sizes})')
+    check(mid[:5] == [0, 1, True, '1', 0] and set(mid[5].replace(' ', '').split(',')) == {'0s'}, f'...what hangs on the count stays as at the press, nothing is hovered, what is covered shows at once ({mid})')
+    pg.mouse.up(); time.sleep(.3)
+    check(pg.evaluate("[__marks, document.querySelector('#picked-bar').dataset.n]") == [[True, False], str(len(rows))], '...let go: the sign gone, and it settles once')
+    pg.mouse.move(x0, y0); pg.mouse.down(); pg.mouse.move(x0 + 30, rows[-1]['y'] + 5, steps=4); part = ul.locator('[data-picked]').count()
+    pg.keyboard.press('Escape'); time.sleep(.2)
+    after = [ul.locator('[data-picked]').count(), pg.locator('.corecat-marquee').count(), pg.evaluate("document.documentElement.hasAttribute('data-boxing')")]
+    pg.mouse.move(x0 + 40, rows[0]['y'] + 4, steps=3); pg.mouse.up(); time.sleep(.2)
+    check(part == 1 and after == [len(rows), 0, False] and ul.locator('[data-picked]').count() == len(rows), f'Escape while drawing: what was picked before, put back, and it stays so ({part}, {after})')
+    first.click(); time.sleep(.2)
+    check(ul.locator('[data-picked]').count() == 1, '...and the next click is a click')
+    pg.close()
     # ---------- My files in an app: the shelf, and picking from it ----------
     pg = b.new_page(viewport={'width': 1100, 'height': 900}); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))

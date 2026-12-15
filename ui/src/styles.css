@@ -252,6 +252,9 @@
 :focus, :focus-visible, :focus-within { --tw-ring-shadow: 0 0 #0000 !important; --tw-ring-offset-shadow: 0 0 #0000 !important; }
 .corecat-marquee { position: fixed; inset: auto; margin: 0; padding: 0; z-index: 60; pointer-events: none; border: 1px solid var(--primary); background: color-mix(in oklab, var(--primary) 12%, transparent); border-radius: 3px; }
 
+/* (while it's drawn, what it covers shows it at once: fades in and out would pile up as the pointer wanders) */
+html[data-boxing] :is([data-pick], [data-pick] *) { transition-duration: 0s !important; }
+
 /* One of several ways, asked (components/choice-dialog.tsx): each a card, the one picked in the app's colour, a dangerous one in red */
 .corecat-choices { display: flex; flex-direction: column; gap: 6px; }
 .corecat-choice { display: flex; flex-direction: row; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: calc(var(--radius) - 2px); transition: border-color var(--motion-fast) ease, background-color var(--motion-fast) ease; }

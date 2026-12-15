@@ -13,6 +13,7 @@ import { Drawer } from '../src/components/drawer'
 import { SideFoot, SideHead, SideRow } from '../src/components/app-sidebar'
 import { Folder as FolderIcon, Languages as LanguagesIcon, Mail as MailIcon2, Star as StarIcon, Trash2 as TrashIcon, UserRound } from 'lucide-react'
 import { useBack } from '../src/lib/back'
+import { useSettled } from '../src/lib/marquee'
 import { FirstConnectDialog } from '../src/first-connect'
 import { Checkbox } from '../src/components/checkbox'
 import { ChoiceMenu } from '../src/components/choice-menu'
@@ -87,6 +88,11 @@ function copyIn(lists: Record<string, string[]>, keys: string[], to: ListTo) {
 }
 /** what the last drop was told (for Playwright) */
 const said = (to: ListTo, keys: DropKeys) => { (window as unknown as { __dropped: unknown[] }).__dropped ??= []; (window as unknown as { __dropped: unknown[] }).__dropped.push({ ...to, ...keys }) }
+/** (what hangs on how many are picked, as an app's bar: held while a box is drawn) */
+function PickedBar() {
+  const n = useSettled(words.use().size)
+  return <span id="picked-bar" data-n={n} className={n ? 'opacity-100' : 'opacity-30'}>{n === 1 ? 'one' : n ? 'some' : 'none'}</span>
+}
 function Words({ id, lists, setLists }: { id: string; lists: Record<string, string[]>; setLists: (f: (l: Record<string, string[]>) => Record<string, string[]>) => void }) {
   const list = useList({ drag, pick: words, id, keys: lists[id]!, copy: true, payload: (keys) => ({ keys }), takes: (p) => p.keys.every((k) => !k.startsWith('#') && !/^[AB]-/.test(k)), onMove: (p, to, keys) => { said(to, keys); setLists((l) => (keys.ctrl ? copyIn : moveIn)(l, p.keys, to)) } })
   return (
@@ -226,6 +232,7 @@ function Lists() {
         {row.map((t) => <li key={t} {...across.item(t)} className="cursor-default rounded px-2.5 py-1 whitespace-nowrap select-none">{t}</li>)}
       </ul>
       <span id="picked" className="text-muted-foreground text-xs">{[...words.use()].join(', ')}</span>
+      <PickedBar />
     </div>
   )
 }
@@ -454,7 +461,7 @@ function Demo() {
           <Drawer open={drawer} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)} label="Menu">
             {() => <div className="p-4 text-sm" id="drawer-body">A side panel. Pull it with a finger; Back closes it.</div>}
           </Drawer>
-          <PanelWithBack /><DeepWithBack />
+          <PanelWithBack /><DeepWithBack /><HoldWithBack />
         </Row>
         <Row label="Tooltips">
           <Button variant="outline" id="tip-plain" title={'Open all\nOpens every link of this group in a tab group'}>Plain</Button>
@@ -551,6 +558,16 @@ function DeepWithBack() {
   const [deep, setDeep] = useState(0)
   useBack(true, deep, () => setDeep((n) => n - 1))
   return <Button variant="outline" id="deeper" data-deep={deep} onClick={() => setDeep((n) => n + 1)}>Deeper ({deep})</Button>
+}
+
+// (picked by holding it, as a row in dbcat and bibcat: a phone may end that touch with touchcancel)
+function HoldWithBack() {
+  const [held, setHeld] = useState(false), timer = useRef(0)
+  useBack(true, held, () => setHeld(false))
+  return (
+    <button type="button" id="hold-me" data-held={held || undefined} className="touch-none rounded border px-3 py-1 text-sm select-none" onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={() => { timer.current = window.setTimeout(() => setHeld(true), 350) }} onPointerUp={() => clearTimeout(timer.current)} onPointerCancel={() => clearTimeout(timer.current)}>{held ? 'Held' : 'Hold me'}</button>
+  )
 }
 
 // (a panel of the app's own, closed by Back as the drawer is: both useBack in one page, one step of history between them)

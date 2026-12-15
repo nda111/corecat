@@ -101,6 +101,11 @@ export function createSelection(name: string) {
       else if (keys.ctrl) put([...boxing, ...over])
       else put(over)
     },
+    /** The box called off (Escape): what was picked as it began */
+    unbox() {
+      if (boxing) put(boxing)
+      boxing = null
+    },
     /** The box is done (drawn: false, a click on nothing, which unpicks all) */
     boxed(drawn: boolean) {
       boxing = null

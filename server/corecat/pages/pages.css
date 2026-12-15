@@ -529,6 +529,7 @@ dd.crossfade > * { grid-area: 1 / 1; }
 th > span { display: inline-block; } /* (a column head, to slide as its column moves) */ /* (what was there fades where it stood, over the cell: see ghost in admin.js) */
 #users [data-f="seen"] { display: inline-block; } /* (to slide, as the name before it grows or shrinks) */
 #users td.seen { min-width: 90px; white-space: nowrap; } /* (just after the names, the room left over its own; one line: the names go on under themselves instead) */
+@media (max-width: 760px) { #users td.seen { white-space: normal; } } /* (a long date and time (English) on two lines, not the table past its card) */
 
 /* the security record: a row a happening (when, what, whose, from where); failures in red */
 .ev-head { margin-bottom: 8px; gap: 8px; }

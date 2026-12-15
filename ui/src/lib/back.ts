@@ -1,13 +1,19 @@
 import { useEffect, useRef } from 'react'
 
-// On a touch screen of any width (a phone, a tablet, an unfolded Fold), the system's Back closes what's over the page (a dialog or a menu, the drawer, a tool in hand) before
-// it leaves the app. While any of those is there, the page keeps steps of its own in the browser's history, one for each and one to
-// spare; Back takes one, and what's on top is closed. Nothing left open, the steps go. (bibcat's, made one.)
+// On a touch screen of any width (a phone, a tablet, an unfolded Fold), the system's Back closes what's over the page (a dialog or a
+// menu, the drawer, a tool in hand, what's picked) before it leaves the app. Two ways at once, as neither does it everywhere:
 //
-// The steps are put there as things are opened, never after a Back: Chrome's own Back skips a step added with no press in the page
-// since the last Back, so one step put back after each Back (as before 1.6.0) let the second Back leave the page with something still
-// open. For the same reason what a long press opens has its step as the finger lifts (only that counts as a press). Playwright's
-// go_back and evaluate hide this (go_back skips nothing, evaluate counts as a press): ui/test/back.py goes through the browser's own.
+// 1. CloseWatcher (Chrome on Android from 126, Samsung Internet): Android's Back is told to it, with nothing in the history and no
+//    press needed. One is there while anything is open. Once it has had a Back here, it's known to work in this browser (PROVEN),
+//    and no steps are added to the history any more.
+// 2. Steps of the page's own in the browser's history: Back takes one, and what's on top is closed. Chrome's own Back skips a step
+//    added with no press in the page since the last Back, and a long press is no press when the phone ends it with touchcancel. So on a
+//    touch screen they're laid ahead: STOCK of them at any real press, not taken away as things close. With nothing open, Back goes
+//    past them all and leaves at once. The first page of a tab has nothing to go to: Back goes to the first step, and the next
+//    one leaves. Without a touch screen (a narrow window) they're there only while something is open.
+//
+// Not covered: a browser without CloseWatcher, in a page not pressed once yet. Playwright's go_back and evaluate hide all this (go_back
+// skips nothing, evaluate counts as a press): ui/test/back.py goes through the browser's own Back.
 //
 //   useBack(narrow, drawerOpen, () => setDrawer(false)) // (narrow or not, on a touch screen)
 //
@@ -16,11 +22,15 @@ import { useEffect, useRef } from 'react'
 // nothing left does Back leave the page. An app holds each of its things with a useBack of its own, never several in one: then the
 // order is the order they were opened in.
 //
-// Every useBack in the page is one: the drawer's own (<Drawer back>) and an app's, side by side, share the one step and the one
+// Every useBack in the page is one: the drawer's own (<Drawer back>) and an app's, side by side, share the steps and the one
 // listener. (Each kept its own before 1.6.0: the drawer, closed, took the step the app had put there for its own panel, and the
 // page was left on the next Back.)
 const OVER = '[role=dialog][data-state=open], [role=alertdialog][data-state=open], [role=menu][data-state=open], [role=listbox][data-state=open]'
 const MINE = 'corecat-over'
+const STOCK = 8
+const PROVEN = 'corecat-back'
+/** How long a going back may take to begin before there's taken to be nowhere to go */
+const NOWHERE = 600
 
 type Holder = { held: number; close: () => void; since: number }
 const holders = new Set<Holder>()
@@ -36,28 +46,50 @@ const open = () => heldOnes().reduce((n, h) => n + h.held, 0) + over()
 // (our steps under the page as it is: each says how many)
 const steps = () => Number((history.state as Record<string, unknown> | null)?.[MINE] ?? 0)
 const mayAdd = () => pressed ?? navigator.userActivation?.hasBeenActive ?? true
+
+// ---------- CloseWatcher ----------
+type Watcher = { onclose: (() => void) | null; destroy(): void }
+const Watchers = () => (window as unknown as { CloseWatcher?: new () => Watcher }).CloseWatcher
+let watcher: Watcher | null = null
+let escaped = -Infinity // (Escape is told to it too, after the page's own keydown has closed what it closes)
+const proven = () => { try { return localStorage.getItem(PROVEN) === 'watcher' } catch { return false } }
+function watch(on: boolean) {
+  if (!on) {
+    watcher?.destroy()
+    watcher = null
+    return
+  }
+  const Made = Watchers()
+  if (watcher || !Made || !touchScreen()) return
+  try { watcher = new Made() } catch { return }
+  watcher.onclose = () => {
+    watcher = null
+    if (performance.now() - escaped > 150) {
+      try { localStorage.setItem(PROVEN, 'watcher') } catch { /* (asked again the next time) */ }
+      closeTop()
+    }
+    check() // (something still open: the next one, at once)
+    setTimeout(sync, 350)
+  }
+}
+
+// ---------- the history ----------
 function sync() {
+  const n = open()
+  watch(n > 0 && holders.size > 0)
   if (ignore) return // (steps back of ours are on their way: the history isn't as it'll be yet)
-  const n = open(), have = steps()
-  if (n && have < n + 1 && mayAdd()) {
-    for (let i = have + 1; i <= n + 1; i++) history.pushState({ ...(history.state ?? {}), [MINE]: i }, '')
-  } else if (!n && have) {
+  const have = steps(), ahead = touchScreen()
+  const want = !holders.size || proven() ? 0 : ahead ? Math.max(STOCK, n + 1) : n ? n + 1 : 0
+  if (have < want && mayAdd()) {
+    for (let i = have + 1; i <= want; i++) history.pushState({ ...(history.state ?? {}), [MINE]: i }, '')
+  } else if (!n && have && !ahead) {
     ignore++
     history.go(-have)
   }
   last = ignore ? 0 : steps()
 }
 const check = () => requestAnimationFrame(sync)
-function popped() {
-  if (ignore) {
-    ignore--
-    return void check() // (something opened meanwhile)
-  }
-  const forward = steps() > last
-  last = steps()
-  pressed = false
-  if (!open()) return void check() // (leaving, as the browser does; or on a step of ours with nothing open any more: it goes)
-  if (forward) return
+function closeTop() {
   if (over()) {
     // (as Escape would: the dialog or the menu on top)
     const target = document.activeElement ?? document.body
@@ -66,11 +98,49 @@ function popped() {
     // (what's the page's own: the one held latest first, a panel over the drawer, say)
     heldOnes().sort((a, b) => b.since - a.since)[0]?.close()
   }
+}
+// Past our steps, to the page before. Nowhere to go (the first page of a tab): to the first step, and the next Back is the browser's
+let nowhere: (() => void) | null = null
+function leave() {
+  nowhere?.()
+  const timer = window.setTimeout(() => {
+    nowhere?.()
+    const have = steps()
+    if (!have || open()) return
+    ignore++
+    history.go(-have)
+  }, NOWHERE)
+  const off = () => { clearTimeout(timer); removeEventListener('beforeunload', off); removeEventListener('pagehide', off); nowhere = null }
+  nowhere = off
+  // (on its way: told before anything of the next page is fetched)
+  addEventListener('beforeunload', off)
+  addEventListener('pagehide', off)
+  history.go(-(steps() + 1))
+}
+function popped() {
+  if (ignore) {
+    ignore--
+    return void check() // (something opened meanwhile)
+  }
+  const going = !!nowhere, before = last, have = steps()
+  nowhere?.()
+  last = have
+  // (leaving, and still in this page: a step whose count the app wrote over (history.replaceState), say. On past it)
+  if (going && !open()) return leave()
+  if (have > before) return // (Forward)
+  pressed = false
+  if (!open()) {
+    if (before) leave() // (one of our steps taken with nothing open: the person is leaving)
+    return
+  }
+  closeTop()
   setTimeout(sync, 350) // (once it's gone, or not)
 }
 // (what the browser counts as a press: a finger lifted, the mouse down, a key other than Escape)
 function press(e: Event) {
-  if (!e.isTrusted || (e as KeyboardEvent).key === 'Escape') return
+  if (!e.isTrusted) return
+  if ((e as KeyboardEvent).key === 'Escape') return void (escaped = performance.now())
+  if (navigator.userActivation && !navigator.userActivation.isActive) return
   pressed = true
   check()
 }
@@ -78,9 +148,10 @@ function listen() {
   const gone = new AbortController(), { signal } = gone
   const watched = new MutationObserver(check)
   watched.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] })
+  last = steps()
   window.addEventListener('popstate', popped, { signal })
   for (const type of ['touchend', 'mousedown', 'keydown']) window.addEventListener(type, press, { capture: true, passive: true, signal })
-  return () => { watched.disconnect(); gone.abort() }
+  return () => { watched.disconnect(); gone.abort(); watch(false) }
 }
 
 function hold(h: Holder, held: number) {

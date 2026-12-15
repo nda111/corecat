@@ -286,6 +286,7 @@ export function useList<P>(options: ListOptions<P>) {
     const mods = keysOf(e)
     const boxing = marquee(e, {
       box: (r, ev) => pick.box(things().filter((x) => meets(x.getBoundingClientRect(), r)).map((x) => x.dataset.key!), keysOf(ev)),
+      cancelled: () => pick.unbox(),
       done: (drawn) => pick.boxed(drawn || mods.ctrl || mods.shift),
     })
     if (boxing) e.stopPropagation() // (a box here, not a drag of the thing it's in, nor another box around it)
@@ -386,6 +387,7 @@ export function useListBox({ pick }: { pick: Selection }) {
     const things = () => [...el.querySelectorAll<HTMLElement>(`[data-pick="${CSS.escape(pick.name)}"]`)].filter((x) => !x.classList.contains('corecat-lifted'))
     marquee(e, {
       box: (r, ev) => pick.box(things().filter((x) => meets(x.getBoundingClientRect(), r)).map((x) => x.dataset.key!), keysOf(ev)),
+      cancelled: () => pick.unbox(),
       done: (drawn) => pick.boxed(drawn || mods.ctrl || mods.shift),
     })
   }
