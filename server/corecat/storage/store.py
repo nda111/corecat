@@ -488,9 +488,8 @@ class Store:
                 raise StoreError(400, 'the file is not what its hash says')
         meta = json.loads(u['name'])
         with self.db.lock:
-            oid, now = _id(), time.time()
-            self.db.run('insert into store_objects (id, account, size, type, sha256, locked, blocks, at) values (?, ?, ?, ?, ?, ?, ?, ?)',
-                        oid, u['account'], u['size'], u['type'], u['sha256'], u['locked'], u['blocks'], now)
+            now = time.time()
+            oid = self._object(u['account'], u['size'], u['type'], u['sha256'], bool(u['locked']), u['blocks'], now)
             if u['replace']:
                 n = self.node(u['replace'])
                 if u['base'] and n['object'] != u['base']:
@@ -521,6 +520,22 @@ class Store:
         if self.made:
             self.made(oid, self.node(nid)['name'])
         return self.info(self.node(nid))
+
+    def _object(self, account: int, size: int, type: str, sha256: str | None, locked: bool, blocks: str, now: float) -> str:
+        """The object for this content: one the account has already, the same content (the same size and whole hash; locked, the
+        same sealed blocks), or a new one. Several nodes pointing at one object are hard links (decided 2026-12-15): each its own
+        name, folder, trash, star, shares, links; the content kept once, and gone (GC) only once no node nor version points at it;
+        changed through one node, that node alone gets a new one (a new version). Under the database's lock"""
+        same = (self.db.one('select id from store_objects where account = ? and locked = 0 and size = ? and sha256 = ? order by at limit 1',
+                            account, size, sha256) if sha256 and not locked else
+                self.db.one('select id from store_objects where account = ? and locked = ? and size = ? and blocks = ? order by at limit 1',
+                            account, int(locked), size, blocks))
+        if same:
+            return same['id']
+        oid = _id()
+        self.db.run('insert into store_objects (id, account, size, type, sha256, locked, blocks, at) values (?, ?, ?, ?, ?, ?, ?, ?)',
+                    oid, account, size, type, sha256, int(locked), blocks, now)
+        return oid
 
     # ---------- reading ----------
     def object_of(self, who: Who, nid: str, object_id: str | None = None) -> dict:
@@ -642,7 +657,8 @@ class Store:
 
     def marks(self, who: Who, infos: list) -> list:
         """Nodes as a list shows them, with what this account may know of each: `starred` (by it), `linked` (a link to it that hasn't
-        ended), `shared` (with someone)"""
+        ended), `shared` (with someone), and for its own files `also`: its other nodes on the same content ([{node, space}]: pdfcat's
+        shelf, bibcat's attachments), those this app reaches"""
         ids = [x['id'] for x in infos]
         if not ids:
             return infos
@@ -650,7 +666,18 @@ class Store:
         stars = {r['node'] for r in self.db.q(f'select node from store_stars where account = ? and node in ({q})', who.uid, *ids)}
         links = {r['node'] for r in self.db.q(f'select distinct node from store_links where node in ({q}) and (expires is null or expires > ?)', *ids, time.time())}
         shares = {r['node'] for r in self.db.q(f'select distinct node from store_shares where node in ({q})', *ids)}
-        return [x | {'starred': x['id'] in stars, 'linked': x['id'] in links, 'shared': x['id'] in shares} for x in infos]
+        # (where else the same content is: the account's other nodes on the same object (hard links), as far as this app reaches)
+        objs = {x['object'] for x in infos if x.get('object') and x.get('owner') == who.uid}
+        also: dict = {}
+        if objs:
+            oq = ','.join('?' * len(objs))
+            for r in self.db.q(f'select * from store_nodes where account = ? and object in ({oq}) and trashed is null', who.uid, *objs):
+                if self.may(who, r):
+                    also.setdefault(r['object'], []).append({'node': r['id'], 'space': r['space']})
+        def others(x):
+            return [o for o in also.get(x.get('object'), []) if o['node'] != x['id']]
+        return [x | {'starred': x['id'] in stars, 'linked': x['id'] in links, 'shared': x['id'] in shares,
+                     **({'also': others(x)} if x.get('object') and x.get('owner') == who.uid else {})} for x in infos]
 
     # ---------- an app's own files, taken in by the server itself ----------
     def ingest(self, uid: int, app: str, src, name: str, *, type: str = '', locked: bool = False, name_locked: bool = False,
@@ -686,9 +713,8 @@ class Store:
             if data:
                 data.close()
         with self.db.lock:
-            oid, nid, now = _id(), _id(), time.time()
-            self.db.run('insert into store_objects (id, account, size, type, sha256, locked, blocks, at) values (?, ?, ?, ?, ?, ?, ?, ?)',
-                        oid, uid, size, type, None if locked else whole.hexdigest(), int(locked), json.dumps(listed), now)
+            nid, now = _id(), time.time()
+            oid = self._object(uid, size, type, None if locked else whole.hexdigest(), bool(locked), json.dumps(listed), now)
             label = self._free_name(parent['id'], name, name_locked, 'rename')
             self.db.run("insert into store_nodes (id, account, space, parent, kind, name, name_locked, object, made, changed) values (?, ?, ?, ?, 'file', ?, ?, ?, ?, ?)",
                         nid, uid, parent['space'], parent['id'], label, int(name_locked), oid, now, now)

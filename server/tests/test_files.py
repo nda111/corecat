@@ -275,6 +275,28 @@ check(boss.get('/api/dbcat/store/recent').json()['nodes'][0]['id'] == first, 'a 
 boss.post(f"/api/dbcat/store/{pdf_node['id']}/url", json={})
 check(boss.get('/api/dbcat/store/recent').json()['nodes'][0]['id'] == pdf_node['id'], 'opened: counted')
 
+# ---------- hard links: one content, several nodes ----------
+hl = os.urandom(70000)
+one = put(boss, 'dbcat', hl, 'shared content.pdf').json()
+two = put(boss, 'bibcat', hl, 'attached.pdf').json()
+check(one['object'] == two['object'] and one['space'] == 'files' and two['space'] == 'apps/bibcat', 'the same content uploaded through two apps: one object, two nodes (hard links)')
+info = boss.get(f"/api/dbcat/store/{one['id']}").json()
+check(info['also'] == [{'node': two['id'], 'space': 'apps/bibcat'}], f"the files app: where else it is ({info['also']})")
+check(boss.get(f"/api/bibcat/store/{two['id']}").json()['also'] == [], "bibcat: not told of the person's own files (what it doesn't reach)")
+boss.delete(f"/api/dbcat/store/{one['id']}"); boss.delete(f"/api/dbcat/store/{one['id']}/forever")
+check(boss.get(f"/api/bibcat/store/{two['id']}/content").content == hl, "one deleted for good: the other whole")
+nv = os.urandom(500)
+bl, parts = cut(nv)
+u = boss.post('/api/bibcat/store/uploads', json={'replace': two['id'], 'size': len(nv), 'blocks': bl}).json()
+boss.put(f"/api/bibcat/store/uploads/{u['upload']}/blocks/{bl[0][0]}", content=parts[0], headers={'Content-Type': 'application/octet-stream'})
+three = put(boss, 'dbcat', hl, 'again.pdf').json()
+boss.post(f"/api/bibcat/store/uploads/{u['upload']}/done", json={})
+check(boss.get(f"/api/dbcat/store/{three['id']}/content").content == hl and boss.get(f"/api/bibcat/store/{two['id']}/content").content == nv,
+      'changed through one node: that one alone (copy on write), the other as it was')
+used_before = boss.get('/api/dbcat/store/usage').json()['used']
+put(boss, 'dbcat', hl, 'and again.pdf')
+check(boss.get('/api/dbcat/store/usage').json()['used'] == used_before, 'the same content once more: no more room used')
+
 # ---------- usage, changes ----------
 use = boss.get('/api/dbcat/store/usage').json()
 check(use['quota'] == 5 * 1024 ** 3 and use['used'] >= len(data) + len(new), f"usage: used, and the 5 GB default ({use['used']})")

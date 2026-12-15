@@ -62,6 +62,11 @@ goes to version 6 as the server first starts.
   time and memory limit, only the formats named (JPEG, PNG, GIF, WebP; PDF): what an upload may be made to do to a reader stays there.
   `Node.thumb` says there is one; `files.url(id, { thumb: true })` its signed address. `files.url(id, { preview: true })` (a look while
   going through files) isn't counted in Recent. corecat-server now needs Pillow and pypdfium2.
+- One content, several nodes (hard links, the user's choice): an upload, a copy or an app's file moved in whose content the account
+  has already points at that object, a node of its own in its own space (its name, folder, trash, star, shares, links); deleting one
+  leaves the others; changing the content through one gives that one alone a new object; the content goes once no node points at it;
+  counted once in the quota. Each of the account's file nodes says `also`: its other nodes on the same content, as far as the app
+  reaches (dbcat: "also in pdfcat, bibcat").
 - A refusal from the server's guard (413, 429, 503) can be read by the page that asked (CORS), not seen as "not reached".
 
 **@corecat/client**
