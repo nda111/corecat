@@ -35,7 +35,7 @@ export function Drawer({ open, onOpen, onClose, label, most = 320, back = true, 
   }, [most])
   const shade = useRef<HTMLDivElement>(null)
   useFollow(open, width, onOpen, onClose, box, shade)
-  useBack(back, open, onClose)
+  useBack(!!back, !!back && open, onClose)
   // Opened, what's in it has the focus (and Escape closes it); closed, it's back where it was
   useEffect(() => {
     if (!open) return void (before.current instanceof HTMLElement && before.current.focus({ preventScroll: true }))

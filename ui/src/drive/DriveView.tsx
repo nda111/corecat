@@ -23,7 +23,7 @@ import { createDrag } from '../lib/drag'
 import { useList } from '../lib/list'
 import { createSelection } from '../lib/selection'
 import { transitions } from '../motion'
-import { bytes, day, KindIcon, Picture, type DriveFiles } from './parts'
+import { day, KindIcon, Picture, sized, type DriveFiles } from './parts'
 import { say, type Lang } from './words'
 
 /** Where a DriveView is: a folder (`node`: not known yet, or with `rest`, the folders still to be made under it) */
@@ -234,7 +234,7 @@ export function DriveView(p: DriveViewProps) {
   const inside = !q.trim() && !recent && place.node
   const crumbs = place.node ? [...(place.node.path ?? []), place.node] : []
   const above = crumbs.length > 1 ? crumbs.at(-2)! : null
-  useBack(p.back !== false && touch, !!inside && !!above, () => above && goto(above.id))
+  useBack(false, p.back !== false && inside ? crumbs.length - 1 : 0, () => above && goto(above.id))
   const crumb = (n: { id: string; name: string; name_locked: boolean }, i: number) => (i === 0 ? t('files') : n.name_locked ? p.nameOf?.(n as Node) || t('locked') : n.name)
   // (the end of a long path kept in sight)
   const trail = useRef<HTMLElement>(null)
@@ -264,10 +264,10 @@ export function DriveView(p: DriveViewProps) {
           <KindIcon n={n} name={named(n)} className="size-4 shrink-0" />
           <span className="grid min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-1.5 text-sm"><span className="truncate">{named(n)}</span>{marks(n)}</span>
-            {q.trim() || touch ? <span className="text-muted-foreground truncate text-[11px]">{q.trim() ? whereOf(n) : [n.kind === 'file' ? bytes(n.size ?? 0) : '', day(n.changed, lang)].filter(Boolean).join(' · ')}</span> : null}
+            {q.trim() || touch ? <span className="text-muted-foreground truncate text-[11px]">{q.trim() ? whereOf(n) : [sized(n), day(n.changed, lang)].filter(Boolean).join(' · ')}</span> : null}
           </span>
           {!touch && <span className="text-muted-foreground hidden w-24 shrink-0 text-right text-xs tabular-nums sm:block">{day(n.changed, lang)}</span>}
-          {!touch && <span className="text-muted-foreground w-16 shrink-0 text-right text-xs tabular-nums">{n.kind === 'file' ? bytes(n.size ?? 0) : ''}</span>}
+          {!touch && <span className="text-muted-foreground w-16 shrink-0 text-right text-xs tabular-nums">{sized(n)}</span>}
           {more(n)}
         </>
       )}

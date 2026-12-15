@@ -57,8 +57,9 @@ export type ListOptions<P> = {
   /** what this list is in with others it shares the drag with (a grid of documents, each its own list): a drop anywhere in it, but in
    *  none of them, goes to the nearest that takes it */
   area?: () => Element | null
-  /** false: the system's Back leaves what's picked alone (a list with something picked always, say); by default, on a touch screen, it
-   *  lets go of it first */
+  /** false: the system's Back leaves what's picked alone. By default, on a touch screen, it lets go of it first. Give false to any list
+   *  whose picked row says what's shown (a sidebar, pdfcat's documents): it always has one, so Back would let go of it, the app pick it
+   *  again, and the page never be left */
   back?: boolean
   /** Enter on one, or a click on one where a click opens (`click: 'open'`) */
   onOpen?: (key: string) => void
@@ -101,7 +102,7 @@ export function useList<P>(options: ListOptions<P>) {
   const picked = pick.use()
   const cursor = pick.useCursor()
   // (on a touch screen, the system's Back lets go of what's picked before it goes anywhere: one rule for every app, see ./back)
-  useBack(options.back !== false && matchMedia('(pointer: coarse)').matches, !!el && picked.size > 0, () => pick.clear())
+  useBack(false, options.back !== false && !!el && picked.size > 0, () => pick.clear())
 
   // Its things in the page (not those of a list in it), and where they are in it without what moves them while dragging
   const things = () => {

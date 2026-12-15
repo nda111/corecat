@@ -392,6 +392,14 @@ function InlineRow() {
     </ScrollArea>
   )
 }
+// (a ScrollArea both ways: a tree's deep rows, wider than it)
+function BothWays() {
+  return (
+    <ScrollArea sideways className="h-32 w-56 rounded border" label="Both ways">
+      <div id="both-ways" className="w-max p-2 text-xs">{Array.from({ length: 20 }, (_, i) => <div key={i} style={{ paddingLeft: i * 16 }} className="whitespace-nowrap">A folder in a folder {i + 1}</div>)}</div>
+    </ScrollArea>
+  )
+}
 function Sideways() {
   const row = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null)
   useEffect(() => { const f = scrollFeel(row.current!, bar.current!, { axis: 'x' }); return () => f.destroy() }, [])
@@ -435,7 +443,7 @@ function Demo() {
           <FirstConnectDialog open={first} lang={(params.get('lang') as 'ko') || 'en'} nouns={params.get('lang') === 'ko' ? { root: '워크스페이스', roots: '워크스페이스' } : { root: 'workspace', roots: 'workspaces' }}
             mine="2 workspaces, 40 links" theirs="5 workspaces, 310 links" server="cats.example.com" onChoose={() => setFirst(false)} onLater={() => setFirst(false)} />
         </Row>
-        <Row label="Sideways scroll"><Sideways /></Row>
+        <Row label="Sideways scroll"><Sideways /><BothWays /></Row>
         <Row label="Lists"><Lists /></Row>
         <Row label="Pages"><Pages /><ListInDialog /></Row>
         <Row label="Vault"><Vault /></Row>
@@ -446,7 +454,7 @@ function Demo() {
           <Drawer open={drawer} onOpen={() => setDrawer(true)} onClose={() => setDrawer(false)} label="Menu">
             {() => <div className="p-4 text-sm" id="drawer-body">A side panel. Pull it with a finger; Back closes it.</div>}
           </Drawer>
-          <PanelWithBack />
+          <PanelWithBack /><DeepWithBack />
         </Row>
         <Row label="Tooltips">
           <Button variant="outline" id="tip-plain" title={'Open all\nOpens every link of this group in a tab group'}>Plain</Button>
@@ -536,6 +544,13 @@ function RemovableRows() {
       </div>
     </ScrollArea>
   )
+}
+
+// (gone into, deeper and deeper: each Back goes one up)
+function DeepWithBack() {
+  const [deep, setDeep] = useState(0)
+  useBack(true, deep, () => setDeep((n) => n - 1))
+  return <Button variant="outline" id="deeper" data-deep={deep} onClick={() => setDeep((n) => n + 1)}>Deeper ({deep})</Button>
 }
 
 // (a panel of the app's own, closed by Back as the drawer is: both useBack in one page, one step of history between them)

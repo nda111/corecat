@@ -205,12 +205,18 @@ class Store(Uses):
         # (those it's shared with: their Shared view moved on)
         n = self.db.one('select * from store_nodes where id = ?', nid)
         if n:
-            ids = [x['id'] for x in self.path(n)]
-            marks = ','.join('?' * len(ids))
-            others = [r['user_id'] for r in self.db.q(f'select distinct user_id from store_shares where node in ({marks})', *ids)]
-            if others:
-                self.notify(others, 'files', {'shared': True})
+            self._tell_sharers(self._sharers(n))
         return seq
+
+    def _sharers(self, n: dict) -> set:
+        """The accounts it's shared with, itself or a folder it's in"""
+        ids = [x['id'] for x in self.path(n)]
+        marks = ','.join('?' * len(ids))
+        return {r['user_id'] for r in self.db.q(f'select distinct user_id from store_shares where node in ({marks})', *ids)}
+
+    def _tell_sharers(self, users: set):
+        if users:
+            self.notify(list(users), 'files', {'shared': True})
 
     def changes(self, uid: int, after: int, limit: int = 1000) -> dict:
         rows = self.db.q('select seq, at, kind, node from store_changes where account = ? and seq > ? order by seq limit ?', uid, int(after), limit)
@@ -232,6 +238,19 @@ class Store(Uses):
                 out['thumb'] = thumbs.has(self, n['account'], n['object'])
         return out
 
+    def sizes(self, who: Who, folders: list) -> dict:
+        """The bytes in each of these folders ({id: bytes}): the files in it at any depth, as they are now (not their versions, nor
+        what's in the trash). One query for them all. A folder this app may not read what's in (it only looks through My files): left out"""
+        ids = [f['id'] for f in folders if f['kind'] == 'folder' and
+               ((who.drive and f['owner'] == who.uid) or self.may(who, self.node(f['id'])))]
+        if not ids:
+            return {}
+        rows = self.db.q(f'''with recursive inside(top, id, object) as (
+            select id, id, object from store_nodes where id in ({','.join('?' * len(ids))})
+            union all select i.top, n.id, n.object from inside i join store_nodes n on n.parent = i.id where n.trashed is null)
+            select i.top, sum(o.size) n from inside i join store_objects o on o.id = i.object group by i.top''', *ids)
+        return dict.fromkeys(ids, 0) | {r['top']: r['n'] for r in rows}
+
     def spaces(self, who: Who) -> list:
         """The spaces this app reaches, each its root folder and the bytes in it: the files app, the person's own files and every app's
         that has one; another app, its own"""
@@ -249,7 +268,10 @@ class Store(Uses):
         rows = self.db.q("select * from store_nodes where parent = ? and trashed is null order by kind desc, name collate nocase limit ? offset ?",
                          f['id'], min(int(limit), 2000), int(offset))
         total = self.db.one('select count(*) n from store_nodes where parent = ? and trashed is null', f['id'])['n']
-        return {'folder': self.info(f), 'nodes': [self.info(r) for r in rows], 'total': total}
+        folder = self.info(f)
+        if f['id'] in (size := self.sizes(who, [folder])):
+            folder['size'] = size[f['id']]
+        return {'folder': folder, 'nodes': [self.info(r) for r in rows], 'total': total}
 
     # ---------- making and changing ----------
     def _free_name(self, parent: str, name: str, locked: bool, conflict: str, but: str | None = None) -> str:
@@ -304,12 +326,15 @@ class Store(Uses):
             raise StoreError(400, "to another account's folder: copy it instead")
         if any(x['id'] == n['id'] for x in self.path(dest)):
             raise StoreError(400, 'not into itself')
+        before = self._sharers(n)
         with self.db.lock:
             name = self._free_name(dest['id'], n['name'], bool(n['name_locked']), conflict, but=n['id'])
             self.db.run('update store_nodes set parent = ?, space = ?, name = ?, changed = ? where id = ?', dest['id'], dest['space'], name, time.time(), n['id'])
             # (what's in a folder moved to another space: of that space now)
             self._respace(n['id'], dest['space'])
         self.changed(n['account'], 'moved', n['id'])
+        # (those who had it through a folder it has left: that folder is smaller now)
+        self._tell_sharers(before - self._sharers(self.node(n['id'])))
         return self.info(self.node(n['id']))
 
     def _respace(self, nid: str, space: str):
@@ -699,7 +724,7 @@ class Store(Uses):
     def marks(self, who: Who, infos: list) -> list:
         """Nodes as a list shows them, with what this account may know of each: `starred` (by it), `linked` (a link to it that hasn't
         ended), `shared` (with someone), and for its own files `also`: its other nodes on the same content ([{node, space}]: pdfcat's
-        shelf, bibcat's attachments), those this app reaches"""
+        shelf, bibcat's attachments), those this app reaches; a folder's `size` (see sizes)"""
         ids = [x['id'] for x in infos]
         if not ids:
             return infos
@@ -721,7 +746,8 @@ class Store(Uses):
         if who.drive:  # (for the files app: which apps use it, and where in them)
             for r in self.db.q(f'select node, app, ref, label from store_uses where gone is null and account = ? and node in ({q})', who.uid, *ids):
                 uses.setdefault(r['node'], []).append({'app': r['app'], 'ref': r['ref'], 'label': r['label']})
-        return [x | ({'uses': uses[x['id']]} if x['id'] in uses else {}) | {'starred': x['id'] in stars, 'linked': x['id'] in links, 'shared': x['id'] in shares,
+        size = self.sizes(who, infos)
+        return [x | ({'size': size[x['id']]} if x['id'] in size else {}) | ({'uses': uses[x['id']]} if x['id'] in uses else {}) | {'starred': x['id'] in stars, 'linked': x['id'] in links, 'shared': x['id'] in shares,
                      **({'also': others(x)} if x.get('object') and x.get('owner') == who.uid else {})} for x in infos]
 
     # ---------- an app's own files, taken in by the server itself ----------

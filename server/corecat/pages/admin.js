@@ -15,20 +15,20 @@ const leave = (el) => el.animate([{ opacity: 1, transform: 'none' }, { opacity: 
 const was = new Map();
 let adminCount = 0;
 let shownUsers = '';
-// (the names' column: as wide as its widest row, last seen just after it, the room left over after that; short of
-// room, it gives way, but never to less than every row's username and chips with a few of its name's letters: a long
-// name gives way, the username (the ID) never)
+// (the names' column: as wide as its widest row on one line, last seen just after it, the room left over after that; short of
+// room, it gives way, and a long name or username goes on under itself: nothing cut)
 function fitNames() {
-  let need = 0, full = 0;
+  let full = 0;
+  $('#users').classList.add('measuring');
   for (const line of $('#users').querySelectorAll('.user-line')) {
-    const cut = line.querySelector('b.cut'), margins = (el) => { const cs = getComputedStyle(el); return parseFloat(cs.marginLeft) + parseFloat(cs.marginRight); };
-    const rest = [...line.querySelectorAll('.who > :not(b.cut), :scope > .tag')].reduce((a, el) => a + el.getBoundingClientRect().width + margins(el), 0);
-    need = Math.max(need, rest + (cut ? Math.min(cut.scrollWidth, 48) : 0));
-    full = Math.max(full, rest + (cut ? cut.scrollWidth : 0));
+    const margins = (el) => { const cs = getComputedStyle(el); return parseFloat(cs.marginLeft) + parseFloat(cs.marginRight); };
+    const gap = parseFloat(getComputedStyle(line.querySelector('.who')).columnGap) || 0;
+    full = Math.max(full, [...line.querySelectorAll('.who > *, :scope > .tag:not(.ghost)')].reduce((a, el) => a + el.getBoundingClientRect().width + margins(el) + (el.matches('.tag') ? 10 : gap), 0));
   }
+  $('#users').classList.remove('measuring');
   // (the cell's own sides too: its width counts them)
   const td = $('#users td.user'), cs = td && getComputedStyle(td), pad = cs ? parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) : 0;
-  $('#users').style.setProperty('--names', `${Math.ceil(need + pad) + 4}px`);
+  $('#users').style.setProperty('--names', `${Math.min(180, Math.ceil(full + pad) + 4)}px`);
   $('#users').style.setProperty('--names-full', `${Math.ceil(full + pad) + 4}px`);
 }
 addEventListener('resize', () => fitNames());
@@ -213,13 +213,13 @@ function row(u) {
   const tr = h('tr', { 'data-key': u.id },
     // (the profile photo, or the name's first letter in the account's own colour)
     h('td', { class: 'pic' }, tint(h('span', { class: 'avatar', 'aria-hidden': 'true' }, u.avatar ? h('img', { src: u.avatar, alt: '' }) : [...u.username][0].toUpperCase()), u.color)),
-    // (the name to go by, if any, then the username, smaller: all on one line, however long: the name cut short with
-    // an ellipsis, the username (the ID) and the chips always whole)
-    h('td', { class: 'user' }, h('div', { class: 'user-line' }, h('span', { class: 'who', title: u.name ? `${u.name} ${u.username}` : u.username }, h('b', { 'data-f': 'name', class: u.name ? 'cut' : '' }, u.name || u.username), u.name ? h('span', { class: 'muted small', 'data-f': 'uname' }, ` ${u.username}`) : null,
+    // (the name to go by, if any, then the username, smaller: on one line where there's
+    // room, else going on under themselves: nothing cut)
+    h('td', { class: 'user' }, h('div', { class: 'user-line' }, h('span', { class: 'who', title: u.name ? `${u.name} ${u.username}` : u.username }, h('b', { 'data-f': 'name' }, u.name || u.username), u.name ? h('span', { class: 'muted small', 'data-f': 'uname' }, ` ${u.username}`) : null,
       self ? h('span', { class: 'muted small', 'data-f': 'you' }, ` (${t('you')})`) : null), chipEl,
       // (two-step sign-in on: a blue chip by the name)
       u.twofa ? h('span', { class: 'tag twofa', 'data-f': 'twofa' }, t('twofaTag')) : null)),
-    h('td', { class: 'hide-narrow muted small' }, h('span', { 'data-f': 'seen' }, date(u.last_seen))),
+    h('td', { class: 'seen muted small', 'data-label': t('lastSeen') }, h('span', { 'data-f': 'seen' }, date(u.last_seen))),
     h('td', { class: 'act' }, h('span', { class: 'seg', role: 'group', 'data-f': 'role' }, pill, role(true, 'admin'), role(false, 'member'))),
     h('td', { class: 'act' }, more));
   tr.parts = { pill };

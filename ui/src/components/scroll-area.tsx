@@ -15,7 +15,7 @@ type Props = {
   className?: string
   /** its name, for a list that is scrolled by keyboard (it can be focused then) */
   label?: string
-  /** it scrolls sideways too, when what's in it is wider */
+  /** it scrolls sideways too, when what's in it is wider, with a slim bar along its bottom as the one at its side (1.6.0) */
   sideways?: boolean
   /**
    * Something that changes when what's in it comes or goes. Scrolled down past where it then ends, it slides back to
@@ -34,7 +34,7 @@ type Props = {
 /** A list that scrolls up and down (as high as its box, or with only a most given, as what's in it), with give at its ends and a slim scrollbar over it (see lib/scroll-feel.ts) */
 export function ScrollArea({ ref, className, label, sideways, settle, bar = true, under = 0, slim, children }: Props) {
   const element = useRef<HTMLDivElement>(null)
-  const thumb = useRef<HTMLDivElement>(null)
+  const thumb = useRef<HTMLDivElement>(null), across = useRef<HTMLDivElement>(null)
   const feel = useRef<ScrollFeel>(null)
   const keys = label !== undefined
 
@@ -42,6 +42,11 @@ export function ScrollArea({ ref, className, label, sideways, settle, bar = true
     feel.current = scrollFeel(element.current!, thumb.current!, { keys, under })
     return () => feel.current?.destroy()
   }, [keys, under])
+  useEffect(() => {
+    if (!sideways) return
+    const along = scrollFeel(element.current!, across.current!, { keys: false, axis: 'x', inline: true })
+    return () => along.destroy()
+  }, [sideways])
   useImperativeHandle(ref, () => ({ element: element.current!, get feel() { return feel.current! } }), [])
 
   const scrolled = useRef(0)
@@ -95,6 +100,14 @@ export function ScrollArea({ ref, className, label, sideways, settle, bar = true
       >
         <div className={cn('bg-muted-foreground/40 ease-out-soft group-hover:bg-primary/60 group-data-held:bg-primary/60 h-full rounded-full transition-all duration-200', slim ? 'w-0.5 group-hover:w-1 group-data-held:w-1' : 'w-1 group-hover:w-1.5 group-data-held:w-1.5')} />
       </div>
+      {sideways && (
+        <div
+          ref={across} hidden data-scroll-thumb
+          className={cn(!bar && 'invisible', 'group pointer-events-none absolute bottom-0 z-10 flex h-3 touch-none items-end py-[3px] opacity-0 transition-opacity duration-300 data-[shown=true]:pointer-events-auto data-[shown=true]:opacity-100 data-[shown=true]:duration-150 [&[hidden]]:hidden')}
+        >
+          <div className="bg-muted-foreground/40 ease-out-soft group-hover:bg-primary/60 group-data-held:bg-primary/60 h-1 w-full rounded-full transition-all duration-200 group-hover:h-1.5 group-data-held:h-1.5" />
+        </div>
+      )}
     </div>
   )
 }

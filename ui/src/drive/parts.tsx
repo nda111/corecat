@@ -65,6 +65,8 @@ export function Picture({ files, n, name }: { files: DriveFiles; n: Node; name: 
 }
 
 export const bytes = (n: number) => { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1000 && i < 4) { n /= 1024; i++ } return `${i && n < 10 ? n.toFixed(1) : Math.round(n)} ${u[i]}` }
+/** A file's size, or a folder's where the server says it (an app that only looks through My files isn't told) */
+export const sized = (n: Pick<Node, 'kind' | 'size'>) => (n.kind === 'file' || n.size !== undefined ? bytes(n.size ?? 0) : '')
 export const day = (s: number, lang: Lang) => {
   const d = new Date(s * 1000)
   return new Intl.DateTimeFormat(lang, d.toDateString() === new Date().toDateString() ? { timeStyle: 'short' } : { dateStyle: 'medium' }).format(d)

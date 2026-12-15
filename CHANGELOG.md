@@ -86,6 +86,11 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
     merged into the file already there (the oldest), one that two apps have into `AppData`, the rest into `AppData/<app>`. Ids, stars,
     shares, links, versions and the trash are kept; an id merged away still finds its file. The database as it was is kept beside it.
   - In My files an app deletes, renames and moves only what it made and no other app uses, whatever its plugin asks.
+- A folder says its size (`size`) in every list and by itself: the files in it at any depth as they are now, not their versions nor
+  what's in the trash; an empty one 0. One query for a whole list. An app that only looks through My files isn't told (no `size`).
+  Those a folder is shared with are told when something is moved out of it.
+- The server's pages cut no text: a long name, username, device, address, hub or file goes on under itself, at any width. On a phone
+  the admin page says when each account was last seen, and the record's device and address have a line each.
 
 **@corecat/client**
 - dbcat, the files app, is one of the apps (`APPS.dbcat`: dbcat.ghyeok.com). An app with a `Record<AppName, …>` of its own gives it
@@ -145,6 +150,14 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
 - How see-through what's dragged is: an app may set `--lifted-opacity` on `:root` (.6 by default).
 - `@corecat/ui/drive`: My files in any app. `DriveView` (a shelf: folders, list or icons, search, recent, new folders, uploads) and the
   dialogs `pickFile()` and `pickFolder()` (with `DriveHost` once in the page), the same in every app.
+- The system's Back, through Chrome's own button: with one thing over another, the second Back left the page (the step put back after
+  the first was skipped, there having been no press since). `useBack` now keeps a step for each thing open, put there as it opens. `held` may be a number,
+  where each Back goes one back (folders gone into: how deep). `DriveView` gives its own.
+- `useBack` is on for every touch screen, whatever its width and whatever `on` says: an app's `held` shouldn't ask for a narrow screen
+  either. A list whose picked row says what's shown (a sidebar) gives `useList` `back: false`, or Back never leaves the page. An open
+  listbox (a Select) closes with Back too.
+- `ScrollArea`'s `sideways` has the slim bar along its bottom, not the browser's.
+- `DriveView` shows a folder's size where the server says it.
 
 **Tools**
 - `tools/stage`: the release's four files made from the branch checked out, in `~/.cache/csw-studio/stage/corecat/<branch>/`, to try

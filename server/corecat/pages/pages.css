@@ -105,7 +105,6 @@ dd { margin: 0; overflow-wrap: anywhere; }
 code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
 .foot { color: var(--muted); font-size: 12px; text-align: center; }
 .foot a { color: inherit; }
-@media (max-width: 640px) { .hide-narrow { display: none; } }
 .steps { margin: 12px 0 0; padding-left: 20px; }
 .manual { color: var(--muted); font-size: 13px; }
 .gh-mark { display: inline-block; width: 1em; height: 1em; margin-right: .3em; vertical-align: -.14em; background: currentColor;
@@ -226,8 +225,9 @@ dialog.modal .row { justify-content: flex-end; }
 .pick-add:disabled { opacity: .5; }
 .pick .avatar { width: 30px; height: 30px; font-size: 13px; }
 .pick-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.pick-id { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (nothing is cut on the server's pages: a name, a device, an address longer than its room goes on under itself: client/test/e2e_pages.py) */
+.pick-name { overflow-wrap: anywhere; font-weight: 600; }
+.pick-id { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .pick-mark { flex: none; width: 18px; height: 18px; color: var(--accent); }
 .pick-add { color: var(--muted); }
 .pick-add .avatar { background: transparent; border: 1.5px dashed var(--border); color: var(--muted); font-size: 17px; font-weight: 400; }
@@ -393,12 +393,12 @@ dd > * { min-width: 0; overflow-wrap: anywhere; }
 .choose-row:hover:not(:disabled) { background: var(--hover); transition-duration: .05s; }
 .choose-row:disabled { cursor: default; }
 .choose-row.out { opacity: .4; }
-.choose-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choose-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .choose-out { font-size: 12.5px; color: var(--muted); transition: color .16s ease; }
 .choose-row:hover:not(:disabled) .choose-out { color: var(--danger); }
 
 /* the account page's heading: the name, to click and change in place (a pencil shows under the pointer) */
-.name-edit { cursor: text; border-radius: 6px; margin: 0 -6px 2px; padding: 0 6px; transition: background-color .16s ease; display: block; width: calc(100% + 12px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; padding-right: 30px; }
+.name-edit { cursor: text; border-radius: 6px; margin: 0 -6px 2px; padding: 0 6px; transition: background-color .16s ease; display: block; width: calc(100% + 12px); overflow-wrap: anywhere; position: relative; padding-right: 30px; }
 .name-edit:hover { background: var(--hover); transition-duration: .05s; }
 .name-edit::after {
   content: ''; position: absolute; right: 8px; top: 50%; translate: 0 -50%; width: 14px; height: 14px; background: var(--muted); opacity: 0; transition: opacity .16s ease;
@@ -513,20 +513,22 @@ dd.crossfade > * { grid-area: 1 / 1; }
 .ts-note { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); }
 .ts-note p { margin: 0; flex: 1; min-width: 200px; }
 
-/* the users' rows: the name, the username and its chips on one line, in the row's middle; the date on one line */
+/* the users' rows: the name, the username and its chips on one line where there's room, else on as many as they need; the date on one line */
 #users .pic { width: 32px; padding-right: 4px; } /* (a little room before the name) */
 #users td.pic { border-bottom: 0; box-shadow: inset 0 -1px 0 var(--border); }
 /* (the names' column: as wide as its widest row (see fitNames), giving way only when there's no room) */
 #users td.user { position: relative; width: var(--names-full, 200px); min-width: var(--names, 120px); height: 49px; vertical-align: middle; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--border); }
-#users .user-line { display: flex; align-items: center; min-width: 0; contain: inline-size; } /* (its words don't widen the column: the column's width is set, see fitNames) */
-#users .who { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; white-space: nowrap; }
-#users .who > * { flex: none; white-space: pre; }
-#users .who > b.cut { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* (only the name gives way; the ID stays whole) */
-#users .tag { flex: none; line-height: 18px; }
+#users .user-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; contain: inline-size; } /* (its words don't widen the column: the column's width is set, see fitNames) */
+#users .who { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .3em; white-space: normal; }
+#users .who > * { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+#users.measuring :is(.user-line, .who) { flex-wrap: nowrap; }
+#users.measuring .who > * { flex: none; white-space: nowrap; } /* (how wide each would be on one line: see fitNames) */
+#users .tag { flex: none; line-height: 18px; margin-left: 0; }
+#users .tag.ghost { position: absolute; } /* (not there: no line of its own kept for it) */
 #users td { position: relative; }
 th > span { display: inline-block; } /* (a column head, to slide as its column moves) */ /* (what was there fades where it stood, over the cell: see ghost in admin.js) */
 #users [data-f="seen"] { display: inline-block; } /* (to slide, as the name before it grows or shrinks) */
-#users td.hide-narrow { min-width: 90px; white-space: nowrap; } /* (just after the names, the room left over its own; one line: the names give way instead) */
+#users td.seen { min-width: 90px; white-space: nowrap; } /* (just after the names, the room left over its own; one line: the names go on under themselves instead) */
 
 /* the security record: a row a happening (when, what, whose, from where); failures in red */
 .ev-head { margin-bottom: 8px; gap: 8px; }
@@ -548,7 +550,7 @@ th > span { display: inline-block; } /* (a column head, to slide as its column m
 .event { display: grid; grid-template-columns: 150px minmax(120px, 1fr) minmax(100px, .8fr) minmax(140px, 1fr); gap: 12px; align-items: start; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; } /* (each column from the top of the row, however many lines one takes) */
 .event:last-child { border-bottom: 0; }
 .event.bad .ev-what { color: var(--danger); }
-.ev-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-where { min-width: 0; overflow-wrap: anywhere; }
 /* a day's heading: the rows under it that day's */
 .ev-day { padding: 12px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); } /* (its rows straight under it, no line between) */
 .ev-day:first-child { padding-top: 2px; }
@@ -559,15 +561,14 @@ th > span { display: inline-block; } /* (a column head, to slide as its column m
 .ev-count { display: inline-block; margin-left: 5px; padding: 0 6px; border-radius: 99px; background: var(--hover); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* the admin page's: when (the time), whose (photo, name, username), what, from where */
 #events .event, #ev-cols { grid-template-columns: 76px minmax(100px, .8fr) minmax(150px, 1.5fr) minmax(100px, .8fr) minmax(100px, .9fr) minmax(84px, .7fr); gap: 12px; line-height: 22px; }
-.ev-device, .ev-ip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ev-device, .ev-ip, .ev-what { min-width: 0; overflow-wrap: anywhere; }
 /* the record's column heads: as the rows lay out, quieter */
 #ev-cols { padding: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
 #ev-cols[hidden] { display: none; }
 #ev-cols + .events > .ev-day:first-child { padding-top: 8px; } /* (a line as tall as a photo: each column's first line level with the others') */
-.ev-who { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.ev-who { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
 .ev-who .avatar { flex: none; width: 22px; height: 22px; font-size: 11px; }
-.ev-who .ev-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.ev-who .muted { flex: none; }
+.ev-who .ev-name, .ev-who .muted { min-width: 0; overflow-wrap: anywhere; }
 .ev-when { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* which to show: all, or one kind, or what went wrong (chips; the chosen in the accent) */
 .ev-show { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
@@ -580,9 +581,9 @@ th > span { display: inline-block; } /* (a column head, to slide as its column m
 .ev-here { margin-left: 8px; font-size: 11px; padding: 0 6px; line-height: 16px; background: color-mix(in srgb, var(--accent) 16%, var(--panel)); color: var(--accent); }
 @media (max-width: 700px) {
   /* (narrow: the time and whose on a line, what under it, from where under that) */
-  #events .event { grid-template-columns: auto 1fr; row-gap: 2px; column-gap: 10px; }
-  #events .ev-what { grid-column: 1 / -1; }
-  #events .ev-target:empty { display: none; }
+  #events .event { grid-template-columns: max-content minmax(0, 1fr); row-gap: 2px; column-gap: 10px; }
+  #events :is(.ev-what, .ev-target, .ev-device, .ev-ip) { grid-column: 1 / -1; }
+  #events :is(.ev-target, .ev-device, .ev-ip):empty { display: none; }
   #ev-cols { display: none; }
 }
 
@@ -685,7 +686,7 @@ select:hover { border-color: color-mix(in srgb, var(--border), var(--text) 18%);
 .link-crumbs { margin-bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .link-list { list-style: none; margin: 14px 0 0; padding: 0; border-top: 1px solid var(--border); }
 .link-item { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); min-height: 44px; }
-.link-item .link-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.link-item .link-name { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; }
 
 /* the admin's storage: an account's quota, picked, and its GB beside it */
 .store-pick { flex-wrap: nowrap; justify-content: flex-end; }
@@ -714,7 +715,7 @@ select:hover { border-color: color-mix(in srgb, var(--border), var(--text) 18%);
   background: color-mix(in srgb, var(--app-color) 16%, transparent); color: var(--app-color); font-weight: 700; font-size: 14px; }
 .app-icon.has-logo { border-radius: 0; background: var(--app-color); -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
 .app-what { display: flex; flex-direction: column; min-width: 0; flex: 1; text-align: left; }
-.app-what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-what > * { overflow-wrap: anywhere; }
 .app-name { font-weight: 600; }
 .app-card .btn { flex: none; }
 /* (the Apps label beside its cards: at the top, level with the first row's names; the upkeep's button apart from the accounts above) */
@@ -738,8 +739,14 @@ dd:has(> .app-grid) { align-self: start; }
   dt:first-of-type { margin-top: 0; }
   dd { min-height: 0; padding: 2px 0; }
   dt:has(+ dd > .app-grid) { padding-top: 0; }
-  /* (the users: the name's line, then its role and its menu, the last seen gone (as already)) */
+  /* (the users: the name and its menu, then when last seen and its role under them) */
   #users tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 36px; align-items: center; column-gap: 8px; } /* (the ⋮ column kept where a row has none) */
+  #users td.user { grid-column: 2 / 4; width: auto; min-width: 0; height: auto; }
+  #users tr:not(.pw-row) td.act:last-child { grid-area: 1 / 4; }
+  #users td.seen { grid-area: 2 / 2; white-space: normal; padding-top: 2px; }
+  #users td.seen::before { content: attr(data-label) ' · '; }
+  #users td.act:nth-child(4) { grid-area: 2 / 3 / auto / 5; padding-top: 2px; }
+  #users .pw-row td[colspan] { grid-column: 2 / -1; }
   #users tr { border-bottom: 1px solid var(--border); padding: 4px 0; }
   #users td { padding-left: 0; padding-right: 0; border: 0; box-shadow: none !important; height: auto; width: auto; min-width: 0; }
   thead { display: none; }
@@ -774,3 +781,7 @@ dd:has(> .app-grid) { align-self: start; }
 .disk-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
 .disk .tag { margin: 0; }
 #store-move-form { margin-bottom: 16px; }
+
+/* (a table's cells: a long name, hub or address goes on under itself, the buttons beside it kept whole) */
+td:not(.act) { overflow-wrap: anywhere; }
+td .btn, td .seg { overflow-wrap: normal; }

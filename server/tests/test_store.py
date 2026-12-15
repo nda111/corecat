@@ -295,6 +295,47 @@ check(json.loads(st.db.one('select blocks from store_objects where id = ?', got[
 lk = st.ingest(ann['id'], 'pdfcat', b'CCVAULT1 sealed', 'v1.sealedname', locked=True, name_locked=True)
 check(lk['locked'] is True and lk['name_locked'] is True and raises(lambda: read(Who(ben, 'pdfcat'), lk['id']), 404) is True, 'locked, name and all: kept as it came, its own')
 
+# ---------- a folder's size ----------
+def size_of(w, folder, name):
+    return next((x.get('size') for x in st.marks(w, st.list(w, folder)['nodes']) if x['name'] == name), 'not there')
+
+
+big = st.mkdir(drive, None, 'Sized')
+deep = st.mkdir(drive, big['id'], 'Deep')
+st.mkdir(drive, big['id'], 'Empty')
+s1 = upload(drive, os.urandom(700), 'a.bin', parent=big['id'])
+s2 = upload(drive, os.urandom(300), 'b.bin', parent=deep['id'])
+check((size_of(drive, None, 'Sized'), size_of(drive, big['id'], 'Deep'), size_of(drive, big['id'], 'Empty')) == (1000, 300, 0), "a folder's size: the files in it at any depth; an empty one 0")
+check(st.list(drive, big['id'])['folder']['size'] == 1000, '...and of the folder listed')
+again = os.urandom(450)
+bl, parts = cut(again)
+u = st.begin(drive, replace=s2['id'], size=450, sha256=hashlib.sha256(again).hexdigest(), blocks=bl)
+st.put_block(drive, u['upload'], bl[0][0], parts[0])
+st.finish(drive, u['upload'])
+check(size_of(drive, None, 'Sized') == 1150, 'a new version: only the file as it is now')
+st.trash(drive, deep['id'])
+check(size_of(drive, None, 'Sized') == 700, "in the trash: not counted in the folders above")
+check([x['size'] for x in st.marks(drive, st.trashed(drive)) if x['id'] == deep['id']] == [450], '...the folder in the trash still says its own')
+st.restore(drive, deep['id'])
+check(size_of(drive, None, 'Sized') == 1150, 'restored: counted again')
+st.share(drive, big['id'], ben['id'], 'viewer')
+check([x['size'] for x in st.marks(ben_drive, st.shared_with(ben_drive)) if x['id'] == big['id']] == [1150] and size_of(ben_drive, big['id'], 'Deep') == 450, 'shared: its size for those it is shared with too')
+told.clear()
+st.move(drive, s2['id'], st.root(ann['id'], 'files')['id'])
+check(size_of(drive, None, 'Sized') == 700 and any(ben['id'] in uids for uids, _ in told), 'moved out: smaller, and those it is shared with are told')
+looks = Who(ann, 'pdfcat', picks=True)
+check(size_of(looks, st.root(ann['id'], 'files')['id'], 'Sized') is None, "an app that only looks through My files isn't told")
+many = st.mkdir(drive, None, 'Many')
+with db.lock:
+    for i in range(200):
+        fid = st.mkdir(drive, many['id'], f'f{i}')['id']
+        db.conn.executemany("insert into store_nodes (id, account, space, parent, kind, name, object, made, changed) values (?, ?, 'files', ?, 'file', ?, ?, 0, 0)",
+                            [(f'many{i}-{j}', ann['id'], fid, f'{j}.bin', s1['object']) for j in range(100)])
+t0 = time.time()
+got = st.sizes(drive, st.list(drive, many['id'])['nodes'])
+took = time.time() - t0
+check(set(got.values()) == {70000} and len(got) == 200 and took < 1, f'200 folders of 20,000 files: {took * 1000:.0f} ms')
+
 # ---------- its disk away: nothing written elsewhere, nothing taken for damaged ----------
 from corecat.storage.blocks import MARK, StoreAway  # noqa: E402
 check(blocks.marked and (blocks.root / MARK).is_file(), 'moved: its folder has its mark')
