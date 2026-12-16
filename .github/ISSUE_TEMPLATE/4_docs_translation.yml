@@ -1,0 +1,44 @@
+name: Words, translation or documentation
+description: A wrong or unclear text, in the app or in the docs, in English or Korean
+title: '[Docs] '
+labels:
+  - documentation
+body:
+  - type: markdown
+    attributes:
+      value: Please write in English or Korean. / 영어나 한국어로 편하게 써 주세요.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Where is it?
+      options:
+        - In the code or its README
+        - In the README
+        - In the release notes
+        - Somewhere else
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options:
+        - English
+        - Korean (한국어)
+        - Both
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What does it say now?
+      description: Copy it, or add a link or a picture.
+    validations:
+      required: true
+  - type: textarea
+    id: better
+    attributes:
+      label: What should it say?
+      description: Or what's unclear about it.
+    validations:
+      required: true

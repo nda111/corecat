@@ -1,0 +1,104 @@
+name: Crash or lost data
+description: It crashes, freezes, won't start, or something you saved is gone
+title: '[Crash] '
+labels:
+  - bug
+  - crash
+body:
+  - type: markdown
+    attributes:
+      value: |-
+        Sorry about that. Please write in English or Korean. / 영어나 한국어로 편하게 써 주세요.
+
+
+
+        Issues are public. Please leave out passwords, server addresses, e-mail addresses, and anything private in pictures or files.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What happens?
+      multiple: true
+      options:
+        - It throws or exits
+        - It hangs
+        - It uses more and more memory
+        - Data is lost or corrupted
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: What is it about?
+      options:
+        - Server core (corecat-server)
+        - Client (@corecat/client)
+        - UI (@corecat/ui)
+        - Extension kit (@corecat/extension)
+        - The file window (@corecat/ui/drive)
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What were you doing just before?
+      description: Every detail helps, such as the last thing pressed.
+    validations:
+      required: true
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often?
+      options:
+        - Every time
+        - Often
+        - Now and then
+        - Once so far
+    validations:
+      required: true
+  - type: textarea
+    id: since
+    attributes:
+      label: Since when?
+      description: After an update, a setting changed, or a larger amount of data than usual? How much data is there, roughly?
+    validations:
+      required: false
+  - type: textarea
+    id: lost
+    attributes:
+      label: 'If data is missing: what, and when did you last see it?'
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: corecat's version or commit, and the package.
+      placeholder: e.g. @corecat/ui 1.5.2
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Where it runs
+      description: Python or Node version, operating system, browser.
+      placeholder: e.g. Python 3.12, Ubuntu 24.04, Chrome 145
+    validations:
+      required: false
+  - type: textarea
+    id: log
+    attributes:
+      label: Log or error messages
+      description: The whole traceback or console output. It's shown as code, so no need for backticks.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked through [the open and closed issues](https://github.com/nda111/corecat/issues?q=is%3Aissue) and didn't find this.
+          required: true
+        - label: Nothing private is in what I wrote or attached.
+          required: true

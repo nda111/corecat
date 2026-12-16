@@ -1,0 +1,17 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem
+    url: https://github.com/nda111/corecat/security/advisories/new
+    about: Please report it privately here, not in a public issue.
+  - name: About tabcat
+    url: https://github.com/nda111/tabcat/issues/new/choose
+    about: The tab manager
+  - name: About pdfcat
+    url: https://github.com/nda111/pdfcat/issues/new/choose
+    about: The PDF editor and viewer
+  - name: About bibcat
+    url: https://github.com/nda111/bibcat/issues/new/choose
+    about: The reference manager
+  - name: About hubcat
+    url: https://github.com/nda111/hubcat/issues/new/choose
+    about: 'The server and the hub: installing, accounts, connecting'
