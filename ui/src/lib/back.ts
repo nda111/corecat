@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 
 // On a touch screen of any width (a phone, a tablet, an unfolded Fold), the system's Back closes what's over the page (a dialog or a
 // menu, the drawer, a tool in hand, what's picked) before it leaves the app.
@@ -38,7 +38,7 @@ const NOWHERE = 600
  *  It's looked again after a moment, before the page is left */
 const JUST_LIFTED = 400, LOOK_AGAIN = 250
 
-type Holder = { held: number; close: () => void; since: number }
+type Holder = { held: number; close: () => void; since: number; within?: RefObject<Element | null> }
 const holders = new Set<Holder>()
 let ignore = 0 // (our own Back: its popstate isn't the user's)
 let order = 0
@@ -71,7 +71,10 @@ function sync() {
 }
 const check = () => requestAnimationFrame(sync)
 function closeTop() {
-  if (over()) {
+  // (something of a dialog's own, in the one on top: folders gone into in it. That first, then the dialog)
+  const top = [...document.querySelectorAll(OVER)].at(-1), inside = top && heldOnes().filter((h) => h.within?.current && top.contains(h.within.current)).sort((a, b) => b.since - a.since)[0]
+  if (inside) inside.close()
+  else if (over()) {
     // (as Escape would: the dialog or the menu on top)
     const target = document.activeElement ?? document.body
     target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))
@@ -173,11 +176,12 @@ function join(h: Holder) {
 export const touchScreen = () => matchMedia('(pointer: coarse)').matches
 
 /** `on`: whether this is wanted without a touch screen too (a narrow window, say): on one it always is, whatever is given; `held`: something of the page's own is over it (the drawer, a tool), or how many Backs it takes
- *  where each goes one back (folders gone into: how deep), as each needs a step of its own; `close`: closes that, or goes one back */
-export function useBack(on: boolean, held: boolean | number, close: () => void) {
+ *  where each goes one back (folders gone into: how deep), as each needs a step of its own; `close`: closes that, or goes one back;
+ *  `within`: what it's of, for what may be in a dialog: there it goes before the dialog closes (else a dialog is closed first) */
+export function useBack(on: boolean, held: boolean | number, close: () => void, within?: RefObject<Element | null>) {
   const wanted = on || touchScreen()
   // (in layout effects: what's drawn open is held as it's drawn, not in a free moment after it)
-  const me = useRef<Holder>({ held: 0, close, since: 0 })
+  const me = useRef<Holder>({ held: 0, close, since: 0, within })
   useLayoutEffect(() => { me.current.close = close })
   useLayoutEffect(() => {
     if (wanted) return join(me.current)

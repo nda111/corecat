@@ -3,9 +3,8 @@
 import { flushSync } from 'react-dom'
 import { easeOutSoft, stillNow, transitions } from '../motion'
 
-const rows = (scroller: HTMLElement) => [...scroller.querySelectorAll<HTMLElement>('[data-drive-node]:not(.corecat-lifted)')]
+const rows = (scroller: HTMLElement) => [...scroller.querySelectorAll<HTMLElement>('[data-drive-node]:not(.corecat-lifted, [data-leaving])')]
 const going = new WeakMap<HTMLElement, Animation>()
-const drawn = new Set<HTMLElement>()
 let latest = 0
 
 /** The first row seen whole, from the top: its key */
@@ -14,8 +13,9 @@ export function firstInSight(scroller: HTMLElement): string | null {
   return rows(scroller).find((el) => el.getBoundingClientRect().top >= top - 1)?.dataset.key ?? null
 }
 
-/** `change` done at once (React drawn with it). `to`: the key of the one it's about; `comes`: it's new, and fades in where it is */
-export function arrange(scroller: HTMLElement, change: () => void, { to, comes }: { to?: string; comes?: boolean } = {}) {
+/** `change` done at once (React drawn with it). `to`: the key of the one it's about; `comes`: it's new, and fades in where it is; `look`:
+ *  what's in the rows now in sight drawn (the long list's) */
+export function arrange(scroller: HTMLElement, change: () => void, { to, comes, look }: { to?: string; comes?: boolean; look?: () => void } = {}) {
   const at = scroller.scrollTop, view = scroller.getBoundingClientRect(), me = ++latest
   const before = new Map(rows(scroller).map((el) => [el, el.getBoundingClientRect()]))
   // (the browser would scroll to keep what's under the new one where it was)
@@ -25,22 +25,19 @@ export function arrange(scroller: HTMLElement, change: () => void, { to, comes }
   for (const el of all) { going.get(el)?.cancel(); going.delete(el) }
   scroller.scrollTop = at
   if (one) {
-    // (with a little of what's next to it, where there's room. Rows never seen yet are as high as they were guessed to be
-    // (content-visibility): those round its place are drawn first, and looked again)
-    for (let turn = 0; turn < 8; turn++) {
-      const r = one.getBoundingClientRect(), room = comes ? 0 : Math.max(0, Math.min(r.height, (view.height - r.height) / 2))
+    // (with a little of what's next to it, where there's room. Rows out of sight are as high as they were last, or thought to be: once
+    // those round its place are drawn, looked again)
+    for (let turn = 0; turn < 4; turn++) {
+      const r = one.getBoundingClientRect(), room = comes ? 0 : Math.max(0, Math.min(r.height, (view.height - r.height) / 2)), was = scroller.scrollTop
       if (r.top < view.top) scroller.scrollTop += r.top - view.top - room
       else if (r.bottom > view.bottom) scroller.scrollTop += r.bottom - view.bottom + room
-      const near = all.filter((el) => { if (drawn.has(el)) return false; const x = el.getBoundingClientRect(); return x.bottom > view.top - view.height && x.top < view.bottom + view.height })
-      if (!near.length) break
-      for (const el of near) { el.style.contentVisibility = 'visible'; drawn.add(el) }
+      look?.()
+      if (scroller.scrollTop === was) break
     }
   }
   const done = () => {
     if (me !== latest) return
     scroller.style.overflowAnchor = ''
-    for (const el of drawn) el.style.contentVisibility = ''
-    drawn.clear()
   }
   if (stillNow()) return void requestAnimationFrame(done)
   const seen = (r: DOMRect) => r.bottom > view.top && r.top < view.bottom

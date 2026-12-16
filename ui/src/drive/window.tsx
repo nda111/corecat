@@ -3,7 +3,7 @@
 //
 //   <Dialog open={open} onOpenChange={…}><DriveWindow><DialogHeader><DriveTitle>Open from dbcat</DriveTitle></DialogHeader> <DriveView … /> …
 import { cn } from 'cn'
-import type { ComponentProps, ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react'
 import { DialogContent, DialogTitle } from '../components/dialog'
 import { DBCAT, Themed } from '../lib/themed'
 
@@ -16,14 +16,38 @@ export function DbcatLogo({ className }: { className?: string }) {
   )
 }
 
-export function DriveWindow({ onEscapeKeyDown, children, ...props }: ComponentProps<typeof DialogContent>) {
+/** On a touch screen, the room the keyboard leaves: the window stays within what's seen (its list gets smaller, its buttons stay in
+ *  sight). Given to it as --seen (px high) and --seen-at (px from the top) */
+function useSeen() {
+  const at = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const view = window.visualViewport
+    if (!view || !matchMedia('(pointer: coarse)').matches) return
+    const look = () => {
+      const el = at.current?.closest<HTMLElement>('[data-slot=dialog-content]'), up = innerHeight - view.height > 80
+      if (!el) return
+      el.style.setProperty('--seen', up ? `${view.height}px` : '100dvh')
+      el.style.setProperty('--seen-at', up ? `${view.offsetTop}px` : '0px')
+    }
+    look()
+    for (const type of ['resize', 'scroll']) view.addEventListener(type, look)
+    return () => { for (const type of ['resize', 'scroll']) view.removeEventListener(type, look) }
+  }, [])
+  return at
+}
+
+export function DriveWindow({ onEscapeKeyDown, className, children, ...props }: ComponentProps<typeof DialogContent>) {
+  const seen = useSeen()
   return (
     <Themed value={DBCAT}>
-      <DialogContent {...props} onEscapeKeyDown={(e) => {
-        // (an Escape in the search, or in a name being changed, is that box's)
-        if ((e.target as Element | null)?.closest?.('[data-escapes]')) e.preventDefault()
-        else onEscapeKeyDown?.(e)
-      }}>{children}</DialogContent>
+      <DialogContent {...props} className={cn('top-[calc(var(--seen-at,0px)+var(--seen,100dvh)/2)] max-h-[calc(var(--seen,100dvh)-1rem)] pointer-coarse:gap-3 pointer-coarse:p-4', className)} onEscapeKeyDown={(e) => {
+        // (an Escape in the search, or in a name being changed, is that box's; with something looked for, that's cleared first)
+        const target = e.target as Element | null, view = seen.current?.closest('[role=dialog]')?.querySelector('[data-drive-view]')
+        if (target?.closest?.('[data-escapes]')) return e.preventDefault()
+        onEscapeKeyDown?.(e)
+        if (e.defaultPrevented || !view) return
+        if (!view.dispatchEvent(new CustomEvent('corecat-drive-escape', { cancelable: true }))) e.preventDefault()
+      }}><span ref={seen} hidden />{children}</DialogContent>
     </Themed>
   )
 }

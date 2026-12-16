@@ -534,7 +534,7 @@ function Demo() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode>{params.has('cards') ? <CardsDemo count={+params.get('long')!} heavy={params.has('heavy')} /> : params.get('long') ? <LongDemo count={+params.get('long')!} grid={params.has('grid')} narrow={params.has('narrow')} /> : <Demo />}</StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode>{params.get('only') === 'drive' ? <div className="p-3"><Drive /></div> : params.has('cards') ? <CardsDemo count={+params.get('long')!} heavy={params.has('heavy')} /> : params.get('long') ? <LongDemo count={+params.get('long')!} grid={params.has('grid')} narrow={params.has('narrow')} /> : <Demo />}</StrictMode>)
 
 // (a right-click menu whose choice takes away the row it was opened on: the menu goes with it, nothing of it left in the page)
 function RemovableRows() {

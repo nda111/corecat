@@ -95,6 +95,11 @@ with sync_playwright() as p:
             got = [ev(STATE)]
             while len(got) < len(want) and got[-1] != 'left': got.append(back())
             check(got == want, f'{w}x{h}: {name}, then Back each time ({" > ".join(x or "nothing open" for x in got)})')
+        # (the window on My files: a folder gone into in it at a time, then the window)
+        fresh(); ev("history.replaceState(history.state, '', '?here')"); touch('#drive-file', rest=1.2); PATH = "[...document.querySelectorAll('#drive-pick [data-drive-path] button')].at(-1)?.textContent ?? (location.search.includes('here') ? 'closed' : 'left')"
+        touch('#drive-pick [data-drive-place=here] [data-drive-node=Papers]', rest=1); touch('#drive-pick [data-drive-place=here] [data-drive-node^="A rather"]', rest=1); got = [ev(PATH)]
+        for _ in range(3): back(); time.sleep(.9); got.append(ev(PATH))
+        check(got == ['A rather long name for a folder of old things', 'Papers', 'My files', 'closed'], f'{w}x{h}: folders gone into in the window on My files, then Back each time ({" > ".join(map(str, got))})')
         # (closed by itself, not by Back: nothing of it left in the history; and again after a Back)
         fresh(); pick(); back(); pick()
         got = [ev(STATE), back(), back()]

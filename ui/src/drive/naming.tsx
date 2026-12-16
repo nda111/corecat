@@ -13,9 +13,17 @@ export const MAX_NAME = 255
 const BAD = /[\/\\\u0000-\u001f\u007f]/
 export const badName = (name: string) => name.length > MAX_NAME || BAD.test(name) || name === '.' || name === '..'
 
+/** Its row in sight in its own list (scrollIntoView would move the page the list is in too, under what's being measured) */
+function inSight(el: HTMLElement) {
+  const row = el.closest('[data-key]')?.getBoundingClientRect(), list = el.closest<HTMLElement>('[data-scroller]'), view = list?.getBoundingClientRect()
+  if (!row || !list || !view) return
+  if (row.top < view.top) list.scrollTop += row.top - view.top
+  else if (row.bottom > view.bottom) list.scrollTop += row.bottom - view.bottom
+}
+
 /** `naming`: its box is open. `onName`: the new name (kept: the box goes; a string: why not, and it stays); `onEnd`: as it was */
-export function Name({ text, file, naming, label, className, center, onName, onEnd, children }: {
-  text: string; file: boolean; naming: boolean; label: string; className?: string; center?: boolean
+export function Name({ text, shown, file, naming, label, className, center, onName, onEnd, children }: {
+  text: string; /** as it's shown, if not just that (what was looked for marked) */ shown?: ReactNode; file: boolean; naming: boolean; label: string; className?: string; center?: boolean
   onName: (name: string, how: 'enter' | 'left') => Promise<string | null>; onEnd: () => void; /** after the name, on its line */ children?: ReactNode
 }) {
   const [draft, setDraft] = useState(text), [why, setWhy] = useState<string | null>(null), [busy, setBusy] = useState(false)
@@ -43,9 +51,9 @@ export function Name({ text, file, naming, label, className, center, onName, onE
     const dot = file ? text.lastIndexOf('.') : -1
     el.setSelectionRange(0, dot > 0 ? dot : text.length)
     el.scrollLeft = 0
-    el.closest('[data-key]')?.scrollIntoView({ block: 'nearest' })
+    inSight(el)
   }, [naming])
-  useEffect(() => { if (why) field.current?.closest('[data-key]')?.scrollIntoView({ block: 'nearest' }) }, [why])
+  useEffect(() => { if (why) inSight(field.current!) }, [why])
   const keep = async (how: 'enter' | 'left') => {
     if (busy || over.current) return
     const name = draft.trim()
@@ -79,7 +87,7 @@ export function Name({ text, file, naming, label, className, center, onName, onE
               className={cn('relative w-full min-w-0 bg-transparent p-0 [font:inherit] [letter-spacing:inherit] outline-none', center && 'text-center')} />
           ) : (
             <span data-drive-name className={cn('relative truncate', center && 'text-center')}>
-              {change ? <ChangingText keeps="letters" text={change.on ? change.to : change.from} /> : text}
+              {change ? <ChangingText keeps="letters" text={change.on ? change.to : change.from} /> : shown ?? text}
             </span>
           )}
         </span>
@@ -89,3 +97,8 @@ export function Name({ text, file, naming, label, className, center, onName, onE
     </span>
   )
 }
+
+/** Where a name's ending begins ('.pdf'), or its end: what's before it is what one writes over */
+export const stemOf = (name: string) => { const dot = name.lastIndexOf('.'); return dot > 0 && name.length - dot <= 8 ? dot : name.length }
+/** A long name cut in the middle: its beginning and its ending both seen */
+export const cut = (name: string, most = 22) => (name.length <= most ? name : `${name.slice(0, Math.ceil(most * 0.6)).trimEnd()}…${name.slice(-Math.floor(most * 0.3)).trimStart()}`)
