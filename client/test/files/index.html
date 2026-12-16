@@ -16,6 +16,7 @@ const PIECE = 64 << 20
 Object.assign(f, {
   files,
   ready: () => hub.ready({ hub: `http://hub.csw.localhost:${location.port}`, wait: 2500 }),
+  zeros: (name, n) => { kept[name] = new File([new Uint8Array(n)], name, { type: 'application/octet-stream' }); return n },
   make: (name, n) => { kept[name] = new File([random(n)], name, { type: 'application/octet-stream' }); return n },
   upload: async (name, o = {}) => {
     const sent = []

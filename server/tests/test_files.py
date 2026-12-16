@@ -84,6 +84,11 @@ check(boss.get(f"/api/dbcat/store/{f['id']}").json()['name'] == 'paper.pdf', 'th
 big = os.urandom(10)
 r = boss.post('/api/bibcat/store/uploads', json={'name': 'x', 'size': 9 * 1024 * 1024, 'blocks': [['a' * 64, 9 * 1024 * 1024]]})
 check(r.status_code == 400, 'a block said to be over 8 MB: refused')
+full = os.urandom(8 * 1024 * 1024 + 40)
+fh = hashlib.sha256(full).hexdigest()
+r = boss.post('/api/bibcat/store/uploads', json={'name': 'sealed', 'name_locked': True, 'size': len(full), 'locked': True, 'blocks': [[fh, len(full)]]})
+ok = r.status_code == 200 and boss.put(f"/api/bibcat/store/uploads/{r.json()['upload']}/blocks/{fh}", content=full).status_code == 200 and boss.post(f"/api/bibcat/store/uploads/{r.json()['upload']}/done", json={}).status_code == 200
+check(ok, 'a whole block of 8 MB, locked (some bytes longer): taken')
 u = boss.post('/api/bibcat/store/uploads', json={'name': 'x', 'size': 10, 'blocks': cut(big)[0]}).json()
 check(boss.put(f"/api/bibcat/store/uploads/{u['upload']}/blocks/{cut(big)[0][0][0]}", content=os.urandom(9 * 1024 * 1024),
                headers={'Content-Type': 'application/octet-stream'}).status_code == 413, 'a body over 8 MB: 413')

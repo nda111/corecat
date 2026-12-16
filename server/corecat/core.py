@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from . import auth, tailscale
 from .limits import *  # noqa: F401,F403
+from .storage.blocks import MAX_BLOCK
 
 
 def make(app, config, db, plugins) -> SimpleNamespace:
@@ -275,7 +276,7 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         if re.match(r'^/api/[^/]+/store/uploads$', path):
             return MAX_STORE_BEGIN
         if re.match(r'^/api/[^/]+/store/uploads/[^/]+/blocks/[^/]+$', path):
-            return 8 * 1024 * 1024 + 1024  # (a block of the store: 8 MB at most, see storage/blocks.py)
+            return MAX_BLOCK
         return plugins.limit_for(path) or MAX_BODY  # (an app's route may take more: see plugin.Routes)
 
     def weight(raw) -> int:

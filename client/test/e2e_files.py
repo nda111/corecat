@@ -149,6 +149,10 @@ try:
         nm = f(X, "f.names('Holiday photos 사진.jpg')")
         check(nm['back'] == 'Holiday photos 사진.jpg' and 'Holiday' not in nm['sealed'], 'a name locked and opened again')
 
+        # (blocks as big as they're cut: nothing in it to cut at, so each is the 8 MB there may be, and locked, some bytes more)
+        f(X, f"f.zeros('even.bin', {20 * MB})"); n = f(X, "f.vaultLocked('even.bin')")['node']; o = f(X, f"f.openLocked('{n.get('id')}')") if n.get('id') else {}
+        check(n.get('locked') is True and o.get('sha') == f(X, f"f.sha('even.bin', 0, {20 * MB})"), f"a file cut into whole blocks of 8 MB, locked: sent, and opened the same ({n.get('error', n.get('size'))})")
+
         # ---------- a link, opened by anyone: its page ----------
         token = f(X, 'f.linked()')
         L = browser.new_context(accept_downloads=True).new_page()  # (no account, no hub: someone sent the link)

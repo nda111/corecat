@@ -9,7 +9,9 @@ import re
 import secrets
 from pathlib import Path
 
-MAX_BLOCK = 8 * 1024 * 1024   # (the largest block taken: a request of one block stays small, through the hub and the guard)
+# (the largest block taken: a request of one block stays small, through the hub and the guard. A file is cut into 8 MB at most; locked in
+# the browser, each block is a little longer: its mark, its nonce, its tag (40 bytes: client/src/files/lock.ts; an app's own seal, some more))
+MAX_BLOCK = 8 * 1024 * 1024 + 1024
 HASH = re.compile(r'^[0-9a-f]{64}$')
 
 
