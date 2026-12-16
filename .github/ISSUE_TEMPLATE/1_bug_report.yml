@@ -1,0 +1,86 @@
+name: Bug report
+description: Something doesn't work as it should
+title: '[Bug] '
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |-
+        Thank you for helping corecat get better. Please write in English or Korean. / 영어나 한국어로 편하게 써 주세요.
+
+        If it crashed, froze, or lost data, please use **Crash or lost data** instead.
+
+        Issues are public. Please leave out passwords, server addresses, e-mail addresses, and anything private in pictures or files.
+  - type: dropdown
+    id: part
+    attributes:
+      label: What is it about?
+      options:
+        - Server core (corecat-server)
+        - Client (@corecat/client)
+        - UI (@corecat/ui)
+        - Extension kit (@corecat/extension)
+        - The file window (@corecat/ui/drive)
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect instead?
+      placeholder: e.g. useList's Shift+click picks one row too many after sorting.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: Step by step, from opening it.
+      placeholder: |-
+        1. Open …
+        2. Press …
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: corecat's version or commit, and the package.
+      placeholder: e.g. @corecat/ui 1.5.2
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Where it runs
+      description: Python or Node version, operating system, browser.
+      placeholder: e.g. Python 3.12, Ubuntu 24.04, Chrome 145
+    validations:
+      required: false
+  - type: textarea
+    id: shots
+    attributes:
+      label: Screenshots or a recording
+      description: Drag them in here. Please cover anything private.
+    validations:
+      required: false
+  - type: textarea
+    id: log
+    attributes:
+      label: Log or error messages
+      description: The whole traceback or console output. It's shown as code, so no need for backticks.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked through [the open and closed issues](https://github.com/nda111/corecat/issues?q=is%3Aissue) and didn't find this.
+          required: true
+        - label: Nothing private is in what I wrote or attached.
+          required: true

@@ -1,0 +1,38 @@
+name: Question
+description: How to do something with corecat
+title: '[Question] '
+labels:
+  - question
+body:
+  - type: markdown
+    attributes:
+      value: |-
+        Please write in English or Korean. / 영어나 한국어로 편하게 써 주세요. The [README](https://github.com/nda111/corecat#readme) may have the answer already.
+
+        Issues are public. Please leave out passwords, server addresses, e-mail addresses, and anything private in pictures or files.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Version, browser and device
+      description: If it matters.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked through [the open and closed issues](https://github.com/nda111/corecat/issues?q=is%3Aissue) and didn't find this.
+          required: true
