@@ -17,6 +17,11 @@ Storage for files, on the server: any size, shared between the apps and with oth
 - Each account has 5 GB, unless the admin changes it. Files moved in by a plugin count, but aren't refused; an account over its quota
   after that can't add more until there's room, or more quota.
 - Two packages more on the server, Pillow and pypdfium2, for the small pictures of files.
+- The server's files become readable by its own user only: its data folder, the database and its backups, the store. Another program
+  that read them as another user (a backup job, say) needs to run as the server's user. A folder that holds other things too keeps its
+  mode.
+- The first account is made at `http://localhost:<port>` on the server's computer, or at an address known for the server's
+  (`public_url`, its name on the tailnet or the local network). Behind a proxy of one's own, say `public_url` first.
 
 **corecat-server**
 - Storage, at `/api/<app>/store`:
@@ -37,7 +42,18 @@ Storage for files, on the server: any size, shared between the apps and with oth
   disk while the server runs. With that disk not connected, files wait and nothing is taken for lost.
 - The admin page fits a phone, its apps are cards with their logos, and the server's pages cut no long name or address short.
 - A refusal by the server's guard (too many requests, say) can be read by the page that asked, rather than seem an unreachable server.
-- For a plugin: the hook `store_ready`, `store.ingest` to put a file in, `App(color=...)` for the look of its links' page.
+- From a security review before this release:
+  - A person's file is never run as a page at the server's address: only pictures, sound, video, PDFs and texts are shown, all else is
+    a download, each with headers that let it load and run nothing.
+  - A file is got by its bytes, not by their hash: one that names a block is told it's there only if it can read it already.
+  - In a folder shared to edit, only the owner locks files, and an editor moves things only within it. Addresses of files end at once
+    when the share or the link is taken back. A suspended account's links open nothing.
+  - Wrong passwords are slowed for each account and each link too, not only for each address.
+  - Quotas hold for uploads sent together. A body that would take too much memory is refused before it's read, and nothing more is
+    synced with under 256 MB of disk free.
+  - The server's own site never sends anyone on to another site.
+- For a plugin: `store.hold` (room for files it keeps itself) and `corecat.served.file_answer` (how to send a person's file);
+  the hook `store_ready`, `store.ingest` to put a file in, `App(color=...)` for the look of its links' page.
 
 **@corecat/client**
 - `@corecat/client/files`: the storage from an app's page. Uploads with progress, signed addresses (10 minutes) read straight from the

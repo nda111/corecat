@@ -91,7 +91,10 @@ MB = 1 << 20
 static = subprocess.Popen([sys.executable, '-m', 'http.server', str(STATIC), '--bind', '127.0.0.1'], cwd=HERE / 'dist', stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 server = start_server()
 try:
-    urllib.request.urlopen(urllib.request.Request(f'{SRV}/api/core/setup', data=json.dumps({'username': 'boss', 'password': 'correct horse'}).encode(), headers={'Content-Type': 'application/json'}))
+    made = urllib.request.urlopen(urllib.request.Request(f'{SRV}/api/core/setup', data=json.dumps({'username': 'boss', 'password': 'correct horse'}).encode(), headers={'Content-Type': 'application/json'}))
+    # (room for the file over 5 GB below: one over the account's quota is refused as it begins, however little of it is new)
+    urllib.request.urlopen(urllib.request.Request(f'{SRV}/api/core/admin/users/1/quota', method='PUT', data=json.dumps({'quota': 20 << 30}).encode(),
+                                                  headers={'Content-Type': 'application/json', 'Cookie': '; '.join(c.split(';')[0] for c in made.headers.get_all('Set-Cookie'))}))
     with sync_playwright() as p:
         browser = launch(p)
         X = open_app(browser.new_context())

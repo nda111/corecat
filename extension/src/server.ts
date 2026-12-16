@@ -4,7 +4,7 @@
 // server knows the apps' extensions: corecat's routes/connect.py). It keeps it in storage.local, and asks the server itself (the server's
 // host allowed for it, that one only, as it's connected).
 //
-//   await connectServer('gh-desk.tailc37c06.ts.net:10010', 'pdfcat')   from a click (the host permission is asked then)
+//   await connectServer('desk.example.ts.net:10010', 'pdfcat')   from a click (the host permission is asked then)
 //   const r = await serverApi('GET', '/api/pdfcat/...')                 { status, body }
 //   await serverUpload('/api/bibcat/files/<sha256>', blob, { onProgress })   a file, as it is; serverDownload(path, { onProgress }): a Blob
 //   onServerChange((c) => ...)  ·  serverConnection()  ·  await disconnectServer()

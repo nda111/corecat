@@ -123,7 +123,8 @@ def find_uv() -> str | None:
 
 
 def _run(cmd: list[str], what: str):
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+    # (what's installed is read by whoever runs it, not only by who installed it: not the server's own umask, see private.py)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=900, **({'umask': 0o022} if os.name == 'posix' else {}))
     if r.returncode:
         out = (r.stderr or r.stdout).strip()
         raise RuntimeError(out.splitlines()[-1] if out else f'{what} failed')

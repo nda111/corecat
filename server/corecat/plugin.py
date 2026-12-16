@@ -27,6 +27,10 @@ A route's handler names what it needs among its parameters, and gets it:
   db       the database
 Any other parameter is the path's, or the query's, as FastAPI has it.
 
+An app that takes or serves files of a person's in routes of its own (since corecat 1.6.0):
+  core.store.hold(user['id'], size, also=bytes)   room for them, held while they're written (StoreError 507: none; see storage/store.py)
+  corecat.served.file_answer(type, name)          the type and headers to send them with, so nothing uploaded runs at the server's address
+
 An app's plugin may carry its web app's build (App(..., web=Path(__file__).parent / 'web'); framed=True: those pages may be framed by
 any page, a file: one too, as pdfcat's viewer is by its extension): its pages at the server's own
 site, when the server's admin turns that on (see site.py). Without it, the app opens at <app>.ghyeok.com only.

@@ -43,6 +43,7 @@ def install(c):
     tickets = c.tickets
     user_of = c.user_of
     with_password = c.with_password
+    pace, pace_of = c.pace, c.pace_of
 
     # ---------- the API: signing in ----------
 
@@ -65,6 +66,8 @@ def install(c):
             raise HTTPException(409, 'there are accounts already')
         if not allowed(request, config.setup_from):
             raise HTTPException(403, 'set the server up from the computer it runs on')
+        if not await c.setup_here(request):
+            raise HTTPException(403, f'open http://localhost:{config.port} on the computer the server runs on')
         name, pw = data.get('username', ''), data.get('password', '')
         if not auth.valid_username(name) or not auth.valid_password(pw):
             raise HTTPException(400, 'bad username or password')
@@ -77,7 +80,7 @@ def install(c):
         data = await body(request)
         who = client(request)
         tried = str(data.get('username', ''))[:40]
-        if throttle.blocked(who):
+        if throttle.blocked(who) or not pace_of(request, tried):
             log('login_locked', request, user=db.one('select * from users where username = ?', tried), tried=tried)
             raise HTTPException(429, 'too many tries: wait a few minutes')
         u = db.one('select * from users where username = ?', tried)
@@ -90,6 +93,7 @@ def install(c):
                 u = db.one('select * from users where id = ?', u['id'])
         if not u or not auth.check_password(pw, u['password']):
             throttle.failed(who)
+            pace.wrong(tried, who)
             # (the username tried kept apart from the account: no account at all, the account stays empty)
             log('login_fail', request, user=u, tried=tried, detail='' if u else 'unknown')
             raise HTTPException(401, 'wrong username or password')

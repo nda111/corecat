@@ -121,3 +121,58 @@ class Throttle:
 
     def clear(self, key):
         self.seen.pop(key, None)
+
+
+class Pace:
+    """Wrong passwords for one thing (a link, an account), from wherever they come, past what Throttle sees (each address for itself):
+    `each` in `window` seconds from one address, then that address waits; and past `free` in a day for the thing, however many addresses
+    ask, one try every so many seconds (`steps`: up to so many wrong, so long apart). It's a slower pace, never a lock: whoever has the
+    password gets in by trying again; an address it came right from before isn't held to the pace at all. In memory: forgotten on restart"""
+
+    def __init__(self, each=10, window=600, free=30, steps=((None, 5),)):
+        self.each, self.free, self.steps = each, free, steps
+        self.from_one = Throttle(lambda: (each, window))
+        self.days, self.last, self.known = {}, {}, {}
+
+    def _wrong(self, key) -> int:
+        now = time.time()
+        d = [t for t in self.days.get(key, ()) if now - t < 86400]
+        if d:
+            self.days[key] = d
+        else:
+            self.days.pop(key, None)
+        return len(d)
+
+    def may(self, key, ip) -> bool:
+        """May it be tried now? (Asked once a try: a turn taken)"""
+        if self.from_one.blocked((key, ip)):
+            return False
+        n = self._wrong(key)
+        if n < self.free or ip in self.known.get(key, ()):
+            return True
+        apart, now = next((gap for upto, gap in self.steps if upto is None or n < upto), 0), time.time()
+        if now - self.last.get(key, 0) < apart:
+            return False
+        self.last[key] = now
+        return True
+
+    def wrong(self, key, ip):
+        self.from_one.failed((key, ip))
+        d = self.days.setdefault(key, [])
+        d.append(time.time())
+        del d[:-1000]
+        if len(self.days) > 10000:  # (things asked of long ago forgotten)
+            for k in list(self.days):
+                self._wrong(k)
+        if len(self.last) > 10000:
+            self.last = {k: t for k, t in self.last.items() if time.time() - t < 3600}
+
+    def right(self, key, ip):
+        """It was right: this address isn't a guesser's"""
+        self.from_one.clear((key, ip))
+        k = self.known.setdefault(key, [])
+        if ip not in k:
+            k.append(ip)
+            del k[:-50]
+        if len(self.known) > 10000:
+            self.known.clear()

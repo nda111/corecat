@@ -4,6 +4,11 @@ from pathlib import Path
 PAGES = Path(__file__).parent / 'pages'
 MAX_BODY = 64 * 1024              # (the API's bodies: names, passwords, settings)
 MAX_SYNC_BODY = 32 * 1024 * 1024  # (sync's: a whole copy of someone's data at most (bibcat's library the largest))
+MAX_SYNC_OPS = 16 * 1024 * 1024   # (changes sent at once: 500 at most, as the pages send them)
+MAX_UNZIP = 100                   # (how many times its size a gzipped body may unpack to, past 1 MB: real data is 5 to 20)
+MAX_JSON = 320 * 1024 * 1024      # (what a body's JSON may take in memory, as reckoned before it's read: see core.weight)
+LARGE = 1024 * 1024               # (a body past this: two at a time from one address)
+SYNC_FLOOR = 256 * 1024 * 1024    # (free disk below which nothing more is synced: a full disk stops the server for everyone)
 MAIL_KEEP_DAYS = 30               # (mail put away: kept this long, for undoing)
 MAX_MAIL_BODY = 8 * 1024 * 1024   # (mail an app carries: what's sent, references with their notes, say)
 MAX_MAIL_NOTE = 2000              # (the sender's note with it, letters)

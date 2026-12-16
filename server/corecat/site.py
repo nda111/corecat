@@ -19,7 +19,7 @@ build's own, as at *.ghyeok.com."""
 import mimetypes
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
@@ -181,7 +181,9 @@ def serve(root: Path, path: str, query: str, extra: dict) -> Response:
         return PlainTextResponse('not here', 404, headers=extra)
     if target.is_dir():
         if path and not path.endswith('/'):
-            return RedirectResponse(path + '/' + (f'?{query}' if query else ''), 308, headers=extra)
+            # (the folder found, not the path as asked: `//elsewhere%2f..` would be sent on to another site)
+            at = '/' if target == root else '/' + quote(target.relative_to(root).as_posix()) + '/'
+            return RedirectResponse(at + (f'?{query}' if query else ''), 308, headers=extra)
         target = target / 'index.html'
     elif not target.exists() and not Path(rel).suffix and (target.with_suffix('.html')).is_file():
         target = target.with_suffix('.html')  # (/privacy for privacy.html, as static hosts do)

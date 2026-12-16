@@ -5,14 +5,19 @@ import asyncio
 import ipaddress
 import json
 import re
+import shutil
 import time
 from collections import deque
+from pathlib import Path
 from types import SimpleNamespace
 
+from urllib.parse import urlsplit
+
 from fastapi import HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 
-from . import auth
+from . import auth, tailscale
 from .limits import *  # noqa: F401,F403
 
 
@@ -43,6 +48,18 @@ def make(app, config, db, plugins) -> SimpleNamespace:
     tickets: dict[str, tuple] = {}  # (two-step sign-ins half done: ticket -> (user id, until when, kept signed in, wrong codes); see login)
     TICKET_TRIES = 5
     throttle = auth.Throttle(lambda: (int(db.setting('login_tries')), int(db.setting('login_lock_minutes')) * 60))
+
+    # (and by the account asked for, from however many addresses: past 20 wrong in a day, one try every 5 seconds from an address the
+    # account isn't known to have signed in from)
+    pace = auth.Pace(each=1000, window=600, free=20)
+
+    def pace_of(request, username) -> bool:
+        """May this account's password be tried from here now?"""
+        who = client(request)
+        if db.one('select 1 from sessions s join users u on u.id = s.user_id where u.username = ? and s.ip = ?', username, who) or \
+                db.one("select 1 from events where username = ? and ip = ? and kind = 'login_ok'", username, who):
+            return not throttle.blocked(who)
+        return pace.may(username, who)
 
     # ---------- who is asking ----------
 
@@ -248,6 +265,8 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         return set_accounts(JSONResponse({'ok': True}), request, [token] + [t for t, _ in rest[:auth.MAX_ACCOUNTS - 1]], keep)
 
     def limit_for(path: str) -> int:
+        if re.match(r'^/api/[^/]+/sync/(shares/[^/]+/)?ops$', path):
+            return MAX_SYNC_OPS
         if re.match(r'^/api/[^/]+/sync/', path):
             return MAX_SYNC_BODY
         if re.match(r'^/api/[^/]+/mail/send$', path):
@@ -258,7 +277,32 @@ def make(app, config, db, plugins) -> SimpleNamespace:
             return 8 * 1024 * 1024 + 1024  # (a block of the store: 8 MB at most, see storage/blocks.py)
         return plugins.limit_for(path) or MAX_BODY  # (an app's route may take more: see plugin.Routes)
 
+    def weight(raw) -> int:
+        """About how much memory this JSON takes once read, at most: a short text can make millions of small things, each far larger than
+        its few letters (32 MB of "[],[],..." takes 800)"""
+        return 232 * raw.count(b'{') + 64 * raw.count(b'[') + 60 * raw.count(b',') + len(raw)
+
+    SYNCED = re.compile(r'^/api/[^/]+/(sync|mail|shares?)(/|$)')
+    large: dict = {}  # (address -> its two turns at large bodies, and how many have or wait for one)
+
     async def body(request: Request) -> dict:
+        # (sync, shares and mail go into the database, which no quota holds: not onto a disk almost full)
+        if SYNCED.match(request.url.path) and shutil.disk_usage(Path(db.path).parent).free < SYNC_FLOOR:
+            raise HTTPException(507, 'the server is low on disk space')
+        who = client(request)
+        sem, n = large.get(who) or (asyncio.Semaphore(2), 0)
+        large[who], has = (sem, n + 1), []
+        try:
+            return await read_body(request, sem, has)
+        finally:
+            if has:
+                sem.release()
+            sem, n = large[who]
+            large[who] = (sem, n - 1)
+            if n <= 1:
+                large.pop(who, None)
+
+    async def read_body(request: Request, sem, has: list) -> dict:
         # (JSON only: a form posted from another site can't send it, nor the cookie's SameSite=Lax POST;
         # and small: read only up to MAX_BODY (sync: MAX_SYNC_BODY), however it's sent)
         if request.headers.get('content-type', '').split(';')[0] != 'application/json':
@@ -271,6 +315,9 @@ def make(app, config, db, plugins) -> SimpleNamespace:
             raw += chunk
             if len(raw) > limit:
                 raise HTTPException(413, 'too large')
+            if len(raw) > LARGE and not has:
+                await sem.acquire()
+                has.append(True)
         # (sent gzipped, as the extension does with what's big: unpacked, but never past the limit, however small
         # it came: a "zip bomb" stops there)
         if request.headers.get('content-encoding', '').strip().lower() == 'gzip':
@@ -280,11 +327,12 @@ def make(app, config, db, plugins) -> SimpleNamespace:
                 out = unzip.decompress(bytes(raw), limit + 1)
             except zlib.error:
                 raise HTTPException(400, 'bad gzip')
-            if len(out) > limit or unzip.unconsumed_tail:
+            if len(out) > limit or unzip.unconsumed_tail or len(out) > max(LARGE, MAX_UNZIP * len(raw)):
                 raise HTTPException(413, 'too large')
             raw = out
+        if len(raw) > LARGE and weight(raw) > MAX_JSON:
+            raise HTTPException(413, 'too many things in it')
         try:
-            import json
             data = json.loads(raw or b'{}')
         except Exception:
             raise HTTPException(400, 'bad JSON')
@@ -304,6 +352,25 @@ def make(app, config, db, plugins) -> SimpleNamespace:
             return any(ip in ipaddress.ip_network(n, strict=False) for n in networks)
         except ValueError:
             return False
+
+    async def setup_here(request: Request) -> bool:
+        """Is the first account being made at an address that's really this server's? A website may have its own name point to this computer
+        (DNS rebinding), and a page of it, open in this computer's browser, would then be let in as the person. Such a name is a public one:
+        localhost, an address in numbers, a name with no dot (a computer's on the local network, a container's), *.local, the server's
+        public_url and its name on the tailnet are none of it"""
+        host = request.headers.get('host', '').strip().lower()
+        host = host[1:host.find(']')] if host.startswith('[') else host.rsplit(':', 1)[0] if host.rpartition(':')[2].isdigit() else host
+        host = host.rstrip('.')
+        try:
+            ipaddress.ip_address(host)
+            return True
+        except ValueError:
+            pass
+        if host and '.' not in host or host.endswith(('.localhost', '.local')):
+            return True
+        if config.public_url and host == (urlsplit(config.public_url).hostname or '').lower():
+            return True
+        return host.endswith('.ts.net') and host == ((await run_in_threadpool(tailscale.status, config.port, config.tailscale_port)).get('name') or '').lower()
 
     # ---------- guarding it ----------
     # Against floods: each address gets so many API calls a minute (signing in has its own, stricter limit:
@@ -397,9 +464,10 @@ def make(app, config, db, plugins) -> SimpleNamespace:
     async def with_password(request: Request):
         u = need_user(request)
         who = client(request)
-        if throttle.blocked(who):
+        if throttle.blocked(who) or not pace_of(request, u['username']):
             raise HTTPException(429, 'too many tries: wait a few minutes')
         if not auth.check_password(str((await body(request)).get('password', '')), u['password']):
+            pace.wrong(u['username'], who)
             throttle.failed(who)  # (as a failed sign-in: else a borrowed session could guess it fast)
             log('password_wrong', request, user=u)
             raise HTTPException(403, 'the current password is wrong')

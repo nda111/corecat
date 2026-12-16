@@ -10,7 +10,7 @@ import { serverFetch } from './server'
 const b64url = (bytes: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const random = (n = 32) => b64url(crypto.getRandomValues(new Uint8Array(n)))
 
-/** An address as typed (`gh-desk.tailc37c06.ts.net:10000`, with or without https://) as the server's origin; throws if it's none */
+/** An address as typed (`desk.example.ts.net:10000`, with or without https://) as the server's origin; throws if it's none */
 export function serverOrigin(typed: string): string {
   const a = typed.trim()
   const u = new URL(/^https?:\/\//i.test(a) ? a : `https://${a}`)

@@ -48,9 +48,9 @@ async function open() {
   try {
     n = await ask('GET', '', undefined, path.length ? `?path=${path.map((p) => p.id).join('/')}` : '');
   } catch (e) {
-    if (e.status === 401) {
+    if (e.status === 401 || e.status === 429) {
       show('ask');
-      if (password) say($('#pw-msg'), t('linkPwWrong'), 'error');
+      if (password) say($('#pw-msg'), t(e.status === 429 ? 'linkPwWait' : 'linkPwWrong'), 'error');
       $('#pw').focus();
     } else if (e.status === 404) show('gone');
     else { show('shown'); say($('#msg'), e.message, 'error'); }

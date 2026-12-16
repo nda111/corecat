@@ -849,15 +849,15 @@ check(t.status_code == 200 and t.json() == {'servers': []} and t.headers.get('ac
 from corecat import tailscale as TS
 real = (TS.status, TS.peers)
 TS.peers = lambda: []
-TS.status = lambda port, https_port=443: {'installed': True, 'ips': ['100.72.85.21'], 'serving': False, 'url': None, 'name': 'gh-desk'}
-for host, want in (('127.0.0.1', []), ('0.0.0.0', ['http://100.72.85.21:8090'])):
+TS.status = lambda port, https_port=443: {'installed': True, 'ips': ['100.64.0.2'], 'serving': False, 'url': None, 'name': 'desk'}
+for host, want in (('127.0.0.1', []), ('0.0.0.0', ['http://100.64.0.2:8090'])):
     tapp = create_app(C.load(tempfile.mkdtemp(), host=host, port=8090), apps=APPS)
     got = [x['url'] for x in TestClient(tapp, client=('127.0.0.1', 1)).get('/api/core/explore/tailnet').json()['servers']]
     check(got == want, f'listening on {host}: itself in the tailnet list at {want or "no address"} ({got})')
-TS.status = lambda port, https_port=443: {'installed': True, 'ips': ['100.72.85.21'], 'serving': True, 'url': 'https://gh-desk.example.ts.net', 'name': 'gh-desk'}
+TS.status = lambda port, https_port=443: {'installed': True, 'ips': ['100.64.0.2'], 'serving': True, 'url': 'https://desk.example.ts.net', 'name': 'desk'}
 tapp = create_app(C.load(tempfile.mkdtemp(), host='127.0.0.1', port=8090), apps=APPS)
 got = [x['url'] for x in TestClient(tapp, client=('127.0.0.1', 1)).get('/api/core/explore/tailnet').json()['servers']]
-check(got == ['https://gh-desk.example.ts.net'], f'served over HTTPS by Tailscale: at that address ({got})')
+check(got == ['https://desk.example.ts.net'], f'served over HTTPS by Tailscale: at that address ({got})')
 TS.status, TS.peers = real
 # another computer of the tailnet with its server at its HTTPS port 10000 (other apps at 443), or its usual port
 import io, urllib.request as UR

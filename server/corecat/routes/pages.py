@@ -103,10 +103,15 @@ def install(c):
         return page('login.html', request)
 
     @app.get('/setup')
-    def setup_page(request: Request):
+    async def setup_page(request: Request):
         if not no_users():
             return RedirectResponse('/login')
-        return page('setup.html', request) if allowed(request, config.setup_from) else page('setup-elsewhere.html', request)
+        if not allowed(request, config.setup_from):
+            return page('setup-elsewhere.html', request)
+        if not await c.setup_here(request):  # (this computer, but not at an address known for the server's: where to open it)
+            r = html('setup-elsewhere.html', request).replace('data-text="setupHereText"', f'data-text="setupLocalText" data-local="http://localhost:{config.port}"')
+            return HTMLResponse(r, headers={**NO_STORE, 'Content-Security-Policy': PAGE_CSP})
+        return page('setup.html', request)
 
     @app.get('/account')
     def account_page(request: Request):

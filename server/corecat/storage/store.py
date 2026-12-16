@@ -18,6 +18,7 @@ import re
 import secrets
 import time
 
+from .. import served
 from .blocks import BlockError, MAX_BLOCK, StoreAway
 from .uses import Uses
 
@@ -30,6 +31,12 @@ DEFAULTS = {
     'store_versions_days': '30',
 }
 UPLOAD_HOURS = 24
+MOST_FILE = 1 << 40                     # (one file: 1 TB, where the account has no quota to say less)
+SMALL = 256 * 1024                      # (a file's blocks are this big at least, on the whole (browsers cut 1 to 8 MB), but for FREE_BLOCKS)
+FREE_BLOCKS = 64
+MOST_UPLOADS = 300                      # (begun and not done, an account: past it, those left an hour are let go of, else no more)
+MOST_LISTS = 64 * 1024 * 1024           # (and what their lists of blocks take in the database, in all)
+LIVELY = 600                            # (seconds: an upload with no block for so long no longer counts in what's promised)
 NAME_MAX = 255
 SEALED_MAX = 2048                       # (a sealed name: base64 text of the sealed bytes)
 BAD_NAME = re.compile(r'[\x00-\x1f/\\]')
@@ -70,6 +77,47 @@ def check_name(name, locked: bool) -> str:
     return name
 
 
+class Hold:
+    """Room held for what's being written (Store.hold)"""
+    STEP = 8 * 1024 * 1024
+
+    def __init__(self, store, uid, size, also):
+        self.store, self.uid, self.also, self.size = store, uid, also, 0
+        self._more(max(0, size))
+
+    def _more(self, n):
+        s = self.store
+        with s.db.lock:
+            s._room(self.uid, n, self.also)
+            s._holding[self.uid] = s._holding.get(self.uid, 0) + n
+            self.size += n
+
+    def upto(self, size: int):
+        """`size` bytes in all now: held, if they aren't yet"""
+        if size <= self.size:
+            return
+        try:
+            self._more(size - self.size + self.STEP)  # (a step ahead: not asked anew at every few bytes)
+        except StoreError:
+            self._more(size - self.size)
+
+    def let_go(self):
+        s = self.store
+        with s.db.lock:
+            left = s._holding.get(self.uid, 0) - self.size
+            self.size = 0
+            if left > 0:
+                s._holding[self.uid] = left
+            else:
+                s._holding.pop(self.uid, None)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.let_go()
+
+
 class Store(Uses):
     def __init__(self, db, blocks, notify=None):
         self.db, self.blocks = db, blocks
@@ -79,6 +127,13 @@ class Store(Uses):
         self.pickers = set()  # (the apps whose files are the person's (App(picks=True), storage/uses.py))
         self.apps = set()  # (the names of the apps here: their folders in AppData)
         self.made = None  # (told of each new object (its row, its name): routes/files.py makes its picture in the background)
+        self._holding = {}  # (account -> bytes held for what's being written now: see hold)
+        # (wrong passwords of links: 10 in ten minutes from an address; past 30 in a day for one link, whoever asks, one try at a time)
+        from ..auth import Pace
+        self.link_pace = Pace(each=10, window=600, free=30, steps=((100, 5), (300, 20), (None, 60)))
+        self._salt, self._right = secrets.token_bytes(16), {}
+        self._going = {}  # (upload -> [account, bytes still to come, when last heard of]: what uploads under way are promised)
+        self._sent = {}  # (who sent it, through which app, into whose account -> {hash: when}: see _known)
         for k, v in DEFAULTS.items():
             if db.one('select 1 from settings where key = ?', k) is None:
                 db.set_setting(k, v)
@@ -104,13 +159,31 @@ class Store(Uses):
         trash = self.db.one("select count(*) n from store_nodes where account = ? and trashed is not null", uid)['n']
         return {'used': self.used(uid), 'quota': q, 'spaces': spaces, 'trashed': trash}
 
-    def _room(self, uid: int, more: int):
-        """Room for `more` bytes: the account's quota, and the disk's floor"""
-        q = self.quota(uid)
-        if q >= 0 and self.used(uid) + more > q:
+    def _room(self, uid: int, more: int, also: int = 0):
+        """Room for `more` bytes: the account's quota, and the disk's floor, with what's held for what's being written now"""
+        q, held = self.quota(uid), self._holding
+        if q >= 0 and self.used(uid) + also + held.get(uid, 0) + more > q:
             raise StoreError(507, 'over the account\'s storage quota')
-        if self.blocks.free() - more < self.setting('store_floor'):
+        if self.blocks.free() - sum(held.values()) - more < self.setting('store_floor'):
             raise StoreError(507, 'the server is low on disk space')
+
+    def hold(self, uid: int, size: int = 0, also: int = 0) -> 'Hold':
+        """Room for `size` bytes about to be written for this account, held till the `with` ends, so several at once can't each take the
+        same free room. StoreError 507: none. For the apps' plugins too, for files they keep themselves:
+
+            with core.store.hold(uid, content_length, also=what_the_plugin_keeps) as room:
+                ... room.upto(size_so_far)        (more than was said, or nothing was: asked again; 507 if there's none)
+
+        `also`: bytes the account has outside the storage that aren't in it as well. A plugin that keeps a copy of its own beside the
+        storage's leaves those out: they're counted in the storage already, and would be twice"""
+        return Hold(self, int(uid), int(size), int(also))
+
+    def _promised(self, uid: int) -> int:
+        """What the account's uploads under way are still to send (those heard of lately)"""
+        now = time.time()
+        for k in [k for k, v in list(self._going.items()) if now - v[2] > LIVELY]:
+            self._going.pop(k, None)
+        return sum(v[1] for v in list(self._going.values()) if v[0] == uid)
 
     # ---------- the tree ----------
     def root(self, uid: int, space: str) -> dict:
@@ -197,6 +270,11 @@ class Store(Uses):
         if not who.drive:
             self.db.run("insert or ignore into store_grants (node, app, mode, at) values (?, ?, 'write', ?)", nid, who.app, time.time())
 
+    def _owners_lock(self, who: Who, account: int, *locked):
+        """Locking is the owner's alone, with their vault: locked by an editor, the owner couldn't open it, and its plain versions go"""
+        if account != who.uid and any(locked):
+            raise StoreError(403, 'only its owner locks it')
+
     # ---------- changes ----------
     def changed(self, uid: int, kind: str, nid: str):
         with self.db.lock:
@@ -232,6 +310,8 @@ class Store(Uses):
             o = self.db.one('select size, type, locked, sha256, about from store_objects where id = ?', n['object'])
             out |= {'size': o['size'], 'type': o['type'], 'locked': bool(o['locked']), 'sha256': o['sha256'], 'object': n['object'],
                     'versions': self.db.one('select count(*) n from store_versions where node = ?', n['id'])['n']}
+            if not o['locked'] and served.shown(o['type']):
+                out['opens'] = True  # (the browser shows it, opened at its address: see served.py; else it's a download)
             if o['locked'] and o['about']:
                 out['about'] = o['about']  # (what it was locked as: the vault opens it with that, in any app)
             if self.thumbs:
@@ -295,6 +375,7 @@ class Store(Uses):
 
     def mkdir(self, who: Who, parent: str | None, name: str, name_locked=False, conflict='fail') -> dict:
         p = self.place(who, parent)
+        self._owners_lock(who, p['account'], name_locked)
         with self.db.lock:
             name = self._free_name(p['id'], check_name(name, name_locked), name_locked, conflict)
             now, nid = time.time(), _id()
@@ -309,6 +390,7 @@ class Store(Uses):
         if not n['parent']:
             raise StoreError(400, "a space's root keeps its name")
         self._only_its_own(who, n)
+        self._owners_lock(who, n['account'], name_locked, n['name_locked'])
         with self.db.lock:
             name = self._free_name(n['parent'], check_name(name, name_locked), name_locked, 'fail', but=n['id'])
             self.db.run('update store_nodes set name = ?, name_locked = ?, changed = ? where id = ?', name, int(bool(name_locked)), time.time(), n['id'])
@@ -327,6 +409,8 @@ class Store(Uses):
             raise StoreError(400, "to another account's folder: copy it instead")
         if any(x['id'] == n['id'] for x in self.path(dest)):
             raise StoreError(400, 'not into itself')
+        if n['account'] != who.uid:
+            self._within_share(who, n, dest)
         before = self._sharers(n)
         with self.db.lock:
             name = self._free_name(dest['id'], n['name'], bool(n['name_locked']), conflict, but=n['id'])
@@ -337,6 +421,21 @@ class Store(Uses):
         # (those who had it through a folder it has left: that folder is smaller now)
         self._tell_sharers(before - self._sharers(self.node(n['id'])))
         return self.info(self.node(n['id']))
+
+    def _within_share(self, who: Who, n: dict, dest: dict):
+        """Another account's, moved by an editor: only about in the folder shared with them to edit, and never to where others (someone
+        else it's shared with, anyone with a link) would come to see it: that's its owner's to do"""
+        above, to = [x['id'] for x in self.path(n)[1:]], [x['id'] for x in self.path(dest)]
+        both = [x for x in above if x in to]
+        q = ','.join('?' * len(both))
+        mine = both and self.db.q(f"select node from store_shares where user_id = ? and role = 'editor' and (? or app = ?) and node in ({q})",
+                                  who.uid, int(who.drive), who.app, *both)
+        new = [x for x in to if x not in above]
+        q = ','.join('?' * len(new))
+        seen = new and (self.db.one(f'select 1 from store_links where node in ({q}) and (expires is null or expires > ?)', *new, time.time())
+                        or self._sharers(dest) - self._sharers(n))
+        if not mine or seen:
+            raise StoreError(403, 'only its owner moves it there')
 
     def _respace(self, nid: str, space: str):
         for c in self.db.q('select id from store_nodes where parent = ?', nid):
@@ -363,12 +462,10 @@ class Store(Uses):
         return self.info(self.node(cid))
 
     def _copy_across(self, who: Who, n: dict, o: dict, dest: dict, conflict: str) -> dict:
-        blocks = json.loads(o['blocks'])
-        self._room(dest['account'], sum(s for _, s in blocks))
-        for h, _ in blocks:
+        self._owners_lock(who, dest['account'], o['locked'], n['name_locked'])
+        for h in dict(json.loads(o['blocks'])):
             if not self.db.one('select 1 from store_blocks where account = ? and hash = ?', dest['account'], h):
-                self.blocks.put(dest['account'], h, self.blocks.get(o['account'], h))
-                self.db.run('insert or ignore into store_blocks (account, hash, size, at) values (?, ?, ?, ?)', dest['account'], h, len(self.blocks.get(dest['account'], h)), time.time())
+                self._keep(dest['account'], h, self.blocks.get(o['account'], h))
         with self.db.lock:
             cid, now = _id(), time.time()
             oid = self._object(dest['account'], o['size'], o['type'], o['sha256'], bool(o['locked']), o['blocks'], now, o['about'])
@@ -451,6 +548,7 @@ class Store(Uses):
         with self.db.lock:
             if not self.db.one('select 1 from store_versions where node = ? and object = ?', n['id'], object_id):
                 raise StoreError(404, 'no such version')
+            self._owners_lock(who, n['account'], self.db.one('select locked from store_objects where id = ?', object_id)['locked'])
             self._new_version(n, object_id)
         self.changed(n['account'], 'changed', n['id'])
         return self.info(self.node(n['id']))
@@ -483,6 +581,8 @@ class Store(Uses):
             raise StoreError(400, 'the blocks add up to another size')
         if sha256 is not None and not (isinstance(sha256, str) and re.match(r'^[0-9a-f]{64}$', sha256)):
             raise StoreError(400, 'sha256: of the whole, hex')
+        if size > MOST_FILE or len(blocks) > FREE_BLOCKS + size // SMALL:
+            raise StoreError(413, 'a file of 1 TB at most' if size > MOST_FILE else 'too many blocks for its size')
         if replace:
             n = self.need(who, replace, 'write')
             if n['kind'] != 'file':
@@ -498,15 +598,75 @@ class Store(Uses):
             p = self.place(who, parent)
             account, parent = p['account'], p['id']
             name = check_name(name, name_locked)
-        have = {r['hash'] for r in self.db.q(f"select hash from store_blocks where account = ? and hash in ({','.join('?' * len(blocks))})",
-                                              account, *[b[0] for b in blocks])} if blocks else set()
-        missing = sorted({b[0] for b in blocks} - have)
-        self._room(account, sum(s for h, s in {b[0]: b[1] for b in blocks}.items() if h in set(missing)))
+        self._owners_lock(who, account, locked, name_locked)
+        # (as a whole, over the quota: refused whatever of it is here already, or it would be read through at `finish` for nothing)
+        q = self.quota(account)
+        if q >= 0 and size > q:
+            raise StoreError(507, 'over the account\'s storage quota')
+        self._not_too_many(account, 80 * len(blocks))
+        sizes = {b[0]: b[1] for b in blocks}
+        missing = sorted(set(sizes) - self._known(who, account, sizes))
+        coming = sum(sizes[h] for h in missing)
         uid, now = _id(), time.time()
+        with self.db.lock:
+            self._room(account, self._promised(account) + coming)
+            self._going[uid] = [account, coming, now]
         self.db.run('insert into store_uploads (id, account, app, parent, replace, base, name, size, type, locked, sha256, blocks, at, expires) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                     uid, account, who.app, parent, replace, base, json.dumps({'name': name, 'name_locked': bool(name_locked), 'conflict': conflict, 'relabel': bool(replace) and relabel, 'about': str(about)[:300] if about and locked else None}),
-                    size, str(type)[:100], int(bool(locked)), sha256, json.dumps(blocks), now, now + UPLOAD_HOURS * 3600)
+                    size, served.kind(type) if type else '', int(bool(locked)), None if locked else sha256, json.dumps(blocks), now, now + UPLOAD_HOURS * 3600)
         return {'upload': uid, 'missing': missing}
+
+    def _not_too_many(self, account: int, more: int):
+        """So many uploads at once, and what their lists take: past that, those left for an hour let go of; still too many: 429"""
+        for again in (True, False):
+            n = self.db.one('select count(*) n, coalesce(sum(length(blocks)), 0) bytes from store_uploads where account = ?', account)
+            if n['n'] < MOST_UPLOADS and n['bytes'] + more <= MOST_LISTS:
+                return
+            if again:
+                now = time.time()
+                for u in self.db.q('select id from store_uploads where account = ? and at < ?', account, now - 3600):
+                    if now - self._going.get(u['id'], (0, 0, 0))[2] > 3600:
+                        self._drop(u['id'])
+        raise StoreError(429, 'too many uploads under way: let some finish first')
+
+    def _drop(self, upload_id: str):
+        self._going.pop(upload_id, None)
+        self.db.run('delete from store_uploads where id = ?', upload_id)
+
+    def _known(self, who: Who, account: int, hashes) -> set:
+        """Of these blocks, those the account has that the asker may count on: in a file it can read already, or sent by it (the bytes, and
+        checked) since the server started. Any other is asked for, whether it's there or not: a hash isn't a file, and whoever names one
+        must neither learn that the account has it nor get what it's of (an editor of a folder the owner's other files; an app another's)"""
+        hashes = json.dumps(list(hashes))
+        have = {r['hash'] for r in self.db.q('select hash from store_blocks where account = ? and hash in (select value from json_each(?))', account, hashes)}
+        if account == who.uid and who.drive or not have:
+            return have
+        known = have & set(self._sent.get((who.uid, who.app, account), ()))
+        left = have - known
+        while left:
+            part = list(left)[:500]
+            left -= set(part)
+            may: dict = {}
+            for r in self.db.q("""select distinct b.hash, n.node from store_object_blocks b join (select object, id node from store_nodes where account = ? and object is not null
+                                  union select v.object, v.node from store_versions v join store_nodes m on m.id = v.node where m.account = ?) n on n.object = b.object
+                                  where b.account = ? and b.hash in (select value from json_each(?))""", account, account, account, json.dumps(part)):
+                if r['hash'] in known:
+                    continue
+                if r['node'] not in may:
+                    n = self.node(r['node'])
+                    may[r['node']] = self.may(who, n) and (account == who.uid or not self.in_trash(n))
+                if may[r['node']]:
+                    known.add(r['hash'])
+        return known
+
+    def _keep(self, account: int, h: str, data: bytes):
+        """A block, kept for the account: its room held while it's written"""
+        if self.db.one('select 1 from store_blocks where account = ? and hash = ?', account, h):
+            self.blocks.put(account, h, data)  # (the bytes checked all the same; one that's gone from the disk, there again)
+            return
+        with self.hold(account, len(data)):
+            self.blocks.put(account, h, data)
+            self.db.run('insert or ignore into store_blocks (account, hash, size, at) values (?, ?, ?, ?)', account, h, len(data), time.time())
 
     def _upload(self, who: Who, upload_id: str) -> dict:
         u = self.db.one('select * from store_uploads where id = ?', str(upload_id))
@@ -528,20 +688,24 @@ class Store(Uses):
         if len(data) != wanted[h]:
             raise StoreError(400, 'not the size it was said to be')
         try:
-            self.blocks.put(u['account'], h, data)
+            self._keep(u['account'], h, data)
         except StoreAway:
             raise
         except BlockError as e:
             raise StoreError(400, str(e)) from None
-        self.db.run('insert or ignore into store_blocks (account, hash, size, at) values (?, ?, ?, ?)', u['account'], h, len(data), time.time())
+        sent = self._sent.setdefault((who.uid, who.app, u['account']), {})
+        new = h not in sent
+        sent[h] = time.time()
+        while len(sent) > 100_000:  # (the oldest forgotten: sent again, should they be wanted)
+            sent.pop(next(iter(sent)), None)
+        if (g := self._going.get(u['id'])):
+            g[1], g[2] = max(0, g[1] - (len(data) if new else 0)), time.time()
         return {'ok': True}
 
     def status(self, who: Who, upload_id: str) -> dict:
         u = self._upload(who, upload_id)
-        blocks = json.loads(u['blocks'])
-        have = {r['hash'] for r in self.db.q(f"select hash from store_blocks where account = ? and hash in ({','.join('?' * len(blocks))})",
-                                              u['account'], *[b[0] for b in blocks])} if blocks else set()
-        return {'upload': u['id'], 'missing': sorted({b[0] for b in blocks} - have), 'expires': u['expires']}
+        wanted = {b[0] for b in json.loads(u['blocks'])}
+        return {'upload': u['id'], 'missing': sorted(wanted - self._known(who, u['account'], wanted)), 'expires': u['expires']}
 
     def finish(self, who: Who, upload_id: str) -> dict:
         """The upload, made a file (or a new version of one): every block there, and an open file's whole hash as said"""
@@ -555,15 +719,18 @@ class Store(Uses):
             for h, _ in blocks:
                 whole.update(self.blocks.get(u['account'], h))
             if whole.hexdigest() != u['sha256']:
+                self._drop(u['id'])  # (never to be asked again: each time would read it all)
                 raise StoreError(400, 'the file is not what its hash says')
         meta = json.loads(u['name'])
+        self._owners_lock(who, u['account'], u['locked'], meta['name_locked'] and not u['replace'])
         with self.db.lock:
+            u = self._upload(who, upload_id)  # (asked twice at once: the other has made it)
             now = time.time()
             oid = self._object(u['account'], u['size'], u['type'], u['sha256'], bool(u['locked']), u['blocks'], now, meta.get('about'))
             if u['replace']:
                 n = self.node(u['replace'])
                 if u['base'] and n['object'] != u['base']:
-                    self.db.run('delete from store_uploads where id = ?', u['id'])
+                    self._drop(u['id'])
                     raise StoreError(409, 'changed meanwhile: a newer version is there')
                 self._new_version(n, oid)
                 if meta.get('relabel'):
@@ -578,7 +745,7 @@ class Store(Uses):
                             nid, u['account'], p['space'], p['id'], name, int(meta['name_locked']), oid, now, now)
                 if u['account'] == who.uid:
                     self._own(who, nid)
-            self.db.run('delete from store_uploads where id = ?', u['id'])
+            self._drop(u['id'])
         self.changed(u['account'], kind, nid)
         if self.made:
             self.made(oid, self.node(nid)['name'])
@@ -762,7 +929,9 @@ class Store(Uses):
         `replace`: a new version of that file, instead. `about`: what a locked one was locked as.
         An app whose files are the person's (App(picks=True)): a file of this content in My files already is that one, the app given it
         (no second file); else a new one in AppData/<app>. One another app alone had in its own folder there goes to AppData's top, both
-        apps' now (storage/uses.py)."""
+        apps' now (storage/uses.py).
+        It cuts and hashes the whole file (about 10 MB a second): from an `async` route, only on a thread (fastapi.concurrency's
+        run_in_threadpool), or every other request waits for it. A route that's a plain `def` is on one already."""
         from pathlib import Path
         from .chunk import blocks as cut
         user = self.db.one('select * from users where id = ?', uid)
@@ -872,26 +1041,43 @@ class Store(Uses):
         self.db.run('delete from store_links where id = ?', r['id'])
         return {'ok': True}
 
+    def _link(self, token: str) -> dict:
+        """A link that opens something now: not ended, its account not suspended. StoreError 404 else"""
+        r = self.db.one('select l.* from store_links l join users u on u.id = l.account where l.token = ? and u.disabled = 0', hashlib.sha256(str(token).encode()).hexdigest())
+        if not r or (r['expires'] is not None and r['expires'] < time.time()):
+            raise StoreError(404, 'no such link')
+        return r
+
     def link_node(self, token: str) -> dict:
         """The node a link is to, asked of nothing else (no password, not counted): which app's it is, for its page's look. StoreError
         404 if no such link, or ended"""
-        r = self.db.one('select * from store_links where token = ?', hashlib.sha256(str(token).encode()).hexdigest())
-        if not r or (r['expires'] is not None and r['expires'] < time.time()):
-            raise StoreError(404, 'no such link')
-        n = self.node(r['node'])
+        n = self.node(self._link(token)['node'])
         if self.in_trash(n):
             raise StoreError(404, 'no such link')
         return n
 
-    def opened(self, token: str, password: str | None = None, path: list | None = None) -> dict:
+    def opened(self, token: str, password: str | None = None, path: list | None = None, ip: str = '') -> dict:
         """What a link opens (a node row), and a node within it (`path`: ids from the link's folder down). StoreError 404: no such
-        link, expired, or its node in the trash; 401: a password asked, or wrong"""
+        link, expired, or its node in the trash; 401: a password asked, or wrong; 429: too many wrong ones, from this address (`ip`), or
+        for this link from everywhere (auth.Pace)"""
         from .. import auth
-        r = self.db.one('select * from store_links where token = ?', hashlib.sha256(str(token).encode()).hexdigest())
-        if not r or (r['expires'] is not None and r['expires'] < time.time()):
-            raise StoreError(404, 'no such link')
-        if r['password'] and not (password and auth.check_password(password, r['password'])):
-            raise StoreError(401, 'a password')
+        r = self._link(token)
+        if r['password']:
+            if not password:
+                raise StoreError(401, 'a password')
+            # (right once: known again by its hash for a while, not through scrypt at every folder opened)
+            print_ = hashlib.sha256(self._salt + str(password).encode()).digest()
+            right = self._right.get(r['id'])
+            if right != (r['password'], print_):
+                if not self.link_pace.may(r['id'], ip):
+                    raise StoreError(429, 'too many tries: wait a little')
+                if not auth.check_password(str(password), r['password']):
+                    self.link_pace.wrong(r['id'], ip)
+                    raise StoreError(401, 'a password')
+                self.link_pace.right(r['id'], ip)
+                if len(self._right) > 10_000:
+                    self._right.clear()
+                self._right[r['id']] = (r['password'], print_)
         n = self.node(r['node'])
         if self.in_trash(n):
             raise StoreError(404, 'no such link')
@@ -909,31 +1095,51 @@ class Store(Uses):
     def sign(self, who: Who, nid: str, secret: bytes, minutes: int = 10, object_id: str | None = None) -> str:
         """A short-lived signature for one file (one object of it), for the browser to fetch straight from the server, not through
         the hub: valid `minutes`, for that object only. The account's token never leaves the hub"""
-        return self.signature(self.object_of(who, nid, object_id)['id'], self.node(nid)['id'], secret, minutes)
+        return self.signature(self.object_of(who, nid, object_id)['id'], self.node(nid)['id'], secret, minutes, self.by(who))
 
     @staticmethod
-    def signature(oid: str, nid: str, secret: bytes, minutes: int = 10) -> str:
-        """The signature itself, for one already allowed (by `sign`, or a link, see routes/files.py)"""
+    def by(who: Who) -> str:
+        """Who an address is signed for, in it: an account, through an app"""
+        return f"u~{who.uid}~{who.app}~{int(who.drive)}{int(who.picks)}"
+
+    @staticmethod
+    def signature(oid: str, nid: str, secret: bytes, minutes: int = 10, by: str = '') -> str:
+        """The signature itself, for one already allowed (by `sign`, or a link, see routes/files.py). `by`: who it's for (`by(who)`), or
+        the link it was asked through ('l~<its id>'): looked at again each time it's used, so it ends as soon as what allowed it does"""
         import hmac
         exp = int(time.time()) + minutes * 60
-        msg = f'{oid}.{nid}.{exp}'
+        msg = f'{oid}.{nid}.{exp}.{by}'
         return f"{msg}.{hmac.new(secret, msg.encode(), hashlib.sha256).hexdigest()[:40]}"
 
-    def signed(self, token: str, secret: bytes) -> tuple:
+    def _still(self, by: str, n: dict, need: str) -> bool:
+        """May whoever an address was signed for still read this?"""
+        how, _, rest = by.partition('~')
+        if how == 'u':
+            uid, app, flags = rest.split('~')
+            user = self.db.one('select * from users where id = ? and disabled = 0', int(uid))
+            return bool(user) and self.may(Who(user, app, flags[0] == '1', flags[1] == '1'), n, need)
+        if how == 'l':
+            r = self.db.one('select l.node, l.expires from store_links l join users u on u.id = l.account where l.id = ? and u.disabled = 0', rest)
+            return bool(r) and (r['expires'] is None or r['expires'] > time.time()) and any(x['id'] == r['node'] for x in self.path(n))
+        return False
+
+    def signed(self, token: str, secret: bytes, need: str = 'read') -> tuple:
         """The object and node a signature is for. StoreError 404 if it isn't one, or expired, or that object is no longer the
-        file's (nor a version of it), or the file is in the trash"""
+        file's (nor a version of it), or the file is in the trash, or whoever it was for may no longer read it (a share or a link taken
+        back, an account suspended)"""
         import hmac
         try:
-            oid, nid, exp, sig = str(token).split('.')
-            exp = int(exp)
+            oid, nid, exp, by, sig = str(token).split('.')
+            msg, exp = f'{oid}.{nid}.{exp}.{by}', int(exp)
         except ValueError:
             raise StoreError(404, 'no such file') from None
-        good = hmac.new(secret, f'{oid}.{nid}.{exp}'.encode(), hashlib.sha256).hexdigest()[:40]
-        if not hmac.compare_digest(good, sig) or exp < time.time():
+        good = hmac.new(secret, msg.encode(), hashlib.sha256).hexdigest()[:40]
+        if not hmac.compare_digest(good.encode(), sig.encode()) or exp < time.time():
             raise StoreError(404, 'no such file')
         nid = self._real(nid)
         n = self.db.one('select * from store_nodes where id = ?', nid)
-        if not n or self.in_trash(n) or (n['object'] != oid and not self.db.one('select 1 from store_versions where node = ? and object = ?', nid, oid)):
+        if not n or self.in_trash(n) or (n['object'] != oid and not self.db.one('select 1 from store_versions where node = ? and object = ?', nid, oid)) \
+                or not self._still(by, n, need):
             raise StoreError(404, 'no such file')
         return self.db.one('select * from store_objects where id = ?', oid), n
 

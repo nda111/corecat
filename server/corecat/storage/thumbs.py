@@ -8,6 +8,7 @@ module, run as `python -m corecat.storage.thumbs`), with a time limit and, where
 named are read (JPEG, PNG, GIF, WebP; PDF), a picture too big (more than 50 megapixels) isn't, and one that fails is marked, not
 tried again. The server only ever sees the small WebP it wrote, or nothing."""
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from pathlib import Path
 SIDE = 512
 IMAGES = {'image/jpeg', 'image/png', 'image/gif', 'image/webp'}
 MOST = 300 * 1024 * 1024          # (bigger: no picture)
+PIXELS = 50_000_000
 SECONDS = 20
 MEMORY = 1024 * 1024 * 1024
 EXT = {'.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.pdf': 'application/pdf'}
@@ -64,6 +66,18 @@ def make(store, o: dict, name: str = '') -> bool:
             return True
     failed.write_bytes(b'')
     return False
+
+
+def tidy():
+    """At start: what a server stopped in the middle of one left in the temporary folder (copies of people's files), if it's this user's
+    and over an hour old"""
+    for d in Path(tempfile.gettempdir()).glob('corecat-thumb-*'):
+        try:
+            st = d.lstat()
+            if d.is_dir() and not d.is_symlink() and time.time() - st.st_mtime > 3600 and (not hasattr(os, 'getuid') or st.st_uid == os.getuid()):
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
 
 
 def _limits():
@@ -128,9 +142,11 @@ def _main(kind: str, src: str, dst: str):
     except ImportError as e:
         print(f'not installed: {e.name}', file=sys.stderr)
         raise SystemExit(3)
-    Image.MAX_IMAGE_PIXELS = 50_000_000
+    Image.MAX_IMAGE_PIXELS = PIXELS
     if kind == 'image':
         with Image.open(src, formats=['JPEG', 'PNG', 'GIF', 'WEBP']) as im:
+            if im.width * im.height > PIXELS:  # (Pillow itself only warns, up to twice that)
+                raise SystemExit(4)
             if im.format == 'JPEG':
                 im.draft('RGB', (SIDE * 2, SIDE * 2))
             im.seek(0)

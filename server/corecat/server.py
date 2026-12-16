@@ -11,7 +11,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 
 import time
 
-from . import __version__, core, site, tailscale
+from . import __version__, core, private, site, tailscale
 from .db import DB
 from .plugin import Plugins
 from .routes import account, admin, backups, bus, connect, files, find, live, pages, shares, signin, sync
@@ -21,6 +21,7 @@ def create_app(config, apps=None) -> FastAPI:
     """The server for this config. `apps`: the apps to run (App objects); None: those installed (their entry points)."""
     plugins = Plugins(apps)
     db = DB(config.db_path)
+    private.narrow(config, plugins.apps, db.setting('store_backup') or '')
     plugins.migrate(db)
     app = FastAPI(title=f'{config.name} server', version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.db, app.state.config, app.state.plugins = db, config, plugins

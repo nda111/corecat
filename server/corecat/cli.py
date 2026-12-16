@@ -18,7 +18,8 @@ import sys
 def main(argv=None, name=None, defaults=None):
     """`name`: the product's (its data folder, its database, its pages' title); `defaults`: its settings before corecat's own
     (see config.load). Its release, for the admin page to tell of and update to: updates.configure, before this."""
-    from . import config as C
+    from . import config as C, private
+    private.mine()  # (all it makes: its user's only)
     name = name or os.environ.get('CORECAT_NAME') or (defaults or {}).get('name') or C.NAME
     ap = argparse.ArgumentParser(prog=f'{name}-server', description=f'Your own {name} server.')
     ap.add_argument('command', nargs='?', default='run', choices=['run', 'reset-password', 'make-admin', 'reset-2fa', 'reset-server', 'migrate'])

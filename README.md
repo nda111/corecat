@@ -156,6 +156,7 @@ uv run python tests/test_migrate.py    # moving 1.x servers in
 uv run python tests/test_store.py      # storage: blocks, the tree, versions, shares, links, quotas, the upkeep, moving it
 uv run python tests/test_files.py      # storage's API: each app's, signed addresses, links, the admin's
 uv run python tests/test_one_drive.py  # one drive: what apps pick and use, and their own files moved into it
+uv run python tests/test_attacks.py    # what the security review found, tried again (a browser too, with Playwright there)
 ```
 
 English and Korean only.

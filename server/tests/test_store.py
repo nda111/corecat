@@ -79,8 +79,13 @@ check(f['size'] == len(data) and f['space'] == 'apps/bibcat' and f['name'] == 'p
 check(read(bib, f['id']) == data and read(bib, f['id'], 1000, 2048 * 1024 + 7) == data[1000:2048 * 1024 + 7], 'read back whole, and a range across blocks')
 used = st.used(ann['id'])
 u, bl, parts = upload(pdf, data, 'same.pdf', send=False)
-check(u['missing'] == [], f'the same bytes again in the account (another app): nothing to send ({len(u["missing"])})')
+check(len(u['missing']) == len(bl), f"the same bytes again in the account, through an app that can't read the file there: asked for, not said to be there ({len(u['missing'])})")
+check(raises(lambda: st.finish(pdf, u['upload']), 409) is True, 'and not made from their hashes alone')
+for (h, _), p in zip(bl, parts):
+    st.put_block(pdf, u['upload'], h, p)
 g = st.finish(pdf, u['upload'])
+check(upload(pdf, data, 'again.pdf', send=False)[0]['missing'] == [] and upload(drive, data, 'again.pdf', send=False)[0]['missing'] == [],
+      'through one that has sent them, or the files app: nothing to send')
 check(st.used(ann['id']) == used and g['object'] == f['object'] and g['id'] != f['id'], 'kept once, a node of its own on the same object (a hard link, decided 2026-12-15)')
 u, bl, parts = upload(ben_bib, data, 'theirs.pdf', send=False)
 check(len(u['missing']) == len(bl), 'another account: every block to send (no dedup across accounts)')

@@ -449,7 +449,8 @@ def menu(m: Manager):
 def main(argv=None, name=None, defaults=None, services=None, apps=None):
     """`name`, `defaults`: as cli.main's. `services`: what the product's installer calls its service ({'systemd': unit, 'launchd':
     label, 'windows': task name, 'log': a log file}). Its release (updates.configure): said before this, as for cli.main."""
-    from . import config as C
+    from . import config as C, private
+    private.mine()
     name = name or os.environ.get('CORECAT_NAME') or (defaults or {}).get('name') or C.NAME
     ap = argparse.ArgumentParser(prog=name, description=f'Look after your {name} server, on its own computer.')
     ap.add_argument('command', nargs='?', choices=['status', 'apps', 'update', 'start', 'stop', 'restart', 'logs', 'reset-password', 'make-admin', 'reset-2fa'])

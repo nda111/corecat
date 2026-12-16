@@ -8,6 +8,8 @@
 - /api/core/admin/storage: the admin's view (usage per account, the settings, the jobs' last run), and its settings.
 
 Uploads go block by block (begin, the blocks the server lacks, done): each request small, resumable, deduped within the account."""
+import asyncio
+import contextlib
 import json
 import re
 import secrets
@@ -20,6 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from ..plugin import color_of, logo_of
+from ..served import file_answer
 from ..storage import jobs, move as moving
 from ..storage import disks as drives
 from ..storage.blocks import LocalBlocks, MAX_BLOCK, StoreAway
@@ -42,6 +45,7 @@ def install(c):
     from ..storage import thumbs
     import queue
     store.thumbs = config.data_dir / 'store' / 'thumbs'
+    thumbs.tidy()
     to_make: queue.Queue = queue.Queue(maxsize=1000)
 
     def maker():
@@ -116,15 +120,15 @@ def install(c):
     threading.Thread(target=upkeep, daemon=True).start()
 
     # ---------- a file's bytes, streamed (with Range) ----------
-    def serve(o: dict, n: dict, request: Request, download: bool):
+    def serve(o: dict, n: dict, request: Request, download: bool, any_site: bool = False):
         if not store.blocks.there():
             raise HTTPException(503, 'the storage disk is not connected')
         size, start, end, status = o['size'], 0, o['size'], 200
         rng = request.headers.get('range')
-        # (a file's bytes: kept by no cache on the way (private, and its address a signature that ends), its address told to no
-        # other site it links to (no referrer), never sniffed into something that runs)
-        headers = {'Accept-Ranges': 'bytes', 'ETag': f'"{o["id"]}"', 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
-                   'X-Content-Type-Options': 'nosniff'}
+        # (a file's bytes: kept by no cache on the way (private, and its address a signature that ends). Its type and what keeps it from
+        # running here: served.py. Locked: sealed bytes, which the page opens)
+        kind, safe = file_answer(o['type'], None if n['name_locked'] else n['name'], download=download, sealed=bool(o['locked']), any_site=any_site)
+        headers = {**safe, 'Accept-Ranges': 'bytes', 'ETag': f'"{o["id"]}"', 'Cache-Control': 'private, no-store'}
         if rng:
             m = RANGE.match(rng.strip())
             if not m or (not m.group(1) and not m.group(2)):
@@ -139,19 +143,31 @@ def install(c):
             status = 206
             headers['Content-Range'] = f'bytes {start}-{end - 1}/{size}'
         headers['Content-Length'] = str(end - start)
-        if o['locked']:
-            kind = 'application/octet-stream'  # (sealed: the page opens it)
-        else:
-            kind = o['type'] or 'application/octet-stream'
-            if not n['name_locked']:
-                from urllib.parse import quote
-                headers['Content-Disposition'] = f"{'attachment' if download else 'inline'}; filename*=UTF-8''{quote(n['name'])}"
-        # (what a page's own type could be run as is never shown inline: kept a download)
-        if not download and re.match(r'^(text/html|image/svg|application/(xhtml|xml|javascript))', kind):
-            headers['Content-Disposition'] = headers.get('Content-Disposition', 'attachment').replace('inline', 'attachment')
         if request.method == 'HEAD':
             return Response(status_code=status, headers=headers, media_type=kind)
         return StreamingResponse(store.read(o, start, end), status_code=status, headers=headers, media_type=kind)
+
+    # (so many at once for one account, the rest waiting their turn: {account: its semaphore}, kept while anyone has it)
+    receiving, finishing, opening = {}, {}, {}
+
+    @contextlib.asynccontextmanager
+    async def turn(of: dict, key, most: int):
+        sem, n = of.get(key) or (asyncio.Semaphore(most), 0)
+        of[key] = (sem, n + 1)
+        try:
+            async with sem:
+                yield
+        finally:
+            sem, n = of[key]
+            if n > 1:
+                of[key] = (sem, n - 1)
+            else:
+                of.pop(key, None)
+
+    def picture(p: Path, any_site: bool = False):
+        """A small picture: a WebP the server wrote itself"""
+        kind, safe = file_answer('image/webp', any_site=any_site)
+        return FileResponse(p, media_type=kind, headers={**safe, 'Cache-Control': 'private, max-age=600'})
 
     # ---------- each app's ----------
     def mount(name: str, drive: bool, picks: bool):
@@ -259,16 +275,20 @@ def install(c):
         @app.put(base + '/uploads/{upload}/blocks/{h}')
         async def put_block(upload: str, h: str, request: Request):
             w = who(request)
-            data = bytearray()
-            async for chunk in request.stream():
-                data += chunk
-                if len(data) > MAX_BLOCK:
-                    raise HTTPException(413, f'a block is {MAX_BLOCK} bytes at most')
-            return await run(store.put_block, w, upload, h, bytes(data))
+            async with turn(receiving, w.uid, 8):
+                data = bytearray()
+                async for chunk in request.stream():
+                    data += chunk
+                    if len(data) > MAX_BLOCK:
+                        raise HTTPException(413, f'a block is {MAX_BLOCK} bytes at most')
+                return await run(store.put_block, w, upload, h, bytes(data))
 
         @app.post(base + '/uploads/{upload}/done')
         async def done(upload: str, request: Request):
-            return await run(store.finish, who(request), upload)
+            # (it reads the whole file through: two at once an account, the others wait here, not on a thread)
+            w = who(request)
+            async with turn(finishing, w.uid, 2):
+                return await run(store.finish, w, upload)
 
         # (a node)
         @app.get(base + '/{node}')
@@ -306,7 +326,7 @@ def install(c):
             p = thumbs.path_of(store, n['account'], n['object']) if n['kind'] == 'file' else None
             if p is None or not p.is_file():
                 raise HTTPException(404, 'no picture of it')
-            return FileResponse(p, media_type='image/webp', headers={'Cache-Control': 'private, max-age=600', 'X-Content-Type-Options': 'nosniff'})
+            return picture(p)
 
         @app.post(base + '/{node}/url')
         async def url(node: str, request: Request):
@@ -317,7 +337,7 @@ def install(c):
                 n = await run(store.need, w, node, 'look')
                 if n['kind'] != 'file':
                     raise HTTPException(400, 'not a file')
-                sig = store.signature(n['object'], n['id'], secret() + b'thumb', 10)
+                sig = store.signature(n['object'], n['id'], secret() + b'thumb', 10, store.by(w))
                 return {'path': f'/api/core/files/blob/{sig}?thumb=1', 'expires': int(time.time()) + 600}
             sig = await run(store.sign, w, node, secret(), 10, d.get('version') or None)
             # (asked for: to be opened, downloaded or played; but a look while going through files (`preview`) isn't a use, nor a picture:
@@ -420,7 +440,7 @@ def install(c):
     @app.api_route('/api/core/files/blob/{sig}', methods=['GET', 'HEAD'])
     async def blob(sig: str, request: Request, download: int = 0, thumb: int = 0):
         try:
-            o, n = store.signed(sig, secret() + b'thumb' if thumb else secret())
+            o, n = store.signed(sig, *((secret() + b'thumb', 'look') if thumb else (secret(),)))
         except StoreError as e:
             fail(e)
         if thumb:
@@ -428,15 +448,16 @@ def install(c):
             p = thumbs.path_of(store, o['account'], o['id'])
             if not p.is_file():
                 raise HTTPException(404, 'no picture of it')
-            return FileResponse(p, media_type='image/webp', headers={'Cache-Control': 'private, max-age=600', 'Referrer-Policy': 'no-referrer',
-                                                                     'X-Content-Type-Options': 'nosniff'})
-        return serve(o, n, request, bool(download))
+            return picture(p, any_site=True)
+        return serve(o, n, request, bool(download), any_site=True)
 
     # ---------- links: anyone with one ----------
     async def linked(token: str, request: Request, path: str):
         steps = [x for x in path.split('/') if x] if path else []
         try:
-            return await run_in_threadpool(store.opened, token, request.headers.get('x-link-password'), steps)
+            # (a password takes a moment's work to check: so many at once, whoever asks)
+            async with turn(opening, 'link', 4) if request.headers.get('x-link-password') else contextlib.nullcontext():
+                return await run_in_threadpool(store.opened, token, request.headers.get('x-link-password'), steps, c.client(request))
         except StoreError as e:
             fail(e)
 
@@ -484,7 +505,7 @@ def install(c):
         n = await linked(token, request, '/'.join(str(x) for x in d.get('path') or []))
         if n['kind'] != 'file':
             raise HTTPException(400, 'not a file')
-        sig = store.signature(n['object'], n['id'], secret(), 10)
+        sig = store.signature(n['object'], n['id'], secret(), 10, f"l~{store._link(token)['id']}")
         return {'path': f'/api/core/files/blob/{sig}', 'expires': int(time.time()) + 600}
 
     @app.api_route('/api/core/links/{token}/content', methods=['GET', 'HEAD'])
@@ -492,7 +513,7 @@ def install(c):
         n = await linked(token, request, path)
         if n['kind'] != 'file':
             raise HTTPException(400, 'not a file')
-        return serve(db.one('select * from store_objects where id = ?', n['object']), n, request, bool(download))
+        return serve(db.one('select * from store_objects where id = ?', n['object']), n, request, bool(download), any_site=True)
 
     # ---------- the admin's ----------
     SETTINGS = {'store_quota': (-1, 1 << 50), 'store_floor': (0, 1 << 50), 'store_trash_days': (1, 3650),
