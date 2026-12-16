@@ -337,6 +337,21 @@ hers = got_(ann, 'zq'); listed_ = look(ann, 'zq').json()['nodes']
 check(sorted(hers) == ['zq Deep', 'zq Lent', 'zq in lent.pdf'] and len(listed_) == 3, f'shared with her, and in it, each once though shared twice; not what lies beside it, nor what she can not open ({[n["name"] for n in listed_]})')
 check([hers[k]['path'] and [x['name'] for x in hers[k]['path']] for k in ('zq Lent', 'zq Deep', 'zq in lent.pdf')] == [[], ['zq Lent'], ['zq Lent', 'zq Deep']] and 'Owner only' not in look(ann, 'zq').text, '...its path from what is shared down, nothing of the folders above')
 check([(hers[k]['from'], hers[k]['role']) for k in ('zq Lent', 'zq Deep', 'zq in lent.pdf')] == [('boss', 'viewer'), ('boss', 'editor'), ('boss', 'editor')], '...from whom, and what she may do with it')
+# (every other way to it: not a name of the owner's folders above what's shared, in any of them)
+inside_ = hers['zq in lent.pdf']['id']; shown_ = {k: ann.get(f'/api/dbcat/store/{i}').json() for k, i in (('lent', lent['id']), ('deep', deep['id']), ('file', inside_))}
+check([[x['name'] for x in shown_[k]['path']] for k in ('lent', 'deep', 'file')] == [[], ['zq Lent'], ['zq Lent', 'zq Deep']] and 'nodes' in shown_['lent'], f'opened by one it is shared with: its path from what is shared down ({shown_["file"]["path"]})')
+check([x['name'] for x in boss.get(f'/api/dbcat/store/{inside_}').json()['path']] == ['files', 'Owner only folder', 'zq Lent', 'zq Deep'], '...by its owner: all of it')
+check(ann.get(f"/api/dbcat/store/{secretly['id']}").status_code == 404 and ann.get('/api/dbcat/store', params={'folder': secretly['id']}).status_code == 404, '...the folder above: as if not there')
+ann.put(f'/api/dbcat/store/{inside_}/star'); ann.post(f'/api/dbcat/store/{inside_}/url', json={})
+ways = {w: ann.get(f'/api/dbcat/store{w}').text for w in ('/shared', '/changes', '/starred', '/recent', '/trash', '/spaces', f"?folder={lent['id']}", f'/{inside_}', f'/{inside_}/uses', f'/{inside_}/by-hand', f'/{inside_}/versions', f'/{inside_}/shares', f'/{inside_}/links')}
+ways |= {'renamed': ann.patch(f'/api/dbcat/store/{inside_}', json={'name': 'zq in lent.pdf'}).text, 'made': ann.post('/api/dbcat/store/folders', json={'name': 'zq Hers', 'parent': deep['id']}).text,
+         'copied': ann.post(f'/api/dbcat/store/{inside_}/copy', json={}).text, 'mail': ann.get('/api/dbcat/mail').text}
+check('zq in lent.pdf' in ways['/starred'] and 'zq in lent.pdf' in ways['/recent'] and 'zq Lent' in ways['/shared'] and 'zq Lent' in ways['mail'] and not [w for w, t in ways.items() if 'Owner only' in t], f'...nor in her lists, feed, mail, or what a change gives back ({[w for w, t in ways.items() if "Owner only" in t]})')
+token_ = boss.post(f"/api/dbcat/store/{lent['id']}/links", json={}).json()['token']; by_link = [anon.get(f'/api/core/links/{token_}{x}') for x in ('', f"?path={deep['id']}", '/about')]
+check([r.status_code for r in by_link] == [200] * 3 and 'zq Lent' in by_link[0].text and not any('Owner only' in r.text or 'path' in r.json() or 'parent' in r.json() for r in by_link) and anon.get(f'/api/core/links/{token_}', params={'path': secretly['id']}).status_code == 404, '...nor by a link: from its own folder down')
+boss.delete(f"/api/dbcat/store/{secretly['id']}"); gone_ = ann.get(f'/api/dbcat/store/{inside_}').json(); check(gone_['in_trash'] and 'Owner only' not in str(gone_), '...nor once the folder above is in the trash'); boss.post(f"/api/dbcat/store/{secretly['id']}/restore")
+for n_ in ann.get('/api/dbcat/store').json()['nodes'] + [n for n in boss.get(f"/api/dbcat/store/{deep['id']}").json()['nodes'] if n['name'] == 'zq Hers']:
+    if n_['name'].startswith('zq'): (boss if n_['owner'] == 1 else ann).delete(f"/api/dbcat/store/{n_['id']}")
 boss.delete(f"/api/dbcat/store/{deep['id']}"); check(sorted(got_(ann, 'zq')) == ['zq Lent'] and 'zq in lent.pdf' not in got_(boss, 'zq'), "in its owner's trash: gone, and what was in it, for both")
 boss.post(f"/api/dbcat/store/{deep['id']}/restore")
 boss.delete(f"/api/dbcat/store/{secretly['id']}"); check(got_(ann, 'zq') == {}, '...a folder above the share in the trash: the same'); boss.post(f"/api/dbcat/store/{secretly['id']}/restore")

@@ -274,9 +274,10 @@ def install(c):
         @app.get(base + '/{node}')
         async def get_node(node: str, request: Request):
             w = who(request)
-            # (in the trash too, said so: an app using it shows that, and may bring it back. `path`: the folders it's in now)
+            # (in the trash too, said so: an app using it shows that, and may bring it back. `path`: the folders it's in now;
+            # another account's, from what's shared down)
             n = await run(store.need, w, node, 'look', True)
-            out = store.marks(w, [store.info(n)])[0] | {'path': store.crumbs(n), 'in_trash': store.in_trash(n)}
+            out = store.marks(w, [store.info(n)])[0] | {'path': store.crumbs(n, w), 'in_trash': store.in_trash(n)}
             if n['kind'] == 'folder' and not out['in_trash']:
                 out |= await run(listed, w, node)
             return out

@@ -33,7 +33,7 @@ export type Node = {
   starred?: boolean; linked?: boolean; shared?: boolean
   /** it has a small picture (an image, a PDF's first page): files.url(id, { thumb: true }) */
   thumb?: boolean
-  /** (`get`, `find`) the folders it's in now, from My files down: what an app shows as where it is, never a path it kept */
+  /** (`get`, `find`) the folders it's in now, from My files down (shared with the account: from what's shared down, itself not): what an app shows as where it is, never a path it kept */
   path?: { id: string; name: string; name_locked: boolean }[]
   /** (`get`) it, or a folder it's in, is in the trash: an app that uses it says so, and offers `restore` */
   in_trash?: boolean

@@ -114,6 +114,19 @@ with sync_playwright() as p:
     q = pg.locator('#drive-used'); q.wait_for(); time.sleep(.3)
     check('pdfcat: Open in a tab' in q.inner_text() and 'bibcat: used in 2' in q.inner_text() and css(q.locator('h2'), 'color') and '“Paper 2.pdf” is used elsewhere' in q.inner_text(), f'D, on one used elsewhere: asked first ({q.inner_text()!r})')
     pg.keyboard.press('Escape'); q.wait_for(state='detached'); check(two.count() == 1 and 'trash Paper 2.pdf' not in said(pg), '...called off: there still')
+    # (Escape right after the question is answered, while it still fades out: the window under it closes at that one press)
+    for how in ('#drive-used-cancel', 'Escape'):
+        pg.click('#drive-file'); win = pg.locator('[role=dialog]', has=pg.locator('[data-drive-view]')); win.locator('[data-drive-node=Papers]').wait_for(); time.sleep(.3)
+        win.locator('[data-drive-node=Papers]').dblclick(); one = win.locator('[data-drive-node="Paper 2.pdf"]'); one.wait_for(); one.click(); pg.keyboard.press('Delete'); q.wait_for(); time.sleep(.3)
+        pg.evaluate("""(how) => new Promise((done) => {
+          const key = () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+          how === 'Escape' ? key() : document.querySelector(how).click()
+          setTimeout(() => { window.__fading = document.querySelector('#drive-used')?.dataset.state; key(); done() }, 60)
+        })""", how)
+        time.sleep(.6); check(pg.evaluate('__fading') == 'closed' and win.count() == 0 and q.count() == 0 and 'trash Paper 2.pdf' not in said(pg), f'answered ({how}), then Escape at once: the window closed')
+        for _ in range(3):
+            if win.count(): pg.keyboard.press('Escape'); time.sleep(.4)
+    shelf.locator('[data-drive-node=Papers]').wait_for(state='detached')
     two.click(); pg.keyboard.press('Delete'); q.wait_for(); pg.click('#drive-used-ok'); two.wait_for(state='detached'); check('trash Paper 2.pdf' in said(pg), '...yes: to the trash')
     shelf.locator('[data-drive-node="Paper 1.pdf"]').click(); shelf.locator('[data-drive-node="Paper 10.pdf"]').click(modifiers=['Control']); pg.keyboard.press('F2'); time.sleep(.2); check(shelf.locator('[data-drive-naming]').count() == 0, 'two picked: not renamed')
     pg.keyboard.press('d'); time.sleep(.5); check('trash Paper 1.pdf' in said(pg) and 'trash Paper 10.pdf' in said(pg), '...both deleted')

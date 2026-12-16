@@ -10,6 +10,7 @@ import { cn } from 'cn'
 import { ArrowUp, ChevronRight, Clock, FolderPlus, Grid2x2, List, Lock, MoreVertical, Pencil, Search, Trash2, Upload, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
+import { flushSync } from 'react-dom'
 import { toast } from 'sonner'
 import { ActionMenu, type MenuItem } from '../components/action-menu'
 import { Button } from '../components/button'
@@ -101,6 +102,7 @@ export function DriveView(p: DriveViewProps) {
   const [draft, setDraft] = useState<Node | null>(null), [naming, setNamingNow] = useState<string | null>(null), writing = useRef<string | null>(null), kept = useRef<Promise<Node | null>>(Promise.resolve(null))
   const setNaming = (id: string | null) => { writing.current = id; setNamingNow(id) }
   const [asking, setAsking] = useState<{ title: string; lines: string[]; done: (yes: boolean) => void } | null>(null), asked_ = useKept(asking, asking !== null)
+  const [answered, setAnswered] = useState(0)
   const box = useRef<HTMLDivElement>(null), keyed = useRef(new Map<string, string>()) // (a folder made has the place in the page its draft had)
   const [sending, setSending] = useState<{ name: string; part: number } | null>(null), [over, setOver] = useState(false)
   const pick = useMemo(() => createSelection(`drive-${++many}`), [])
@@ -329,7 +331,8 @@ export function DriveView(p: DriveViewProps) {
   const crumbs = place.node ? [...(place.node.path ?? []), place.node] : []
   const above = crumbs.length > 1 ? crumbs.at(-2)! : null
   useBack(false, p.back !== false && inside ? crumbs.length - 1 : 0, () => above && goto(above.id))
-  const crumb = (n: { id: string; name: string; name_locked: boolean }, i: number) => (i === 0 ? t('files') : n.name_locked ? p.nameOf?.(n as Node) || t('locked') : n.name)
+  // (the top: a space's root. In a folder shared with the account, the path begins at what's shared, by its own name)
+  const crumb = (n: { id: string; name: string; name_locked: boolean }, i: number) => (i === 0 && (n.name === 'files' || n.name.startsWith('apps/')) ? t('files') : n.name_locked ? p.nameOf?.(n as Node) || t('locked') : n.name)
   // (the end of a long path kept in sight)
   const trail = useRef<HTMLElement>(null)
   useEffect(() => { const el = trail.current; if (el) el.scrollLeft = el.scrollWidth }, [place])
@@ -441,8 +444,15 @@ export function DriveView(p: DriveViewProps) {
       </div>
       </RoomMenu>
       {asked_ && (
-        <Dialog open={asking !== null} onOpenChange={(on) => { if (!on) asking?.done(false) }}>
-          <DialogContent id="drive-used" className="sm:max-w-sm">
+        <Dialog key={answered} open={asking !== null} onOpenChange={(on) => { if (!on) asking?.done(false) }}>
+          <DialogContent id="drive-used" className="sm:max-w-sm" onEscapeKeyDown={(e) => {
+            // (answered, and still fading out: it's the top one till it's gone, and would take the key for nothing. Gone at once, and
+            // the key given to what's under it: the window)
+            if (asking) return
+            e.preventDefault()
+            flushSync(() => setAnswered((n) => n + 1))
+            setTimeout(() => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })), 50)
+          }}>
             <DialogHeader>
               <DialogTitle className="px-4 leading-snug break-keep sm:pl-0">{asked_.title}</DialogTitle>
               <DialogDescription className="break-keep whitespace-pre-line">{[t('usedText'), ...asked_.lines].join('\n')}</DialogDescription>
