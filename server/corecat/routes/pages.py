@@ -109,7 +109,9 @@ def install(c):
         if not allowed(request, config.setup_from):
             return page('setup-elsewhere.html', request)
         if not await c.setup_here(request):  # (this computer, but not at an address known for the server's: where to open it)
-            r = html('setup-elsewhere.html', request).replace('data-text="setupHereText"', f'data-text="setupLocalText" data-local="http://localhost:{config.port}"')
+            # (the port as it was asked for: the one it listens on may be another, inside a container; behind a proxy there's none to tell)
+            port = (request.headers.get('host') or '').rpartition(':')[2]
+            r = html('setup-elsewhere.html', request).replace('data-text="setupHereText"', f'data-text="setupLocalText" data-local="http://localhost:{port}"' if port.isdigit() else 'data-text="setupProxyText"')
             return HTMLResponse(r, headers={**NO_STORE, 'Content-Security-Policy': PAGE_CSP})
         return page('setup.html', request)
 

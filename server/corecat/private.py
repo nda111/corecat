@@ -1,9 +1,10 @@
 """The server's files, its own user's only: passwords' hashes, everyone's data and files are in them, and a computer may have other users.
 
-`mine()` as the server, and the product's command, start: whatever is made from then on is the user's alone (a umask). `narrow()` once at
-each start: what an earlier version left readable by others, narrowed. A folder the person chose that holds other things too (a disk's
-root, say) keeps its mode: only what the server made in it is narrowed. Nothing of this on Windows, whose own folder for it is private."""
+`mine()` as the server, and the product's command, start: whatever is made from then on is the user's alone (a umask). `narrow()` the
+first time: what an earlier version left readable by others, narrowed. A folder the person chose (a disk's root, say) keeps its mode:
+only what the server made in it is narrowed. Nothing of this on Windows, whose own folder for it is private."""
 import os
+import re
 from pathlib import Path
 
 
@@ -22,39 +23,54 @@ def _only(p: Path):
         pass
 
 
-def _blocks(root: Path, whole: bool):
-    """A folder of the store's blocks: each account's folder in it; itself, if it's only that"""
+HEX2 = re.compile(r'^[0-9a-f]{2}$')
+DONE = '.corecat-private'
+
+
+def _inside(p: Path) -> list:
     try:
-        inside = list(root.iterdir())
+        return list(p.iterdir())
     except OSError:
-        return
-    ours = [p for p in inside if p.name.isdigit() or p.name.startswith('.corecat-')]
-    for p in ours:
-        _only(p)
-    if whole or (ours and len(ours) == len(inside)):
-        _only(root)
+        return []
 
 
-def narrow(config, apps=(), backup: str = ''):
-    """What this server keeps: the data folder, the database wherever it is, its backups, the store and its backup"""
-    if os.name != 'posix':
+def _of_app(p: Path) -> bool:
+    """A folder of a plugin's own files (bibcat/files/<account>, pdfcat/<account>), and nothing else in it"""
+    inside = [x for x in _inside(p) if not x.name.startswith('.')]
+    return bool(inside) and all(x.is_dir() and (x.name.isdigit() or x.name == 'files') for x in inside)
+
+
+def _backups(p: Path) -> bool:
+    inside = _inside(p)
+    return bool(inside) and all(x.name == 'state.json' or x.name.startswith('backup-') for x in inside)
+
+
+def _blocks(root: Path, accounts):
+    """In a folder of the store's blocks (a disk's root, maybe), each account's own: a folder by its number, with only <aa> folders in it"""
+    for uid in accounts:
+        p = root / str(uid)
+        inside = _inside(p)
+        if inside and all(HEX2.match(x.name) for x in inside):
+            _only(p)
+
+
+def narrow(config, apps=(), backup: str = '', accounts=()):
+    """What this server made before it kept it to itself, narrowed: once (remembered in the data folder), so access given since, on purpose,
+    stays. Only what's known for its own by its name and what's in it; never a folder the person chose"""
+    if os.name != 'posix' or (config.data_dir / DONE).exists():
         return
     data, db = config.data_dir, config.db_path
-
-    def of_db(p):  # (the database, its -wal and -shm, the copies kept beside it)
-        return p.name.startswith(db.name)
     for folder in {data, db.parent}:
-        try:
-            inside = list(folder.iterdir())
-        except OSError:
-            continue
-        names = {'backups', *(('store', 'config.toml', f'{config.name}-server.log', *apps) if folder == data else ())}
-        ours = [p for p in inside if p.name in names or of_db(p)]
-        for p in ours:
-            _only(p)
-        # (its own folder, and nothing else in it)
-        if len(ours) == len(inside) or folder == data and len([p for p in inside if not p.name.startswith('.')]) == len([p for p in ours if not p.name.startswith('.')]):
-            _only(folder)
-    _blocks(config.store_path, not config.store)
-    if backup:
-        _blocks(Path(backup), False)
+        for p in _inside(folder):
+            if p.name.startswith(db.name) or (folder == data and p.name in ('store', 'config.toml', f'{config.name}-server.log')) \
+                    or (p.name == 'backups' and _backups(p)) or (p.name in apps and _of_app(p)):
+                _only(p)
+    ours = {'backups', 'store', 'config.toml', f'{config.name}-server.log', *apps}
+    if not [p for p in _inside(data) if not (p.name in ours or p.name.startswith((db.name, '.')))]:
+        _only(data)
+    for root in {config.store_path, *([Path(backup)] if backup else [])}:
+        _blocks(root, accounts)
+    try:
+        (data / DONE).write_text('What an earlier version left readable by others was narrowed. Delete this file to have it done again at the next start.\n')
+    except OSError:
+        pass

@@ -21,7 +21,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
-from .. import __version__, auth, hangul, tailscale, totp, updates  # noqa: F401
+from .. import __version__, auth, hangul, streamed, tailscale, totp, updates  # noqa: F401
 from ..limits import *  # noqa: F401,F403
 
 
@@ -138,9 +138,7 @@ def install(c):
                sh['app'] if sh else '', to_id, frm['id'], frm['username'], kind, sid, sh['name'] if sh else '', sh['symbol'] if sh else '', time.time())
         notify([to_id], 'mail')
 
-    def share_ops_after(sid, after, limit=1000):
-        rows = db.q('select seq, op_id, device, user_id, body from share_ops where share_id = ? and seq > ? order by seq limit ?', sid, after, limit)
-        return [{'seq': r['seq'], 'id': r['op_id'], 'device': r['device'], 'user': r['user_id'], 'body': json.loads(r['body'])} for r in rows]
+    OPS = ('share_ops', 'share_id = ?')
 
     def owner_left_mail(sid, who):
         o = db.one("select user_id from share_members where share_id = ? and role = 'owner'", sid)
@@ -249,24 +247,22 @@ def install(c):
             return {'id': sid, 'created': True}
 
         @app.get(f'/api/{name}/sync/shares/{{sid}}/state')
-        def share_state(sid: str, request: Request):
+        async def share_state(sid: str, request: Request):
             u = sync_user(request)
             need_share(request, sid, user=u, app=name)
             snap = db.one('select seq, body, at from share_snapshots where share_id = ?', sid)
-            after = snap['seq'] if snap else 0
-            return {'snapshot': {'seq': snap['seq'], 'at': snap['at'], 'body': json.loads(snap['body'])} if snap else None,
-                    'ops': share_ops_after(sid, after, 100000), 'head': share_head(sid)}
+            head = share_head(sid)
+            return c.as_json(request, u['id'], streamed.state(db, snap, *OPS, (sid,), head, user=True, end=f',"head":{head}'))
 
         @app.get(f'/api/{name}/sync/shares/{{sid}}/ops')
-        def share_since(sid: str, request: Request, after: int = 0):
+        async def share_since(sid: str, request: Request, after: int = 0):
             u = sync_user(request)
             need_share(request, sid, user=u, app=name)
             oldest = db.one('select min(seq) n from share_ops where share_id = ?', sid)['n']
             snap = db.one('select seq from share_snapshots where share_id = ?', sid)
             if snap and after < snap['seq'] and (oldest is None or after < oldest - 1):
                 return {'reload': True, 'head': share_head(sid)}
-            ops = share_ops_after(sid, after)
-            return {'ops': ops, 'head': share_head(sid), 'more': len(ops) == 1000}
+            return c.as_json(request, u['id'], streamed.since(db, *OPS, (sid,), after, share_head(sid), user=True))
 
         @app.post(f'/api/{name}/sync/shares/{{sid}}/ops')
         async def share_push(sid: str, request: Request):

@@ -13,10 +13,11 @@ import time
 from pathlib import Path
 
 from fastapi import HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
-from .. import __version__, auth, hangul, tailscale, totp, updates  # noqa: F401
+from .. import __version__, auth, hangul, streamed, tailscale, totp, updates  # noqa: F401
 from ..limits import *  # noqa: F401,F403
 
 
@@ -35,23 +36,18 @@ def install(c):
     # known by its id: sent twice (an answer lost on the way), it's kept once. Now and then a browser sends a
     # whole copy (a snapshot) up to a number; changes long before it are let go.
 
-    def sync_ops_after(uid, name, after, limit=1000):
-        rows = db.q('select seq, op_id, device, body from sync_ops where user_id = ? and app = ? and seq > ? order by seq limit ?', uid, name, after, limit)
-        return [{'seq': r['seq'], 'id': r['op_id'], 'device': r['device'], 'body': json.loads(r['body'])} for r in rows]
+    OPS = ('sync_ops', 'user_id = ? and app = ?')
 
     # (each app with sync=True: its own copy of these, under /api/<app>/sync/, its data apart from the others')
     def mount(name):
         @app.get(f'/api/{name}/sync/state')
-        def sync_state(request: Request):
+        async def sync_state(request: Request):
             """Everything to start from: the latest copy (none yet: null) and the changes after it."""
             u = sync_user(request)
-            snap = db.one('select seq, body, at from sync_snapshots where user_id = ? and app = ?', u['id'], name)
-            after = snap['seq'] if snap else 0
-            return {'snapshot': {'seq': snap['seq'], 'at': snap['at'], 'body': json.loads(snap['body'])} if snap else None,
-                    'ops': sync_ops_after(u['id'], name, after, 100000), 'head': sync_head(u['id'], name)}
+            return c.as_json(request, u['id'], state_now(u['id']))
 
         @app.get(f'/api/{name}/sync/ops')
-        def sync_since(request: Request, after: int = 0):
+        async def sync_since(request: Request, after: int = 0):
             """The changes after a number (`more`: there are yet more after these). Too far behind, before the
             oldest kept: `reload`, start again from the copy."""
             u = sync_user(request)
@@ -59,8 +55,7 @@ def install(c):
             snap = db.one('select seq from sync_snapshots where user_id = ? and app = ?', u['id'], name)
             if snap and after < snap['seq'] and (oldest is None or after < oldest - 1):
                 return {'reload': True, 'head': sync_head(u['id'], name)}
-            ops = sync_ops_after(u['id'], name, after)
-            return {'ops': ops, 'head': sync_head(u['id'], name), 'more': len(ops) == 1000}
+            return c.as_json(request, u['id'], streamed.since(db, *OPS, (u['id'], name), after, sync_head(u['id'], name)))
 
         @app.post(f'/api/{name}/sync/ops')
         async def sync_push(request: Request):
@@ -117,24 +112,30 @@ def install(c):
         # device): the copy and the changes after it, as they are now, kept here (so many, so long: see limits.py). Listed, looked at
         # (as /state has it: the app takes it in, or picks from it), deleted. The server doesn't read it, as with the rest.
 
-        def state_now(uid):
-            snap = db.one('select seq, body, at from sync_snapshots where user_id = ? and app = ?', uid, name)
-            after = snap['seq'] if snap else 0
-            return {'snapshot': {'seq': snap['seq'], 'at': snap['at'], 'body': json.loads(snap['body'])} if snap else None,
-                    'ops': sync_ops_after(uid, name, after, 100000), 'head': sync_head(uid, name)}
+        def state_now(uid, told=True):
+            """The copy and the changes after it, as they are now, as JSON text (`told`: with the head)"""
+            snap, head = db.one('select seq, body, at from sync_snapshots where user_id = ? and app = ?', uid, name), sync_head(uid, name)
+            yield from streamed.state(db, snap, *OPS, (uid, name), head, end=f',"head":{head}' if told else '')
 
         @app.post(f'/api/{name}/sync/saved')
         async def sync_save(request: Request):
             u = sync_user(request)
             why = str((await body(request)).get('why', ''))[:40]
-            with db.lock:
-                now = state_now(u['id'])
-                at = time.time()
-                sid = db.run('insert into sync_saved (user_id, app, at, seq, why, body) values (?, ?, ?, ?, ?, ?)',
-                             u['id'], name, at, now['head'], why, json.dumps({'snapshot': now['snapshot'], 'ops': now['ops']}, separators=(',', ':')))
+
+            def save():
+                with db.lock:
+                    head, at, text, size = sync_head(u['id'], name), time.time(), [], 0
+                    for piece in state_now(u['id'], told=False):
+                        size += len(piece)
+                        if size > MAX_SAVED:
+                            raise HTTPException(413, 'more than one saved copy holds')
+                        text.append(piece)
+                    return head, at, db.run('insert into sync_saved (user_id, app, at, seq, why, body) values (?, ?, ?, ?, ?, ?)', u['id'], name, at, head, why, ''.join(text))
+            async with c.turn(('saving', u['id']), 1):
+                head, at, sid = await run_in_threadpool(save)
                 db.run('delete from sync_saved where user_id = ? and app = ? and id not in (select id from sync_saved where user_id = ? and app = ? order by at desc, id desc limit ?)',
                        u['id'], name, u['id'], name, SYNC_SAVED_KEEP)
-            return {'id': sid, 'at': at, 'seq': now['head'], 'why': why}
+            return {'id': sid, 'at': at, 'seq': head, 'why': why}
 
         @app.get(f'/api/{name}/sync/saved')
         def sync_saved_list(request: Request):
@@ -143,12 +144,13 @@ def install(c):
             return {'saved': [dict(r) for r in rows]}
 
         @app.get(f'/api/{name}/sync/saved/{{sid}}')
-        def sync_saved_one(sid: int, request: Request):
+        async def sync_saved_one(sid: int, request: Request):
             u = sync_user(request)
             r = db.one('select id, at, seq, why, body from sync_saved where id = ? and user_id = ? and app = ?', sid, u['id'], name)
             if not r:
                 raise HTTPException(404, 'no such saved copy')
-            return {'id': r['id'], 'at': r['at'], 'seq': r['seq'], 'why': r['why'], **json.loads(r['body'])}
+            said = json.dumps({'id': r['id'], 'at': r['at'], 'seq': r['seq'], 'why': r['why']})
+            return c.as_json(request, u['id'], iter([said[:-1] + ',', r['body'][1:]]))
 
         @app.delete(f'/api/{name}/sync/saved/{{sid}}')
         def sync_saved_drop(sid: int, request: Request):

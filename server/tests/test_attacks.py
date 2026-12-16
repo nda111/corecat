@@ -37,7 +37,8 @@ def check(cond, msg):
 CODE = f"""
 import sys; sys.path.insert(0, 'tests')
 from plugins import tabcat_like, bibcat_like
-from corecat import App, cli, plugin
+from corecat import App, cli, core, plugin
+core.BODY_IDLE = 3
 plugin.discover = lambda: [tabcat_like.app, bibcat_like.app, App(name='dbcat', version='1', drive=True), App(name='shelf', version='1')]
 cli.main(['run', '--data-dir', {str(DATA)!r}, '--port', '{PORT}'])
 """
@@ -48,7 +49,7 @@ DATA.mkdir(mode=0o755)
 os.umask(0o022)
 (DATA / 'config.toml').write_text('')
 (DATA / 'backups').mkdir()
-(DATA / 'backups' / 'old.db.gz').write_bytes(b'x')
+(DATA / 'backups' / 'backup-20260101-000000-auto.db.gz').write_bytes(b'x')
 
 
 def start():
@@ -120,7 +121,9 @@ try:
     first = {'username': 'boss', 'password': 'correct horse'}
     check(httpx.post(f'{SRV}/api/core/setup', json=first, headers=evil).status_code == 403, 'the first account, from a website whose name points here: refused')
     page = httpx.get(f'{SRV}/setup', headers={'Host': 'evil.example'})
-    check(f'http://localhost:{PORT}' in page.text and 'id="form"' not in page.text, 'its page there: where to open it instead')
+    check('setupProxyText' in page.text and 'id="form"' not in page.text, 'its page there: to open it at localhost (no port known: none said)')
+    page = httpx.get(f'{SRV}/setup', headers={'Host': 'evil.example:9999'})
+    check('http://localhost:9999' in page.text, '...with the port it was asked by, which in a container is not the one it listens on')
     check(all(httpx.get(f'{SRV}/setup', headers={'Host': h}).text.count('data-local') == 0 for h in (f'localhost:{PORT}', f'127.0.0.1:{PORT}', f'[::1]:{PORT}', f'hub.localhost:{PORT}', 'desk', 'desk.local')),
           'at localhost, an address in numbers, a name of the local network: the page to make it')
     check(httpx.post(f'{SRV}/api/core/setup', json=first).status_code == 200, 'and made there')
@@ -327,38 +330,79 @@ try:
     check(codes.count(401) <= 22 and codes[-1] == 429, f"a password guessed at from forty addresses: {codes.count(401)} looked at, then one at a time")
     check(httpx.post(f'{SRV}/api/core/login', json={'username': 'cal', 'password': 'correct horse'}, headers={'X-Forwarded-For': '192.0.2.1'}).status_code == 200, 'from where the account signed in before: in all the same')
 
+    codes = [httpx.post(f'{SRV}/api/core/login', json={'username': ''.join(c.upper() if i >> k & 1 else c for k, c in enumerate('ben')), 'password': 'no'}, headers={'X-Forwarded-For': f'203.0.113.{i}'}).status_code for i in range(8) for _ in range(5)]
+    check(codes.count(401) <= 22 and codes[-1] == 429, f'the same, its name spelt eight ways: counted as one ({codes.count(401)} looked at of 40)')
+
+    # ---------- a body left unfinished: nobody else's turn ----------
+    import socket
+    tok = cal.cookies.get('corecat_session')
+    held = []
+    for _ in range(2):
+        x = socket.create_connection(('127.0.0.1', PORT))
+        x.sendall(f'POST /api/tabcat/sync/ops HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: corecat_session={tok}\r\nContent-Type: application/json\r\nContent-Length: 3000000\r\n\r\n'.encode() + b' ' * 1_500_000)
+        held.append(x)
+    time.sleep(.5)
+    t = time.time()
+    r = httpx.post(f'{SRV}/api/tabcat/sync/ops', json={'ops': [{'id': 'b1', 'body': 'x' * 2_000_000}]}, cookies=dict(ben.cookies), timeout=20)
+    check(r.status_code == 200 and time.time() - t < 2, f"another account's, from the same address: at once ({time.time() - t:.1f} s)")
+    held[0].settimeout(10)
+    check(b' 408 ' in held[0].recv(200), 'and those are given up on after a while (408)')
+    for x in held:
+        x.close()
+
+    # ---------- what's synced, read back ----------
+    texts = [json.dumps({'ops': [{'id': f'big{k}', 'body': ['ab'] * 2_000_000}]}) for k in range(8)]  # (10 MB each, two million short texts)
+    for x in texts:
+        assert mal.post('/api/tabcat/sync/ops', content=x, headers={'Content-Type': 'application/json'}).status_code == 200
+    was = memory(server)
+    with cf.ThreadPoolExecutor(5) as pool:
+        got = list(pool.map(lambda path: mal.get(path), ['/api/tabcat/sync/state'] * 4 + ['/api/tabcat/sync/ops?after=0']))
+    check(memory(server) - was < 250, f'eight changes of 10 MB, read back five times at once: the server grew by {memory(server) - was} MB, {memory(server)} at its most')
+    st, since = got[0].json(), got[4].json()
+    check(st['snapshot'] is None and [o['id'] for o in st['ops']] == [f'big{k}' for k in range(8)] and st['ops'][7]['body'] == ['ab'] * 2_000_000 and st['head'] == 8, 'all there, as they were sent')
+    check(0 < len(since['ops']) < 8 and since['more'] is True, f"asked since a number: a part of them, and that there's more ({len(since['ops'])})")
+    r = mal.post('/api/tabcat/sync/saved', json={'why': 'test'})
+    one = mal.get(f"/api/tabcat/sync/saved/{r.json()['id']}").json()
+    check(r.status_code == 200 and one['why'] == 'test' and len(one['ops']) == 8 and one['snapshot'] is None, 'a saved copy of it: the same')
+
     # ---------- 5. others on this computer ----------
     put(ann, b'a file', name='kept')
     boss.post('/api/core/admin/backups')
-    loose = [str(p.relative_to(DATA)) for p in (DATA, *DATA.rglob('*')) if stat.S_IMODE(p.lstat().st_mode) & 0o077 and p.name != 'old.db.gz']
+    loose = [str(p.relative_to(DATA)) for p in (DATA, *DATA.rglob('*')) if stat.S_IMODE(p.lstat().st_mode) & 0o077 and not p.name.startswith('backup-20260101')]
     check(not loose and stat.S_IMODE(DATA.stat().st_mode) == 0o700, f"the data folder, readable by all before: this user's only now {loose[:4]}")
 finally:
     server.terminate()
     server.wait(20)
 
-# ---------- 5. a folder that holds other things ----------
+# ---------- 5. what's the server's, and what isn't ----------
 from corecat import config as C, private  # noqa: E402
 from corecat.storage import thumbs  # noqa: E402
-disk = ROOT / 'disk'
-(disk / '7' / 'ab').mkdir(parents=True)
-(disk / 'photos').mkdir()
-(disk / '.corecat-store').write_text('')
-disk.chmod(0o755)
-cfg = C.load(ROOT / 'other')
-cfg.store = str(disk)
-cfg.data_dir.mkdir(mode=0o755)
-(cfg.data_dir / 'my-notes').write_text('')
-private.narrow(cfg)
 mode = lambda p: stat.S_IMODE(p.stat().st_mode)
-check(mode(disk) == 0o755 and mode(disk / 'photos') == 0o755 and mode(disk / '7') == 0o700, "a disk's root with other things in it: as it was, only the server's own in it narrowed")
-check(mode(cfg.data_dir) == 0o755, 'a data folder with other things in it: as it was')
+disk, moved, kept = ROOT / 'disk', ROOT / 'moved', ROOT / 'kept'
+for p in (disk / '7' / 'ab', disk / '2025' / 'spring', disk / 'photos', moved / 'bibcat' / 'files' / '7', moved / 'pdfcat' / '7', moved / 'backups', moved / 'shelf' / 'mine', kept / '7' / 'cd', kept / '2024' / 'x', kept / 'backups'):
+    p.mkdir(parents=True)
+(moved / 'backups' / 'notes.txt').write_text('')  # (someone's, not the server's)
+(moved / 'other.db').write_text('')
+cfg = C.load(ROOT / 'other')
+cfg.store, cfg.database = str(disk), str(moved / 'other.db')
+cfg.data_dir.mkdir(mode=0o755)
+(cfg.data_dir / 'config.toml').write_text('')
+private.narrow(cfg, ['bibcat', 'pdfcat', 'shelf'], str(kept), [7])
+check([mode(p) for p in (disk / '7', moved / 'bibcat', moved / 'pdfcat', moved / 'other.db', kept / '7', cfg.data_dir, cfg.data_dir / 'config.toml')] == [0o700] * 3 + [0o600, 0o700, 0o700, 0o600],
+      "what the server made, wherever it is (a moved database and store, the apps' folders beside it, the backup): its user's only")
+check([mode(p) for p in (disk, disk / '2025', disk / 'photos', moved, moved / 'backups', moved / 'shelf', kept, kept / '2024', kept / 'backups')] == [0o755] * 9, "what isn't its own (the folders chosen, years, someone's backups): as it was")
+(cfg.data_dir).chmod(0o750)
+private.narrow(cfg, ['bibcat'], str(kept), [7])
+check(mode(cfg.data_dir) == 0o750, 'access given since, on purpose: left')
 
 # ---------- 9. thumbnails ----------
-old, new = (pathlib.Path(tempfile.mkdtemp(prefix='corecat-thumb-')) for _ in range(2))
-os.utime(old, (1, 1))
-thumbs.tidy()
-check(not old.exists() and new.exists(), 'what a stopped server left of a picture: gone; one being made now: there')
-shutil.rmtree(new)
+class Two:  # (two servers on one computer)
+    def __init__(self, name): self.thumbs = ROOT / name / 'store' / 'thumbs'
+a, b_ = Two('a'), Two('b')
+for x in (a, b_):
+    (thumbs.making(x) / 'left').mkdir(parents=True)
+thumbs.tidy(a)
+check(not thumbs.making(a).exists() and (thumbs.making(b_) / 'left').exists(), "what a stopped server left of a picture: gone, another server's untouched")
 from PIL import Image  # noqa: E402
 Image.new('1', (9000, 9000)).save(ROOT / 'big.png')
 Image.new('1', (7000, 7000)).save(ROOT / 'ok.png')

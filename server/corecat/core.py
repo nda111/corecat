@@ -2,6 +2,7 @@
 the guard in front of the API, and telling open pages what changed. Made once per server (see make), handed to each
 part of it (routes/*.py) and to the apps (plugin.py)."""
 import asyncio
+import contextlib
 import ipaddress
 import json
 import re
@@ -14,8 +15,8 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
-from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, Response
+from fastapi.concurrency import iterate_in_threadpool, run_in_threadpool
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from . import auth, tailscale
 from .limits import *  # noqa: F401,F403
@@ -59,7 +60,7 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         if db.one('select 1 from sessions s join users u on u.id = s.user_id where u.username = ? and s.ip = ?', username, who) or \
                 db.one("select 1 from events where username = ? and ip = ? and kind = 'login_ok'", username, who):
             return not throttle.blocked(who)
-        return pace.may(username, who)
+        return pace.may(username.lower(), who)
 
     # ---------- who is asking ----------
 
@@ -283,26 +284,57 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         return 232 * raw.count(b'{') + 64 * raw.count(b'[') + 60 * raw.count(b',') + len(raw)
 
     SYNCED = re.compile(r'^/api/[^/]+/(sync|mail|shares?)(/|$)')
-    large: dict = {}  # (address -> its two turns at large bodies, and how many have or wait for one)
+    turns: dict = {}  # (key -> its semaphore, and how many have or wait for a turn; kept while anyone does)
+
+    @contextlib.asynccontextmanager
+    async def turn(key, most: int):
+        """So many at once for one key (what it's for, and whose), the rest waiting here, not on a thread"""
+        sem, n = turns.get(key) or (asyncio.Semaphore(most), 0)
+        turns[key] = (sem, n + 1)
+        try:
+            async with sem:
+                yield
+        finally:
+            sem, n = turns[key]
+            if n > 1:
+                turns[key] = (sem, n - 1)
+            else:
+                turns.pop(key, None)
+
+    async def chunks(request: Request):
+        """A request's body as it comes; one that stops coming is given up on (408), so it holds no one's turn for good"""
+        it, until = request.stream().__aiter__(), time.monotonic() + BODY_LONG
+        while True:
+            try:
+                chunk = await asyncio.wait_for(it.__anext__(), min(BODY_IDLE, max(0.01, until - time.monotonic())))
+            except StopAsyncIteration:
+                return
+            except asyncio.TimeoutError:
+                raise HTTPException(408, 'the body stopped coming') from None
+            yield chunk
+
+    def as_json(request: Request, key, pieces):
+        """An answer put together from JSON text (streamed.py), its pieces read on a thread as they're sent: three at once for `key`"""
+        async def send():
+            async with turn(('reading', key), 3):
+                async for piece in iterate_in_threadpool(pieces):
+                    yield piece
+        return StreamingResponse(send(), media_type='application/json', headers=NO_STORE)
 
     async def body(request: Request) -> dict:
         # (sync, shares and mail go into the database, which no quota holds: not onto a disk almost full)
         if SYNCED.match(request.url.path) and shutil.disk_usage(Path(db.path).parent).free < SYNC_FLOOR:
             raise HTTPException(507, 'the server is low on disk space')
-        who = client(request)
-        sem, n = large.get(who) or (asyncio.Semaphore(2), 0)
-        large[who], has = (sem, n + 1), []
-        try:
-            return await read_body(request, sem, has)
-        finally:
-            if has:
-                sem.release()
-            sem, n = large[who]
-            large[who] = (sem, n - 1)
-            if n <= 1:
-                large.pop(who, None)
+        # (a large one waits its turn, the account's (known by now: its route asked) and the address's)
+        mine = min(touched(request), default=None)
+        async with contextlib.AsyncExitStack() as large:
+            async def wait():
+                if mine is not None:
+                    await large.enter_async_context(turn(('body of', mine), 2))
+                await large.enter_async_context(turn(('body from', client(request)), 2 if mine is None else 8))
+            return await read_body(request, wait)
 
-    async def read_body(request: Request, sem, has: list) -> dict:
+    async def read_body(request: Request, wait) -> dict:
         # (JSON only: a form posted from another site can't send it, nor the cookie's SameSite=Lax POST;
         # and small: read only up to MAX_BODY (sync: MAX_SYNC_BODY), however it's sent)
         if request.headers.get('content-type', '').split(';')[0] != 'application/json':
@@ -310,14 +342,14 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         if hasattr(request.state, 'body'):  # (read once already, by a check before: the same again)
             return request.state.body
         limit = limit_for(request.url.path)
-        raw = bytearray()
-        async for chunk in request.stream():
+        raw, waited = bytearray(), False
+        async for chunk in chunks(request):
             raw += chunk
             if len(raw) > limit:
                 raise HTTPException(413, 'too large')
-            if len(raw) > LARGE and not has:
-                await sem.acquire()
-                has.append(True)
+            if len(raw) > LARGE and not waited:
+                waited = True
+                await wait()
         # (sent gzipped, as the extension does with what's big: unpacked, but never past the limit, however small
         # it came: a "zip bomb" stops there)
         if request.headers.get('content-encoding', '').strip().lower() == 'gzip':
@@ -467,7 +499,7 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         if throttle.blocked(who) or not pace_of(request, u['username']):
             raise HTTPException(429, 'too many tries: wait a few minutes')
         if not auth.check_password(str((await body(request)).get('password', '')), u['password']):
-            pace.wrong(u['username'], who)
+            pace.wrong(u['username'].lower(), who)
             throttle.failed(who)  # (as a failed sign-in: else a borrowed session could guess it fast)
             log('password_wrong', request, user=u)
             raise HTTPException(403, 'the current password is wrong')

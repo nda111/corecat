@@ -17,9 +17,9 @@ Storage for files, on the server: any size, shared between the apps and with oth
 - Each account has 5 GB, unless the admin changes it. Files moved in by a plugin count, but aren't refused; an account over its quota
   after that can't add more until there's room, or more quota.
 - Two packages more on the server, Pillow and pypdfium2, for the small pictures of files.
-- The server's files become readable by its own user only: its data folder, the database and its backups, the store. Another program
-  that read them as another user (a backup job, say) needs to run as the server's user. A folder that holds other things too keeps its
-  mode.
+- The server's files become readable by its own user only, once, at the first start: its data folder, the database and its backups,
+  the store, the apps' folders. Another program that read them as another user (a backup job, say) needs to run as the server's user;
+  or give it access again after that start, which is then left as it is. Folders you chose yourself keep their mode.
 - The first account is made at `http://localhost:<port>` on the server's computer, or at an address known for the server's
   (`public_url`, its name on the tailnet or the local network). Behind a proxy of one's own, say `public_url` first.
 
@@ -49,8 +49,9 @@ Storage for files, on the server: any size, shared between the apps and with oth
   - In a folder shared to edit, only the owner locks files, and an editor moves things only within it. Addresses of files end at once
     when the share or the link is taken back. A suspended account's links open nothing.
   - Wrong passwords are slowed for each account and each link too, not only for each address.
-  - Quotas hold for uploads sent together. A body that would take too much memory is refused before it's read, and nothing more is
-    synced with under 256 MB of disk free.
+  - Quotas hold for uploads sent together. A body that would take too much memory is refused before it's read, one that stops
+    coming is given up on, and nothing more is synced with under 256 MB of disk free. Synced data is sent back as it's kept, a
+    piece at a time, so a lot of it no longer takes the server's memory.
   - The server's own site never sends anyone on to another site.
 - For a plugin: `store.ingest` refuses a file that would leave the disk under its floor (`DiskFull`, a 507; `store.fits` asks
   before), and the admin page says whose files wait; `store.hold` (room for files it keeps itself) and `corecat.served.file_answer` (how to send a person's file);
@@ -67,12 +68,18 @@ Storage for files, on the server: any size, shared between the apps and with oth
 - A send that failed is tried again after 15 seconds or as the connection is back, not over and over.
 
 **@corecat/ui**
-- `@corecat/ui/drive`: My files in any app, in dbcat's colours. A list or icons, search, recent files, uploads; folders made, renamed
-  and deleted where they are, with Undo. `pickFile()` and `pickFolder()` are its dialogs, `DriveView` the list by itself.
+- `@corecat/ui/drive`: My files in any app, in dbcat's colours. A list with heads to sort by, or icons; search, recent files, uploads
+  by a button or dropped on it; folders made, renamed and deleted where they are, with Undo. What changes glides or fades, thousands
+  of files too. Back, Alt+← and the mouse's Back go back the way one went. A slow server is said on the folder pressed, and one that
+  can't be read leaves the list as it was.
+  - `pickFile()` and `pickFolder()` are its dialogs. One that saves says where on its button, shows the files there (faint; pressed,
+    one gives its name) and opens where the app last saved. `DriveView` is the list by itself.
+  - For an app: `onRenamed`, `onTrashed`, `onRestored` on `DriveView` and `DriveHost`.
 - Long lists (`LongList`, `NearList`): only what's near sight is in the page, so thousands of rows open and scroll as ten do.
 - One sidebar for every app (`components/app-sidebar`), `NodeShareDialog` for the storage's shares, and dbcat's theme.
 - The system's Back on a touch screen, of any width: closes one thing at a time, the latest first; lets go of what's picked; and
-  leaves the page only with nothing open. `useBack` takes a number for folders gone into. A list whose picked row says what's
+  leaves the page only with nothing open. `useBack` takes a number for folders gone into, and what it's of
+  (`within`), so that in a dialog they go before it closes. A list whose picked row says what's
   shown (a sidebar) gives `useList` `back: false`, or Back never leaves the page.
 - On a touch screen a dialog opens without the keyboard, a tap no longer presses what it just opened under the finger, and a swipe
   from the screen's edge is the system's, not the drawer's.

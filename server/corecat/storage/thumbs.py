@@ -36,6 +36,11 @@ def folder(store) -> Path:
     return Path(store.thumbs)
 
 
+def making(store) -> Path:
+    """Where a file's copy is while its picture is made: this server's own (two on one computer don't meet there)"""
+    return folder(store).parent / 'making'
+
+
 def path_of(store, account: int, oid: str) -> Path:
     return folder(store) / str(int(account)) / f'{oid}.webp'
 
@@ -53,7 +58,8 @@ def make(store, o: dict, name: str = '') -> bool:
         return out.is_file()
     out.parent.mkdir(parents=True, exist_ok=True)
     import json
-    with tempfile.TemporaryDirectory(prefix='corecat-thumb-') as tmp:
+    making(store).mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=making(store)) as tmp:
         src, dst = Path(tmp) / 'in', Path(tmp) / 'out.webp'
         with open(src, 'wb') as f:
             for h, _ in json.loads(o['blocks']):
@@ -68,16 +74,9 @@ def make(store, o: dict, name: str = '') -> bool:
     return False
 
 
-def tidy():
-    """At start: what a server stopped in the middle of one left in the temporary folder (copies of people's files), if it's this user's
-    and over an hour old"""
-    for d in Path(tempfile.gettempdir()).glob('corecat-thumb-*'):
-        try:
-            st = d.lstat()
-            if d.is_dir() and not d.is_symlink() and time.time() - st.st_mtime > 3600 and (not hasattr(os, 'getuid') or st.st_uid == os.getuid()):
-                shutil.rmtree(d, ignore_errors=True)
-        except OSError:
-            pass
+def tidy(store):
+    """At start: what this server, stopped in the middle of one, left of it (a copy of someone's file)"""
+    shutil.rmtree(making(store), ignore_errors=True)
 
 
 def _limits():

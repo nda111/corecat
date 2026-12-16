@@ -8,7 +8,6 @@
 - /api/core/admin/storage: the admin's view (usage per account, the settings, the jobs' last run), and its settings.
 
 Uploads go block by block (begin, the blocks the server lacks, done): each request small, resumable, deduped within the account."""
-import asyncio
 import contextlib
 import json
 import re
@@ -45,7 +44,7 @@ def install(c):
     from ..storage import thumbs
     import queue
     store.thumbs = config.data_dir / 'store' / 'thumbs'
-    thumbs.tidy()
+    thumbs.tidy(store)
     to_make: queue.Queue = queue.Queue(maxsize=1000)
 
     def maker():
@@ -147,22 +146,7 @@ def install(c):
             return Response(status_code=status, headers=headers, media_type=kind)
         return StreamingResponse(store.read(o, start, end), status_code=status, headers=headers, media_type=kind)
 
-    # (so many at once for one account, the rest waiting their turn: {account: its semaphore}, kept while anyone has it)
-    receiving, finishing, opening = {}, {}, {}
-
-    @contextlib.asynccontextmanager
-    async def turn(of: dict, key, most: int):
-        sem, n = of.get(key) or (asyncio.Semaphore(most), 0)
-        of[key] = (sem, n + 1)
-        try:
-            async with sem:
-                yield
-        finally:
-            sem, n = of[key]
-            if n > 1:
-                of[key] = (sem, n - 1)
-            else:
-                of.pop(key, None)
+    turn = c.turn  # (so many at once for one account, the rest waiting)
 
     def picture(p: Path, any_site: bool = False):
         """A small picture: a WebP the server wrote itself"""
@@ -275,9 +259,9 @@ def install(c):
         @app.put(base + '/uploads/{upload}/blocks/{h}')
         async def put_block(upload: str, h: str, request: Request):
             w = who(request)
-            async with turn(receiving, w.uid, 8):
+            async with turn(('blocks', w.uid), 8):
                 data = bytearray()
-                async for chunk in request.stream():
+                async for chunk in c.chunks(request):
                     data += chunk
                     if len(data) > MAX_BLOCK:
                         raise HTTPException(413, f'a block is {MAX_BLOCK} bytes at most')
@@ -287,7 +271,7 @@ def install(c):
         async def done(upload: str, request: Request):
             # (it reads the whole file through: two at once an account, the others wait here, not on a thread)
             w = who(request)
-            async with turn(finishing, w.uid, 2):
+            async with turn(('finishing', w.uid), 2):
                 return await run(store.finish, w, upload)
 
         # (a node)
@@ -456,7 +440,7 @@ def install(c):
         steps = [x for x in path.split('/') if x] if path else []
         try:
             # (a password takes a moment's work to check: so many at once, whoever asks)
-            async with turn(opening, 'link', 4) if request.headers.get('x-link-password') else contextlib.nullcontext():
+            async with turn('link passwords', 4) if request.headers.get('x-link-password') else contextlib.nullcontext():
                 return await run_in_threadpool(store.opened, token, request.headers.get('x-link-password'), steps, c.client(request))
         except StoreError as e:
             fail(e)

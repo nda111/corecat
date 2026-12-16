@@ -67,7 +67,7 @@ def install(c):
         if not allowed(request, config.setup_from):
             raise HTTPException(403, 'set the server up from the computer it runs on')
         if not await c.setup_here(request):
-            raise HTTPException(403, f'open http://localhost:{config.port} on the computer the server runs on')
+            raise HTTPException(403, "open it at localhost on the computer the server runs on (behind a proxy of your own: say public_url first)")
         name, pw = data.get('username', ''), data.get('password', '')
         if not auth.valid_username(name) or not auth.valid_password(pw):
             raise HTTPException(400, 'bad username or password')
@@ -80,10 +80,11 @@ def install(c):
         data = await body(request)
         who = client(request)
         tried = str(data.get('username', ''))[:40]
-        if throttle.blocked(who) or not pace_of(request, tried):
-            log('login_locked', request, user=db.one('select * from users where username = ?', tried), tried=tried)
-            raise HTTPException(429, 'too many tries: wait a few minutes')
         u = db.one('select * from users where username = ?', tried)
+        as_is = u['username'] if u else tried  # (the account's own name: found however it's spelt, capitals or not)
+        if throttle.blocked(who) or not pace_of(request, as_is):
+            log('login_locked', request, user=u, tried=tried)
+            raise HTTPException(429, 'too many tries: wait a few minutes')
         pw = str(data.get('password', ''))
         # (an account made of two 1.x servers': either's password, until it signs in with one, which is then its own)
         if u and u['merged_passwords']:
@@ -93,7 +94,7 @@ def install(c):
                 u = db.one('select * from users where id = ?', u['id'])
         if not u or not auth.check_password(pw, u['password']):
             throttle.failed(who)
-            pace.wrong(tried, who)
+            pace.wrong(as_is.lower(), who)
             # (the username tried kept apart from the account: no account at all, the account stays empty)
             log('login_fail', request, user=u, tried=tried, detail='' if u else 'unknown')
             raise HTTPException(401, 'wrong username or password')
