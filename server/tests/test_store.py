@@ -260,6 +260,14 @@ check(s_['fixed'] == 1 and s_['bad_total'] == 0 and read(drive, inside['id']) ==
 p.write_bytes(b'rot')
 db.run('update store_blocks set checked = null')
 check(jobs.scrub(st, 10000)['bad_total'] == 1, 'with no copy in the backup: marked bad, for the admin page to say')
+# (moved in by a plugin: not onto a disk at its floor, whatever the quota)
+free = st.blocks.free
+st.blocks.free = lambda: st.setting('store_floor') + 1000
+kept = db.one('select count(*) n from store_blocks')['n']
+check(st.fits(1000) and not st.fits(1001) and raises(lambda: st.ingest(ann['id'], 'bibcat', b'x' * 1001, 'late.pdf'), 507) is True, "a plugin's file, the disk at its floor: refused (507), and said before it's asked")
+check(list(st.waiting) == ['bibcat'] and db.one('select count(*) n from store_blocks')['n'] == kept, '...nothing of it kept; the admin page is told who waits')
+st.blocks.free = free
+check(st.ingest(ann['id'], 'bibcat', b'x' * 1001, 'late.pdf')['size'] == 1001 and not st.waiting, '...room again: moved in')
 # (uploads left: expired)
 u = st.begin(drive, name='left', size=3, blocks=cut(b'abc')[0])
 db.run('update store_uploads set expires = ? where id = ?', time.time() - 1, u['upload'])

@@ -48,6 +48,12 @@ class StoreError(Exception):
         self.status, self.detail = status, detail
 
 
+class DiskFull(StoreError):
+    """The server's disk is at its floor (store_floor): nothing more is put on it. Whoever moves files in stops there, and tries again later"""
+    def __init__(self):
+        super().__init__(507, 'the server is low on disk space')
+
+
 class Who:
     """Who asks: the account (a users row) and the app the request came by; `drive`: that app is the files app"""
     __slots__ = ('user', 'app', 'drive', 'picks')
@@ -127,6 +133,7 @@ class Store(Uses):
         self.pickers = set()  # (the apps whose files are the person's (App(picks=True), storage/uses.py))
         self.apps = set()  # (the names of the apps here: their folders in AppData)
         self.made = None  # (told of each new object (its row, its name): routes/files.py makes its picture in the background)
+        self.waiting = {}  # (app -> when a file of it last found no room on the disk: the admin page says so)
         self._holding = {}  # (account -> bytes held for what's being written now: see hold)
         # (wrong passwords of links: 10 in ten minutes from an address; past 30 in a day for one link, whoever asks, one try at a time)
         from ..auth import Pace
@@ -164,8 +171,13 @@ class Store(Uses):
         q, held = self.quota(uid), self._holding
         if q >= 0 and self.used(uid) + also + held.get(uid, 0) + more > q:
             raise StoreError(507, 'over the account\'s storage quota')
-        if self.blocks.free() - sum(held.values()) - more < self.setting('store_floor'):
-            raise StoreError(507, 'the server is low on disk space')
+        if not self.fits(more):
+            raise DiskFull()
+
+    def fits(self, size: int) -> bool:
+        """Is there disk for `size` bytes more, its floor left free? What a plugin moving files in asks before each (`ingest` refuses one
+        that doesn't fit, DiskFull)"""
+        return self.blocks.free() - sum(list(self._holding.values())) - size >= self.setting('store_floor')
 
     def hold(self, uid: int, size: int = 0, also: int = 0) -> 'Hold':
         """Room for `size` bytes about to be written for this account, held till the `with` ends, so several at once can't each take the
@@ -925,7 +937,8 @@ class Store(Uses):
         """A file the server has (an app's own, kept by its plugin: bibcat's PDFs, pdfcat's bookshelf), put in the app's space for
         this account, as an upload from the app's page would: cut as the browser cuts (storage/chunk.py), each block kept once; in
         `folder` (names from the space's top, made if not there). `src`: a path, or bytes. Not held to the quota (what's moved in
-        was the account's already; the admin page shows who's over). The node, as a list shows it.
+        was the account's already; the admin page shows who's over), but to the disk's floor: DiskFull (a StoreError, 507), nothing of it
+        kept; `fits` asks before. The node, as a list shows it.
         `replace`: a new version of that file, instead. `about`: what a locked one was locked as.
         An app whose files are the person's (App(picks=True)): a file of this content in My files already is that one, the app given it
         (no second file); else a new one in AppData/<app>. One another app alone had in its own folder there goes to AppData's top, both
@@ -948,6 +961,12 @@ class Store(Uses):
         data = Path(src).open('rb') if not isinstance(src, (bytes, bytearray)) else None
         try:
             total = Path(src).stat().st_size if data else len(src)
+            if not self.fits(total):
+                if app not in self.waiting:
+                    print(f"corecat: {app}'s files wait to be moved into the storage: the disk has less than its {self.setting('store_floor') // 10 ** 6} MB floor free")
+                self.waiting[app] = time.time()
+                raise DiskFull()
+            self.waiting.pop(app, None)
             read = data.read if data else __import__('io').BytesIO(bytes(src)).read
             for h, b in cut(read, total):
                 self.blocks.put(uid, h, b)

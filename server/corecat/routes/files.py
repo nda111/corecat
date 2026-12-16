@@ -528,6 +528,8 @@ def install(c):
             'settings': {k: store.setting(k) for k in DEFAULTS},
             'backup': db.setting('store_backup') or '',
             'free': store.blocks.free() if store.blocks.there() else 0, 'there': store.blocks.there(),
+            # (the apps whose files wait to be moved in, for want of room on the disk)
+            'waiting': sorted(store.waiting),
             # (what's promised: the quotas of every account added up, those with none counted apart; it may be more than there is)
             'promised': sum(q for r in rows if (q := store.quota(r['id'])) >= 0), 'unlimited': sum(1 for r in rows if store.quota(r['id']) < 0),
             'blocks': db.one('select count(*) n, coalesce(sum(size), 0) bytes, sum(bad) bad, sum(case when backed is null then 1 else 0 end) unbacked from store_blocks'),

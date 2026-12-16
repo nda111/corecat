@@ -52,7 +52,8 @@ Storage for files, on the server: any size, shared between the apps and with oth
   - Quotas hold for uploads sent together. A body that would take too much memory is refused before it's read, and nothing more is
     synced with under 256 MB of disk free.
   - The server's own site never sends anyone on to another site.
-- For a plugin: `store.hold` (room for files it keeps itself) and `corecat.served.file_answer` (how to send a person's file);
+- For a plugin: `store.ingest` refuses a file that would leave the disk under its floor (`DiskFull`, a 507; `store.fits` asks
+  before), and the admin page says whose files wait; `store.hold` (room for files it keeps itself) and `corecat.served.file_answer` (how to send a person's file);
   the hook `store_ready`, `store.ingest` to put a file in, `App(color=...)` for the look of its links' page.
 
 **@corecat/client**

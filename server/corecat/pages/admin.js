@@ -423,6 +423,7 @@ async function storage() {
     s.unlimited ? t('storeSumUnlimited', { n: s.unlimited }) : null,
     s.there ? t('storeSumFree', { free: bytes(s.free) }) : null].filter(Boolean).join(' · '),
     ...(s.there ? [] : [' ', h('span', { class: 'tag off' }, t('storeAway'))]),
+    ...(s.waiting?.length ? [' ', h('span', { class: 'tag off' }, t('storeWaiting', { apps: s.waiting.join(', ') }))] : []),
     ...(over ? [' ', h('span', { class: 'tag', id: 'store-over', title: t('storeOverText') }, t('storeOver'))] : []),
     ...(b.bad ? [' ', h('span', { class: 'tag off' }, t('storeBad', { n: b.bad }))] : []),
     ...(s.backup && b.unbacked ? [' ', h('span', { class: 'tag' }, t('storeUnbacked', { n: b.unbacked }))] : []));
