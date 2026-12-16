@@ -247,9 +247,15 @@ const later = (done: () => void) => setTimeout(done, ms() + 500)
 /** The things picked up: each hidden where it is, a copy of it (in the top layer, out of reach of what clips it) see-through under the
  *  pointer, the first where it was pressed and the others stacked under it; how many, beside the pointer */
 function lift(things: HTMLElement[], down: Down, count: number): Lifted {
-  const copies = things.map((el, i) => {
-    const r = el.getBoundingClientRect(), look = getComputedStyle(el)
+  // (a copy of the first few and of those that are seen; of thousands picked, the others are only hidden)
+  const rects = things.map((el) => el.getBoundingClientRect())
+  let many = 0
+  const copied = things.flatMap((el, n) => (n < 4 || (many < 60 && rects[n]!.bottom > 0 && rects[n]!.top < innerHeight && ++many) ? [{ el, n }] : []))
+  things.forEach((el) => el.classList.add('corecat-carried'))
+  const copies = copied.map(({ el, n }, i) => {
+    const r = rects[n]!, look = getComputedStyle(el)
     const copy = el.cloneNode(true) as HTMLElement
+    copy.classList.remove('corecat-carried')
     copy.removeAttribute('id')
     copy.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'))
     copy.classList.add('corecat-lifted')
@@ -284,8 +290,7 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
     })
     if (i > 3) copy.style.visibility = 'hidden' // (a stack of four says enough)
     el.after(copy)
-    el.classList.add('corecat-carried')
-    return { el, copy, r }
+    return { el, copy, r, n }
   })
   // (the top layer is stacked in the order things go into it: the first last, to be on top)
   for (const { copy } of [...copies].reverse()) if ('showPopover' in copy) { copy.popover = 'manual'; copy.showPopover() }
@@ -308,7 +313,8 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
   const done = () => {
     if (over) return
     over = true
-    for (const { el, copy } of copies) { copy.remove(); el.classList.remove('corecat-carried'); now(el)?.classList.remove('corecat-carried') }
+    for (const { el, copy } of copies) { copy.remove(); now(el)?.classList.remove('corecat-carried') }
+    things.forEach((el) => el.classList.remove('corecat-carried'))
     landed.forEach((x) => x.classList.remove('corecat-carried'))
     badge?.remove()
   }
@@ -326,7 +332,7 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
     },
     copying(on) {
       copying = on
-      for (const { el } of copies) el.classList.toggle('corecat-carried', !on)
+      for (const el of things) el.classList.toggle('corecat-carried', !on)
       say()
     },
     seen: () => copies.map(({ el, copy }) => [el, copy.getBoundingClientRect()] as const),
@@ -335,8 +341,11 @@ function lift(things: HTMLElement[], down: Down, count: number): Lifted {
       let left = copies.length
       const gone = () => { if (--left === 0) done() }
       later(done)
-      copies.forEach(({ el, copy }, i) => {
-        const there = onto ? (onto[i] as HTMLElement | undefined) ?? null : now(el, into), from = copy.getBoundingClientRect()
+      const uncopied = new Set(things)
+      for (const { el } of copies) uncopied.delete(el)
+      uncopied.forEach((el) => el.classList.remove('corecat-carried'))
+      copies.forEach(({ el, copy, n }) => {
+        const there = onto ? (onto[n] as HTMLElement | undefined) ?? null : now(el, into), from = copy.getBoundingClientRect()
         if (there) { there.classList.add('corecat-carried'); landed.add(there) }
         const to = there?.getBoundingClientRect()
         copy.style.transition = 'none'

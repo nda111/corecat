@@ -32,6 +32,7 @@ import { Slider } from '../src/components/slider'
 import { Spinner } from '../src/components/spinner'
 import { Loading } from '../src/components/loading'
 import { Drive } from './drive-demo'
+import { CardsDemo, LongDemo } from './long-demo'
 import { LateField, NodeSharing, Sharing } from './share-demo'
 import { ActionMenu } from '../src/components/action-menu'
 import { Trash2 as RemoveIcon } from 'lucide-react'
@@ -533,7 +534,7 @@ function Demo() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><Demo /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode>{params.has('cards') ? <CardsDemo count={+params.get('long')!} /> : params.get('long') ? <LongDemo count={+params.get('long')!} grid={params.has('grid')} narrow={params.has('narrow')} /> : <Demo />}</StrictMode>)
 
 // (a right-click menu whose choice takes away the row it was opened on: the menu goes with it, nothing of it left in the page)
 function RemovableRows() {

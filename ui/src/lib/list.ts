@@ -72,6 +72,8 @@ export type ListOptions<P> = {
   /** a box drawn on the list's empty space picks (default: yes). false: it doesn't, and a press there goes on to what the list is in
    *  (a useListBox area, for one box across lists that pick together) */
   box?: boolean
+  /** brings one into sight as the keys move to it (a LongList's `show`: what's in it there at once); none: scrollIntoView */
+  reveal?: (key: string) => void
   /** what scrolls it, for it to scroll while dragging near an end */
   scroller?: () => HTMLElement | null
   /** what's carried, said (for a chip, where things can't be carried) */
@@ -110,7 +112,7 @@ export function useList<P>(options: ListOptions<P>) {
     if (!el) return []
     return [...el.querySelectorAll<HTMLElement>(`[data-pick="${CSS.escape(pick.name)}"]`)].filter((x) => !x.classList.contains('corecat-lifted') && x.closest('[data-list]') === el)
   }
-  const measured = useRef<{ spots: Spot[]; keys: string } | null>(null)
+  const measured = useRef<{ spots: Spot[]; keys: string; high?: number } | null>(null)
   const measure = (): Spot[] => {
     const el = box.current!, b = el.getBoundingClientRect(), now = keys.join('\n')
     const places = o.current.places
@@ -120,12 +122,13 @@ export function useList<P>(options: ListOptions<P>) {
       if (measured.current?.keys !== now) measured.current = { keys: now, spots: places().map((p) => ({ el: null, key: p.key, left: p.x + el.clientLeft, top: p.y + el.clientTop, width: p.width, height: p.height })) }
       return measured.current.spots.map((s) => ({ ...s, el: there.get(s.key) ?? null }))
     }
-    if (measured.current?.keys === now) return measured.current.spots
+    // (measured again as one comes to be another height: a LongList's, scrolled to while dragging)
+    if (measured.current?.keys === now && measured.current.high === el.offsetHeight) return measured.current.spots
     const spots = things().map((x) => {
       const r = x.getBoundingClientRect(), [tx = 0, ty = 0] = (getComputedStyle(x).translate.split(' ').map(parseFloat).filter((n) => !Number.isNaN(n)))
       return { el: x, key: x.dataset.key!, left: r.left - tx - b.left + el.scrollLeft, top: r.top - ty - b.top + el.scrollTop, width: r.width, height: r.height }
     })
-    measured.current = { spots, keys: now }
+    measured.current = { spots, keys: now, high: el.offsetHeight }
     return spots
   }
 
@@ -202,8 +205,8 @@ export function useList<P>(options: ListOptions<P>) {
       into: rest.length ? undefined : el,
       copy: copying,
       show: () => {
-        // (those in the page: one out of sight has nothing to move)
-        rest.forEach((s, i) => { const to = place(i, s); if (s.el) drag.nudge(s.el, to.left - s.left, to.top - s.top) })
+        // (those in the page: one out of sight has nothing to move, nor needs to one far from it, of thousands)
+        rest.forEach((s, i) => { if (s.el && Math.abs((axis === 'x' ? s.left - x : s.top - y)) < 3000) { const to = place(i, s); drag.nudge(s.el, to.left - s.left, to.top - s.top) } })
         return () => rest.forEach((s) => s.el && drag.nudge(s.el, 0, 0))
       },
       run: () => { had = new Set(o.current.keys); o.current.onMove?.(p, { list: id, index, before }, keys) },
@@ -324,7 +327,8 @@ export function useList<P>(options: ListOptions<P>) {
     if (to != null && order[to] != null) {
       e.preventDefault()
       pick.step(order[to]!, mods, order)
-      things().find((x) => x.dataset.key === order[to!])?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (o.current.reveal) o.current.reveal(order[to]!)
+      else things().find((x) => x.dataset.key === order[to!])?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       return
     }
     if (e.key === 'a' && mods.ctrl) { e.preventDefault(); pick.set(order); return }

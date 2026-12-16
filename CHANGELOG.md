@@ -119,6 +119,9 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
   any app with the vault opens it. `openLocked(node, key)` opens what dbcat and pdfcat 2.0 locked too.
 
 **@corecat/ui**
+- Long lists (`components/long-list.tsx`: `LongList`, `LongRow`; `NearList`, `useNear` for cards): what's in a row is in the page only
+  near sight, its element always, so thousands are as quick as ten and all that's done with rows goes on with those out of sight.
+  `useList` takes `reveal` (a LongList's `show`), and thousands can be dragged at once.
 - `themes/dbcat.css`: dbcat's blue.
 - The apps' one sidebar (`components/app-sidebar`: `SideHead`, `SideRow`, `SideFoot`): the same head, rows and foot in every app, the
   foot always Install the app, Mailbox, Account, Language, Settings, About (the user's order), in the same words.
