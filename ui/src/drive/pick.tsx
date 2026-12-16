@@ -10,11 +10,12 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { Button } from '../components/button'
 import { Checkbox } from '../components/checkbox'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../components/dialog'
+import { Dialog, DialogFooter, DialogHeader } from '../components/dialog'
 import { Input } from '../components/input'
 import { useKept } from '../lib/kept'
 import { DriveView, type DrivePlace, type DriveViewHandle, type DriveViewProps } from './DriveView'
 import type { DriveFiles } from './parts'
+import { DriveTitle, DriveWindow } from './window'
 import { say, type Lang } from './words'
 
 type Common = {
@@ -69,16 +70,16 @@ export const pickFile = (o: PickFile = {}) => new Promise<Node[] | null>((done) 
 export const pickFolder = (o: PickFolder = {}) => new Promise<PickedFolder | null>((done) => { begin({ kind: 'folder', o, done }) })
 
 /** The dialog pickFile() and pickFolder() ask in: once in the page */
-export function DriveHost({ files, lang, nameOf }: { files: DriveFiles; lang: Lang; nameOf?: DriveViewProps['nameOf'] }) {
+export function DriveHost({ files, lang, nameOf, sealName }: { files: DriveFiles; lang: Lang; nameOf?: DriveViewProps['nameOf']; sealName?: DriveViewProps['sealName'] }) {
   const now = useSyncExternalStore((f) => { listeners.add(f); return () => void listeners.delete(f) }, () => ask, () => null)
   const a = useKept(now, now !== null)
   if (!a) return null
   const end = (answer: () => void) => { if (ask !== a) return; ask = null; tell(); answer() }
   return (
     <Dialog open={now !== null} onOpenChange={(on) => { if (!on) end(() => a.done(null)) }}>
-      <DialogContent id="drive-pick" data-pick-kind={a.kind} aria-describedby={undefined} className="flex h-[min(620px,calc(100dvh-2rem))] flex-col gap-3 sm:max-w-2xl">
-        <Asked key={serial(a)} a={a} files={files} lang={lang} nameOf={nameOf} end={end} />
-      </DialogContent>
+      <DriveWindow id="drive-pick" data-pick-kind={a.kind} aria-describedby={undefined} className="flex h-[min(620px,calc(100dvh-2rem))] flex-col gap-3 sm:max-w-2xl">
+        <Asked key={serial(a)} a={a} files={files} lang={lang} nameOf={nameOf} sealName={sealName} end={end} />
+      </DriveWindow>
     </Dialog>
   )
 }
@@ -86,7 +87,7 @@ const serials = new WeakMap<Ask, number>()
 let count = 0
 const serial = (a: Ask) => { if (!serials.has(a)) serials.set(a, ++count); return serials.get(a)! }
 
-function Asked({ a, files, lang, nameOf, end }: { a: Ask; files: DriveFiles; lang: Lang; nameOf?: DriveViewProps['nameOf']; end: (answer: () => void) => void }) {
+function Asked({ a, files, lang, nameOf, sealName, end }: { a: Ask; files: DriveFiles; lang: Lang; nameOf?: DriveViewProps['nameOf']; sealName?: DriveViewProps['sealName']; end: (answer: () => void) => void }) {
   const t = say(lang), view = useRef<DriveViewHandle>(null)
   const [picked, setPicked] = useState<Node[]>([]), [place, setPlace] = useState<DrivePlace>({ node: null, rest: [] })
   const folder = a.kind === 'folder' ? a.o : null
@@ -107,13 +108,16 @@ function Asked({ a, files, lang, nameOf, end }: { a: Ask; files: DriveFiles; lan
   })
   const takeFolder = (how?: 'version' | 'both') => tried(async () => {
     if (a.kind !== 'folder' || !place.node) return
+    // (a new folder whose name was still being written: made first, and it's that one)
+    const { made, open } = await view.current!.settled()
+    if (open) return
     const label = name.trim()
     if (how === 'version' && clash) {
       const n = await files.pick(clash.there.id, 'write')
       return end(() => a.done({ folder: clash.folder, name: n.name, replace: n, locked: lock, upload: { replace: n.id, base: n.object } }))
     }
     // (picked in the list, not gone into: that one)
-    let into = picked.length === 1 && picked[0]!.kind === 'folder' ? picked[0]! : null
+    let into = made ?? (picked.length === 1 && picked[0]!.kind === 'folder' ? picked[0]! : null)
     if (!into) {
       into = place.node
       for (const x of place.rest) into = await files.mkdir(x, { parent: into.id })
@@ -130,13 +134,13 @@ function Asked({ a, files, lang, nameOf, end }: { a: Ask; files: DriveFiles; lan
 
   return (
     <>
-      <DialogHeader><DialogTitle>{a.o.title ?? t(a.kind === 'folder' ? 'chooseFolder' : a.o.several ? 'chooseFiles' : 'chooseFile')}</DialogTitle></DialogHeader>
+      <DialogHeader><DriveTitle>{a.o.title ?? t(a.kind === 'folder' ? 'chooseFolder' : a.o.several ? 'chooseFiles' : 'chooseFile')}</DriveTitle></DialogHeader>
       {folder?.name !== undefined && (
         <label className="grid gap-1 text-xs font-medium">{t('fileName')}
-          <Input id="drive-pick-name" value={name} aria-invalid={!name.trim()} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !off && !clash && !e.nativeEvent.isComposing) { e.preventDefault(); void takeFolder() } }} />
+          <Input id="drive-pick-name" className="corecat-written" value={name} aria-invalid={!name.trim()} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !off && !clash && !e.nativeEvent.isComposing) { e.preventDefault(); void takeFolder() } }} />
         </label>
       )}
-      <DriveView ref={view} files={files} lang={lang} nameOf={nameOf} className="min-h-0 flex-1" back={false} picking start={a.o.start} exclude={a.o.exclude}
+      <DriveView ref={view} files={files} lang={lang} nameOf={nameOf} sealName={sealName} className="min-h-0 flex-1" back={false} picking start={a.o.start} exclude={a.o.exclude}
         foldersOnly={a.kind === 'folder'} {...(a.kind === 'file' ? { type: a.o.type, several: a.o.several, upload: a.o.upload } : {})}
         onPick={setPicked} onPlace={setPlace} onOpen={(n) => void takeFiles([n])} />
       {folder?.lock && (

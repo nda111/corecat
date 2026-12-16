@@ -5,6 +5,7 @@ import { DropdownMenu } from 'radix-ui'
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { fade } from '../motion'
+import { useThemed } from '../lib/themed'
 
 /** Something to know about one of them: a sign at its end, with more beside the menu while the pointer is on it, or once it's clicked */
 type Aside = { icon: ComponentType<{ className?: string }>; label: string; content: ReactNode }
@@ -21,7 +22,7 @@ const WIDTH = 320, GAP = 8
 const STEP = 0.875
 /** One of several, in a menu a button opens */
 export function ChoiceMenu<T extends string>({ label, value, options, onChange, side = 'top', fit, returnFocus = true, children }: Props<T>) {
-  const [told, setTold] = useState<{ aside: Aside; at: DOMRect; stays: boolean } | null>(null), list = useRef<HTMLDivElement>(null), gone = useRef(0)
+  const [told, setTold] = useState<{ aside: Aside; at: DOMRect; stays: boolean } | null>(null), list = useRef<HTMLDivElement>(null), gone = useRef(0), themed = useThemed()
   useEffect(() => () => clearTimeout(gone.current), [])
   const tell = (aside: Aside, stays: boolean) => {
     clearTimeout(gone.current)
@@ -40,7 +41,7 @@ export function ChoiceMenu<T extends string>({ label, value, options, onChange, 
           onPointerDownOutside={outsideOf(() => list.current)} onFocusOutside={focusOutsideOf(() => list.current)}
           onCloseAutoFocus={(e) => { if (!returnFocus) e.preventDefault() }}
           ref={list} side={side} align="start" sideOffset={6} collisionPadding={8} aria-label={label} onInteractOutside={(e) => { if ((e.detail.originalEvent.target as Element).closest('[data-told]')) e.preventDefault() }}
-          className={`bg-popover text-popover-foreground data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 z-50 ${fit ? 'w-max min-w-36' : 'min-w-[max(9rem,var(--radix-dropdown-menu-trigger-width))]'} max-w-[min(26rem,calc(100vw-16px))] origin-(--radix-dropdown-menu-content-transform-origin) max-h-[min(60vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto overscroll-contain rounded-md border p-1 shadow-md`}
+          className={`bg-popover text-popover-foreground data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 z-50 ${fit ? 'w-max min-w-36' : 'min-w-[max(9rem,var(--radix-dropdown-menu-trigger-width))]'} max-w-[min(26rem,calc(100vw-16px))] origin-(--radix-dropdown-menu-content-transform-origin) max-h-[min(60vh,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto overscroll-contain rounded-md border p-1 shadow-md ${themed ?? ''}`}
         >
           <DropdownMenu.RadioGroup value={value} onValueChange={(to) => onChange(to as T)}>
             {options.map(({ value: each, label: name, aside, group, icon, depth, hint }, i) => [

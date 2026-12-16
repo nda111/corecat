@@ -77,6 +77,7 @@ class Store(Uses):
         self.mail = None  # (mail an account is sent (app, to, from, body): routes/files.py gives core.send_mail)
         self.thumbs = None  # (where the small pictures are kept (storage/thumbs.py): routes/files.py says; none, none made)
         self.pickers = set()  # (the apps whose files are the person's (App(picks=True), storage/uses.py))
+        self.apps = set()  # (the names of the apps here: their folders in AppData)
         self.made = None  # (told of each new object (its row, its name): routes/files.py makes its picture in the background)
         for k, v in DEFAULTS.items():
             if db.one('select 1 from settings where key = ?', k) is None:
@@ -724,7 +725,7 @@ class Store(Uses):
     def marks(self, who: Who, infos: list) -> list:
         """Nodes as a list shows them, with what this account may know of each: `starred` (by it), `linked` (a link to it that hasn't
         ended), `shared` (with someone), and for its own files `also`: its other nodes on the same content ([{node, space}]: pdfcat's
-        shelf, bibcat's attachments), those this app reaches; a folder's `size` (see sizes)"""
+        shelf, bibcat's attachments), those this app reaches; a folder's `size` (see sizes), and whether it's `fixed` (storage/uses.py)"""
         ids = [x['id'] for x in infos]
         if not ids:
             return infos
@@ -747,7 +748,8 @@ class Store(Uses):
             for r in self.db.q(f'select node, app, ref, label from store_uses where gone is null and account = ? and node in ({q})', who.uid, *ids):
                 uses.setdefault(r['node'], []).append({'app': r['app'], 'ref': r['ref'], 'label': r['label']})
         size = self.sizes(who, infos)
-        return [x | ({'size': size[x['id']]} if x['id'] in size else {}) | ({'uses': uses[x['id']]} if x['id'] in uses else {}) | {'starred': x['id'] in stars, 'linked': x['id'] in links, 'shared': x['id'] in shares,
+        fixed = {x['id'] for x in infos if x['kind'] == 'folder' and x.get('owner') == who.uid and (x['name'].lower() == 'appdata' or x['name'].lower() in self.apps) and self.fixed(x)}
+        return [x | ({'fixed': True} if x['id'] in fixed else {}) | ({'size': size[x['id']]} if x['id'] in size else {}) | ({'uses': uses[x['id']]} if x['id'] in uses else {}) | {'starred': x['id'] in stars, 'linked': x['id'] in links, 'shared': x['id'] in shares,
                      **({'also': others(x)} if x.get('object') and x.get('owner') == who.uid else {})} for x in infos]
 
     # ---------- an app's own files, taken in by the server itself ----------

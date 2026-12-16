@@ -86,6 +86,9 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
     merged into the file already there (the oldest), one that two apps have into `AppData`, the rest into `AppData/<app>`. Ids, stars,
     shares, links, versions and the trash are kept; an id merged away still finds its file. The database as it was is kept beside it.
   - In My files an app deletes, renames and moves only what it made and no other app uses, whatever its plugin asks.
+  - By the person's own hand, in corecat's window on My files, any file or folder of theirs is renamed, or put in the trash and back:
+    calls of their own (`/{node}/by-hand`), the app's other ways held to what it made as before. `AppData` and the apps' folders in it
+    stay (`fixed`). Who else uses a file is said first: of another app's uses, only how many.
 - A folder says its size (`size`) in every list and by itself: the files in it at any depth as they are now, not their versions nor
   what's in the trash; an empty one 0. One query for a whole list. An app that only looks through My files isn't told (no `size`).
   Those a folder is shared with are told when something is moved out of it.
@@ -174,6 +177,12 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
   before (`cancelled`, a selection's `unbox()`). `within`: the box stops at that element's edges.
 - `ScrollArea`'s `sideways` has the slim bar along its bottom, not the browser's.
 - `DriveView` shows a folder's size where the server says it.
+- The window on My files (`@corecat/ui/drive`) is in dbcat's colours in every app, its menus and questions too, with dbcat's logo;
+  the boxes one writes in are white. A new folder comes in the list at once, its name open to type; files and folders are renamed
+  where they are (F2) and deleted (D, Delete) from the right-click menu, by keys, or a row's ⋮ on a touch screen, with Undo.
+  `DriveWindow` and `DriveTitle` for an app's own dialog round a `DriveView`; `sealName` for names locked with the vault.
+- `ChangingText keeps="letters"`: a name changed letter by letter. `lib/themed.ts`: a part of a page, its menus and dialogs too, in
+  another app's colours.
 
 **Tools**
 - `tools/stage`: the release's four files made from the branch checked out, in `~/.cache/csw-studio/stage/corecat/<branch>/`, to try

@@ -52,6 +52,18 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 
+/* A part in dbcat's colours in any app's page (lib/themed.ts: corecat's window on My files): as themes/dbcat.css, and what's made of them */
+.corecat-dbcat {
+  --primary: light-dark(#1d5fbf, #7aa9ee);
+  --action: light-dark(#2a6fd2, #8bb5f1);
+  --action-hover: light-dark(#1d5fbf, #a9c9f5);
+  --selected: light-dark(#dde8f8, #1b2a41);
+  --ring: var(--primary);
+}
+/* what's written in: white, or the lighter surface that stands for it in the dark */
+.corecat-written { background-color: light-dark(#ffffff, #2c2a30) !important; }
+.drive-name { font-kerning: none; font-variant-ligatures: none; font-feature-settings: "kern" 0, "liga" 0, "calt" 0; }
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

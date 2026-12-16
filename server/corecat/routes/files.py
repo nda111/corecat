@@ -62,6 +62,7 @@ def install(c):
             pass  # (the hourly upkeep makes it)
     store.made = made
     store.pickers = {a.name for a in c.plugins.apps.values() if getattr(a, 'picks', False) and not getattr(a, 'drive', False)}
+    store.apps = {a.name.lower() for a in c.plugins.apps.values()}
     # (a file or folder shared with an account: mail for it, in the mailbox of the app it was shared through (a files app's, or an app
     # with sync's: one with a mailbox), saying what it is; the app's page shows it (MailboxDialog's appMail) and opens it)
     mailboxes = {a.name for a in c.plugins.apps.values() if a.sync or getattr(a, 'drive', False)}
@@ -215,6 +216,16 @@ def install(c):
         @app.delete(base + '/{node}/uses')
         async def unuse(node: str, request: Request, ref: str = '', trash: int = 0):
             return await run(store.unuse, who(request), node, ref, bool(trash))
+
+        # (renamed, or to the trash and back, by the person in corecat's window on My files: storage/uses.py, by_hand)
+        @app.get(base + '/{node}/by-hand')
+        async def used_anywhere(node: str, request: Request):
+            return await run(store.used_anywhere, who(request), node)
+
+        @app.post(base + '/{node}/by-hand')
+        async def by_hand(node: str, request: Request):
+            w, d = who(request), await body(request)
+            return await run(store.by_hand, w, node, str(d.get('do') or ''), d.get('name') or '', bool(d.get('name_locked')))
 
         @app.post(base + '/{node}/pick')
         async def pick(node: str, request: Request):

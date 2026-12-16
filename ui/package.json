@@ -22,7 +22,7 @@
     "typecheck": "tsc --noEmit",
     "demo": "vite demo",
     "demo:build": "vite build demo",
-    "test": "vite build test && cd .. && uv run python ui/test/first_circle.py && uv run python ui/test/demo.py && uv run python ui/test/back.py && uv run python ui/test/long.py"
+    "test": "vite build test && cd .. && uv run python ui/test/first_circle.py && uv run python ui/test/demo.py && uv run python ui/test/back.py && uv run python ui/test/long.py && uv run python ui/test/drive.py"
   },
   "files": [
     "src",

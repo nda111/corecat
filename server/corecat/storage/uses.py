@@ -94,6 +94,58 @@ class Uses:
         return {'total': len(rows), 'files': len({r['node'] for r in rows}),
                 'uses': [{'node': r['node'], 'name': r['name'], 'name_locked': bool(r['name_locked']), 'app': r['app'], 'ref': r['ref'], 'label': r['label']} for r in rows[:most]]}
 
+    # ---------- by the person's own hand ----------
+    # (corecat's window on My files (@corecat/ui/drive), in any app that picks from them: there the person renames a file or puts it in
+    # the trash, whoever made it. Calls of their own, so an app's other ways to (a rename, a DELETE: what its code, or an old plugin's,
+    # does unasked) stay held to what's its own (store.py, _only_its_own). Nothing is deleted for good here, nor moved)
+    def _by_hand(self, who, nid: str, trashed_ok: bool = False) -> tuple:
+        from .store import StoreError, Who
+        if not (who.drive or who.picks):
+            raise StoreError(403, "not an app the person's files are picked in")
+        n = self.need(who, nid, 'look', trashed_ok)
+        if n['account'] != who.uid:
+            n = self.need(who, nid, 'write', trashed_ok)  # (shared with the account: as an editor)
+        elif n['space'] != 'files' and not who.drive:
+            raise StoreError(403, 'only in My files')
+        if self.fixed(n):
+            raise StoreError(403, "the apps' own folder: it stays as it is")
+        return n, Who(who.user, who.app, drive=True)
+
+    def fixed(self, n: dict) -> bool:
+        """AppData, or an app's folder in it: where the apps put their files, not renamed nor deleted by hand in their window"""
+        if n['kind'] != 'folder' or n['space'] != 'files' or not n['parent'] or n['name_locked']:
+            return False
+        p = self.db.one('select * from store_nodes where id = ?', n['parent'])
+        if not p['parent']:
+            return n['name'].lower() == APPDATA.lower()
+        top = self.db.one('select parent from store_nodes where id = ?', p['parent'])
+        return p['name'].lower() == APPDATA.lower() and not p['name_locked'] and not top['parent'] and n['name'].lower() in self.apps
+
+    def by_hand(self, who, nid: str, do: str, name: str = '', name_locked: bool = False) -> dict:
+        """`do`: 'rename' (to `name`), 'trash', or 'restore' (that undone)"""
+        from .store import StoreError
+        if do not in ('rename', 'trash', 'restore'):
+            raise StoreError(400, "do: 'rename', 'trash' or 'restore'")
+        n, person = self._by_hand(who, nid, do == 'restore')
+        if do != 'rename' and n['account'] != who.uid:
+            raise StoreError(403, 'only its owner deletes it')
+        out = self.rename(person, n['id'], name, name_locked) if do == 'rename' else self.trash(person, n['id']) if do == 'trash' else self.restore(person, n['id'])
+        return self.marks(who, [out])[0]
+
+    def used_anywhere(self, who, nid: str) -> dict:
+        """Who uses it, or what's in it, in every app: what's said before it goes to the trash by hand. Of another app's uses, only which
+        app and how many (what it calls them is its own)"""
+        n, person = self._by_hand(who, nid)
+        out = self.used_by(person, n['id'])
+        if who.drive:
+            return out | {'others': {}}
+        ids, others = self._within(n['id']), {}
+        for i in range(0, len(ids), 500):
+            part = ids[i:i + 500]
+            for r in self.db.q(f"select app, count(*) n from store_uses where gone is null and account = ? and app != ? and node in ({','.join('?' * len(part))}) group by app", who.uid, who.app, *part):
+                others[r['app']] = others.get(r['app'], 0) + r['n']
+        return self.used_by(who, n['id']) | {'total': out['total'], 'files': out['files'], 'others': others}
+
     def _within(self, nid: str) -> list:
         return [r['id'] for r in self.db.q('with recursive t(id) as (select ? union all select n.id from store_nodes n join t on n.parent = t.id) select id from t', nid)]
 

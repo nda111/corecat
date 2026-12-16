@@ -17,8 +17,8 @@ const add = (name: string, parent: string | null, o: Partial<Node> = {}): Node =
 }
 add('files', null, { id: 'root' })
 const PDF = { type: 'application/pdf' }
-const papers = add('Papers', 'root'), deep = add('A rather long name for a folder of old things', papers.id), data = add('AppData', 'root')
-add('bibcat', data.id)
+const papers = add('Papers', 'root'), deep = add('A rather long name for a folder of old things', papers.id), data = add('AppData', 'root', { fixed: true })
+add('bibcat', data.id, { fixed: true })
 add('car check.pdf', 'root', { ...PDF, thumb: true }); add('holiday.jpg', 'root', { type: 'image/jpeg', thumb: true }); add('v1.x.y', 'root', { ...PDF, name_locked: true, locked: true })
 for (const i of [1, 2, 10]) add(`Paper ${i}.pdf`, papers.id, { ...PDF, thumb: true })
 add('oldest.pdf', deep.id, PDF)
@@ -27,7 +27,7 @@ for (let i = 0; i < +(params.get('many') ?? 0); i++) add(`Scan ${i}.pdf`, 'root'
 const later = <T,>(x: T) => new Promise<T>((r) => setTimeout(() => r(x), 60))
 const path = (n: Node) => { const out = []; for (let p = n.parent && all.get(n.parent); p; p = p.parent && all.get(p.parent)) out.unshift({ id: p.id, name: p.name, name_locked: false }); return out }
 const inside = (id: string) => [...all.values()].filter((n) => n.parent === id)
-const said: string[] = []
+const said: string[] = [], gone = new Map<string, Node>()
 const files: DriveFiles = {
   spaces: () => later([{ space: 'files', root: all.get('root')!, bytes: 0 }]),
   get: async (id) => { const n = all.get(id); if (!n) throw new FilesError(404, 'no such file'); const nodes = inside(id).slice(0, 500); return later({ ...n, path: path(n), in_trash: false, folder: n, nodes, total: inside(id).length }) },
@@ -41,6 +41,17 @@ const files: DriveFiles = {
   },
   upload: async (f, o = {}) => { o.onProgress?.('send', 1, 2); await later(0); return add(o.name ?? (f as File).name, o.parent ?? 'root', { type: f.type, size: f.size }) },
   pick: async (id, mode = 'read') => { said.push(`pick ${all.get(id)!.name} ${mode}`); return later(all.get(id)!) },
+  byHand: {
+    rename: async (id, name) => {
+      const n = all.get(id)!
+      if (inside(n.parent!).some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) throw new FilesError(409, 'taken')
+      said.push(`rename ${n.name} → ${name}`); n.name = name
+      return later({ ...n })
+    },
+    trash: async (id) => { const n = all.get(id)!; said.push(`trash ${n.name}`); gone.set(id, n); all.delete(id); return later(n) },
+    restore: async (id) => { const n = gone.get(id)!; said.push(`restore ${n.name}`); all.set(id, n); return later(n) },
+    uses: async (id) => later<{ total: number; files: number; uses: { node: string; name: string; name_locked: boolean; app: string; ref: string; label: string }[]; others: Record<string, number> }>(all.get(id)!.name === 'Paper 2.pdf' ? { total: 3, files: 1, uses: [{ node: id, name: 'Paper 2.pdf', name_locked: false, app: 'pdfcat', ref: 'r', label: 'Open in a tab' }], others: { bibcat: 2 } } : { total: 0, files: 0, uses: [], others: {} }),
+  },
   thumb: async (id) => {
     const c = new OffscreenCanvas(180, 240), g = c.getContext('2d')!
     g.fillStyle = '#fff'; g.fillRect(0, 0, 180, 240); g.fillStyle = '#888'

@@ -6,7 +6,7 @@ import type { Files, Node } from '@corecat/client/files'
 import type { Lang } from './words'
 
 /** What the drive asks of the storage: `createFiles(app)` is one (@corecat/client/files) */
-export type DriveFiles = Pick<Files, 'list' | 'find' | 'get' | 'recent' | 'mkdir' | 'spaces' | 'upload' | 'pick' | 'thumb'>
+export type DriveFiles = Pick<Files, 'list' | 'find' | 'get' | 'recent' | 'mkdir' | 'spaces' | 'upload' | 'pick' | 'thumb' | 'byHand'>
 
 const KINDS: [LucideIcon, string, RegExp][] = [
   [FileText, 'text-[color:light-dark(#d23b30,#f07a70)]', /\.pdf$/i],

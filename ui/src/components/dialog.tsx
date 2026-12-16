@@ -5,6 +5,7 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { Button } from "./button"
 import { stillNow } from '../motion'
+import { useThemed } from '../lib/themed'
 
 function Dialog({
   ...props
@@ -106,7 +107,7 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
-  const size = useGlidingSize(), content = React.useRef<HTMLDivElement>(null)
+  const themed = useThemed(), size = useGlidingSize(), content = React.useRef<HTMLDivElement>(null)
   const both = React.useCallback((element: HTMLDivElement | null) => {
     content.current = element
     if (element) keyboardDown(element)
@@ -126,7 +127,7 @@ function DialogContent({
         onInteractOutside={(e) => { if ((e.detail.originalEvent.target as Element | null)?.closest?.('[data-sonner-toaster]')) e.preventDefault() }}
         className={cn(
           "fixed top-[50%] left-[50%] z-50 grid w-full grid-cols-[minmax(0,1fr)] content-start max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
-          className
+          themed, className
         )}
         {...props}
         // (on a touch screen, opened: no text field takes the focus by itself (Radix's first field, or a field's own autoFocus), which

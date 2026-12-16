@@ -166,6 +166,43 @@ top_ = c.get('/api/bibcat/store/spaces').json()['spaces'][0]['root']['id']
 check([c.patch(f"/api/bibcat/store/{own['id']}", json=d).status_code for d in ({'name': 'renamed.pdf'}, {'parent': top_})] == [200, 200] and where(own['id']) == ['renamed.pdf'], "what it made: renamed, and moved to a folder of the person's")
 check(c.delete(f"/api/bibcat/store/{new['id']}").status_code == 200, "what it made and nobody else uses: it can")
 
+# ---------- by the person's own hand, in corecat's window ----------
+hand = lambda app, n, do, **kw: c.post(f"/api/{app}/store/{n['id']}/by-hand", json={'do': do, **kw})
+asks = c.get(f"/api/pdfcat/store/{car1['id']}/by-hand").json()
+check(asks['total'] == 0 and asks['others'] == {}, f'asked first who uses it: nobody ({asks})')
+c.put(f"/api/bibcat/store/{car1['id']}/uses", json={'ref': 'r9', 'label': 'A secret title'}); c.put(f"/api/pdfcat/store/{car1['id']}/uses", json={'ref': 'p1', 'label': 'open here'})
+asks = c.get(f"/api/pdfcat/store/{car1['id']}/by-hand").json()
+check(asks['total'] == 2 and [u['label'] for u in asks['uses']] == ['open here'] and asks['others'] == {'bibcat': 1} and 'secret' not in str(asks), f"its own uses, and of another app's how many, not what it calls them ({asks})")
+check(len(c.get(f"/api/dbcat/store/{car1['id']}/by-hand").json()['uses']) == 2, '...the files app: all of them')
+seq = c.get('/api/dbcat/store/changes').json()['head']
+r = hand('pdfcat', car1, 'rename', name='my car.pdf')
+check(r.status_code == 200 and get(c, 'dbcat', car1['id'])['name'] == 'my car.pdf', "a file of the person's renamed by hand in pdfcat's window")
+check(hand('pdfcat', car1, 'rename', name='a/b').status_code == 400 and hand('pdfcat', car1, 'rename', name=' ').status_code == 400, '...a name not allowed: refused')
+beside = put(c, 'dbcat', b'beside it', 'beside.pdf', parent=get(c, 'dbcat', car1['id'])['parent']).json()
+check(hand('pdfcat', car1, 'rename', name='BESIDE.pdf').status_code == 409, '...one taken: said so')
+check(hand('pdfcat', car1, 'trash').status_code == 200 and get(c, 'dbcat', car1['id'])['in_trash'] is True, 'to the trash by hand, though other apps use it')
+check(hand('pdfcat', car1, 'restore').status_code == 200 and get(c, 'dbcat', car1['id'])['in_trash'] is False and read(c, 'bibcat', car1['id']).status_code == 200, '...and back')
+check([x['kind'] for x in c.get('/api/dbcat/store/changes', params={'after': seq}).json()['changes']] == ['renamed', 'made', 'trashed', 'restored'], '...each in the change feed')
+check([c.delete(f"/api/pdfcat/store/{car1['id']}").status_code, c.patch(f"/api/pdfcat/store/{car1['id']}", json={'name': 'x.pdf'}).status_code, c.patch(f"/api/pdfcat/store/{car1['id']}", json={'parent': test['id']}).status_code] == [403, 403, 403],
+      "...the app's other ways to: refused as ever")
+check(read(c, 'pdfcat', beside['id']).status_code == 404 and hand('pdfcat', beside, 'rename', name='beside 2.pdf').status_code == 200 and read(c, 'pdfcat', beside['id']).status_code == 404, 'renamed by hand, a file pdfcat may not read stays so')
+home = c.get('/api/pdfcat/store').json() and c.get('/api/dbcat/store').json()
+appdata = next(n for n in home['nodes'] if n['name'] == 'AppData'); inside_ = c.get('/api/dbcat/store', params={'folder': appdata['id']}).json()['nodes']
+bib = next(n for n in inside_ if n['name'] == 'bibcat')
+check(appdata.get('fixed') is True and bib.get('fixed') is True and not any(n.get('fixed') for n in home['nodes'] + inside_ if n['name'] not in ('AppData', 'bibcat', 'pdfcat')), 'AppData and the apps\' folders in it: said to be fixed, no other')
+check([hand(a, n, d, name='z').status_code for a in ('pdfcat', 'dbcat') for n in (appdata, bib) for d in ('rename', 'trash')] == [403] * 8, '...neither renamed nor trashed by hand')
+check(hand('pdfcat', {'id': home['folder']['id']}, 'trash').status_code == 400 and hand('pdfcat', car1, 'purge').status_code == 400, "nor My files itself; nothing's deleted for good by hand")
+c.post('/api/core/login', json={'username': 'ann', 'password': 'annpass99'})
+check([hand('pdfcat', car1, d, name='z.pdf').status_code for d in ('rename', 'trash', 'restore')] + [c.get(f"/api/pdfcat/store/{car1['id']}/by-hand").status_code] == [404] * 4, "another account's: as if not there")
+c.post('/api/core/login', json={'username': 'boss', 'password': 'correct horse'})
+for role, want in (('viewer', [404, 404]), ('editor', [200, 403])):
+    c.put(f"/api/dbcat/store/{own['id']}/shares/ann", json={'role': role})
+    c.post('/api/core/login', json={'username': 'ann', 'password': 'annpass99'})
+    got = [hand('dbcat', own, 'rename', name=f'by ann {role}.pdf').status_code, hand('dbcat', own, 'trash').status_code]
+    check(got == want, f'shared with the account, as its {role}: {got}')
+    c.post('/api/core/login', json={'username': 'boss', 'password': 'correct horse'})
+c.delete(f"/api/pdfcat/store/{car1['id']}/uses", params={'ref': 'p1'}); c.delete(f"/api/bibcat/store/{car1['id']}/uses", params={'ref': 'r9'})
+
 # ---------- the server's own side ----------
 n = st.ingest(1, 'pdfcat', PAPER, 'from 2.0.pdf', type='application/pdf')
 check(n['id'] == b_paper['id'] and where(n['id']) == ['AppData', 'paper.pdf'], f"a 2.0 file copied in, bibcat's alone before: that one, at AppData's top now ({where(n['id'])})")

@@ -25,6 +25,8 @@ export { blockLocker, openBlocks, LockedError } from './lock'
 export type Node = {
   id: string; kind: 'folder' | 'file'; name: string; name_locked: boolean; parent: string | null; space: string
   made: number; changed: number; trashed: number | null; owner: number
+  /** AppData, or an app's folder in it: not renamed nor deleted in corecat's window */
+  fixed?: boolean
   size?: number; type?: string; locked?: boolean; sha256?: string | null; object?: string; versions?: number
   role?: 'viewer' | 'editor'; from?: string
   /** (in lists, `get` and `starred`: what this account may know of it) starred by it; a link to it that hasn't ended; shared with someone */
@@ -239,6 +241,15 @@ export function createFiles(app: string, call: Call = (m, p, b) => hub.api(m, p,
     uses: () => ask<{ uses: Use[] }>('GET', '/uses').then((r) => r.uses),
     /** Who uses a file, or the files in a folder (the files app: every app; another: its own) */
     usedBy: (node: string) => ask<UsedBy>('GET', `/${node}/uses`),
+    /** By the person's own hand, in corecat's window on My files (@corecat/ui/drive): renamed, or to the trash and back, whoever made it.
+     *  For that window alone: an app's code has `rename`, `remove` and `restore`, held to the files it made */
+    byHand: {
+      rename: (node: string, name: string, sealed = false) => ask<Node>('POST', `/${node}/by-hand`, { do: 'rename', name, name_locked: sealed }),
+      trash: (node: string) => ask<Node>('POST', `/${node}/by-hand`, { do: 'trash' }),
+      restore: (node: string) => ask<Node>('POST', `/${node}/by-hand`, { do: 'restore' }),
+      /** Who uses it, or what's in it: this app's uses as `usedBy`; of the `others`, how many */
+      uses: (node: string) => ask<UsedBy & { others: Record<string, number> }>('GET', `/${node}/by-hand`),
+    },
     usage: () => ask<Usage>('GET', '/usage'),
     changes: (after: number) => ask<{ changes: Change[]; head: number; more: boolean }>('GET', `/changes${q({ after })}`),
     trash: () => ask<{ nodes: Node[] }>('GET', '/trash').then((r) => r.nodes),
