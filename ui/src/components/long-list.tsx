@@ -344,7 +344,8 @@ export function LongRow({ id, far, children, style, ref: _, ...rest }: RowProps)
       const high = el.getBoundingClientRect().height
       const opens = !list.grid && list.news.size <= MANY
       mine.busy = opens
-      const come = el.animate(opens ? [{ height: '0px', opacity: 0, transform: 'translateY(-6px)' }, { height: `${high}px`, opacity: 1, transform: 'none' }]
+      // (from 1 px, not none: what's placed in a row opened from no height at all isn't painted by Chromium till the opening ends)
+      const come = el.animate(opens ? [{ height: '1px', opacity: 0, transform: 'translateY(-6px)' }, { height: `${high}px`, opacity: 1, transform: 'none' }]
         : list.grid ? [{ opacity: 0, scale: '.94' }, { opacity: 1, scale: '1' }] : [{ opacity: 0 }, { opacity: 1 }], { duration: ms(), easing: EASE })
       come.onfinish = come.oncancel = () => { mine.busy = false }
     }

@@ -44,7 +44,7 @@ def install(c):
         async def sync_state(request: Request):
             """Everything to start from: the latest copy (none yet: null) and the changes after it."""
             u = sync_user(request)
-            return c.as_json(request, u['id'], state_now(u['id']))
+            return await c.as_json(u['id'], state_now(u['id']))
 
         @app.get(f'/api/{name}/sync/ops')
         async def sync_since(request: Request, after: int = 0):
@@ -55,7 +55,7 @@ def install(c):
             snap = db.one('select seq from sync_snapshots where user_id = ? and app = ?', u['id'], name)
             if snap and after < snap['seq'] and (oldest is None or after < oldest - 1):
                 return {'reload': True, 'head': sync_head(u['id'], name)}
-            return c.as_json(request, u['id'], streamed.since(db, *OPS, (u['id'], name), after, sync_head(u['id'], name)))
+            return await c.as_json(u['id'], streamed.since(db, *OPS, (u['id'], name), after, lambda: sync_head(u['id'], name)))
 
         @app.post(f'/api/{name}/sync/ops')
         async def sync_push(request: Request):
@@ -150,7 +150,7 @@ def install(c):
             if not r:
                 raise HTTPException(404, 'no such saved copy')
             said = json.dumps({'id': r['id'], 'at': r['at'], 'seq': r['seq'], 'why': r['why']})
-            return c.as_json(request, u['id'], iter([said[:-1] + ',', r['body'][1:]]))
+            return await c.as_json(u['id'], iter([said[:-1] + ',', r['body'][1:]]))
 
         @app.delete(f'/api/{name}/sync/saved/{{sid}}')
         def sync_saved_drop(sid: int, request: Request):

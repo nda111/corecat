@@ -65,6 +65,8 @@ Storage for files, on the server: any size, shared between the apps and with oth
   lost them has them back by itself.
 - Switching straight to another account clears the one before's data first, as signing out does; a late answer to the old connection
   doesn't end the new one.
+- Told of another browser's change while an older answer is still on its way, it asks again after that one; the change used to wait
+  for the next look, up to a minute.
 - A send that failed is tried again after 15 seconds or as the connection is back, not over and over.
 
 **@corecat/ui**
@@ -75,7 +77,8 @@ Storage for files, on the server: any size, shared between the apps and with oth
   - `pickFile()` and `pickFolder()` are its dialogs. One that saves says where on its button, shows the files there (faint; pressed,
     one gives its name) and opens where the app last saved. `DriveView` is the list by itself.
   - For an app: `onRenamed`, `onTrashed`, `onRestored` on `DriveView` and `DriveHost`.
-- Long lists (`LongList`, `NearList`): only what's near sight is in the page, so thousands of rows open and scroll as ten do.
+- Long lists (`LongList`, `NearList`): only what's near sight is in the page, so thousands of rows open and scroll as ten do. A row that comes is
+  painted whole while its room opens, its name too.
 - One sidebar for every app (`components/app-sidebar`), `NodeShareDialog` for the storage's shares, and dbcat's theme.
 - The system's Back on a touch screen, of any width: closes one thing at a time, the latest first; lets go of what's picked; and
   leaves the page only with nothing open. `useBack` takes a number for folders gone into, and what it's of

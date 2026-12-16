@@ -177,10 +177,20 @@ export function DriveView(p: DriveViewProps) {
     going.current = null; setSlow(null)
     const mine = () => n === asked.current
     const show = (next: Got) => {
-      // (another kind of list: from its top)
-      if (has && has !== what && rows.current) rows.current.area.element.scrollTop = 0
+      const was = rows.current, other = !!has && has !== what, crosses = !!was && another.current(next)
       have.current = what
-      setGot(next); setBad(false)
+      if (!crosses) {
+        if (other && was) was.area.element.scrollTop = 0 // (another kind of list: from its top)
+        setGot(next); setBad(false)
+        return
+      }
+      // (almost none of those in sight stay: nothing to follow with the eye, so it's as another place: the new ones where they are, whole, at once)
+      const held = !!was.list()?.contains(document.activeElement)
+      coming.current = { id: at.current.node?.id ?? '', top: other ? 0 : was.area.element.scrollTop }
+      flushSync(() => { setWay('over'); setTurn((n) => n + 1); setGot(next); setBad(false) })
+      if (held) rows.current?.focus()
+      const one = [...pick.get()].at(-1)
+      if (one) rows.current?.long.show(keyOf(one))
     }
     try {
       if (what.startsWith('find ')) {
@@ -252,7 +262,7 @@ export function DriveView(p: DriveViewProps) {
     const ids = one ? [one] : (as?.picked.filter((x) => there.has(x)) ?? []).length ? as!.picked.filter((x) => there.has(x)) : from ? [from] : []
     // (where folders are picked to put something in, the one come out of is only where the keys go on from: up is where it's to go)
     if (foldersOnly && !one) pick.set([], ids.at(-1) ?? null); else pick.set(ids, ids.at(-1) ?? null)
-    if (ids.length) rows.current?.long.show(ids.at(-1)!)
+    if (ids.length) rows.current?.long.show(keyOf(ids.at(-1)!))
     // (the keys go on in the list that's come: the one before is on its way out)
     if (held && !isTyping(document.activeElement)) rows.current?.focus()
     setHeard(t('heard', { name: crumb(to), n: got.all.filter(fits).length }))
@@ -275,7 +285,16 @@ export function DriveView(p: DriveViewProps) {
 
   const named = useCallback((n: Node) => (n.name_locked ? p.nameOf?.(n) || t('locked') : n.name), [p.nameOf, t])
   const fits = (n: Node) => !exclude?.has(n.id) && (n.kind === 'folder' || (!foldersOnly && (!type || n.type === type)))
-  const { shown, aside } = useMemo(() => {
+  /** (a search's, Recent's, a change from elsewhere) Is it another list altogether: under a third of those in sight stay, or were there before? */
+  const another = useRef<(next: Got) => boolean>(() => false), [turn, setTurn] = useState(0)
+  another.current = (next) => {
+    const r = rows.current!, seen = r.seen(), before = new Set(shown.map((n) => n.id)), to = listOf(next).shown.map((n) => n.id), now = new Set(to)
+    const room = Math.max(1, seen.length, look.grid ? 12 : Math.ceil(r.area.element.clientHeight / (touch ? 48 : 36))), first = to.slice(0, room)
+    if (writing.current || (!seen.length && !first.length)) return false // (a name being written stays where it is)
+    const share = (all: string[], there: Set<string>) => (all.length ? all.filter((k) => there.has(k)).length / all.length : 0)
+    return Math.min(share(seen, now), share(first, before)) < 1 / 3
+  }
+  const listOf = (got: Got | null) => {
     const some = (got?.nodes ?? []).filter(fits)
     const put = (all: Node[]) => {
       if (!draft) return all
@@ -287,7 +306,8 @@ export function DriveView(p: DriveViewProps) {
       : turn * (sort === 'changed' ? b.changed - a.changed : sort === 'size' ? (b.size ?? 0) - (a.size ?? 0) : by.compare(named(a), named(b))) || by.compare(named(a), named(b)))
     const files = foldersOnly && p.onBeside && got?.of === 'folder' ? got.nodes.filter((n) => n.kind === 'file' && !exclude?.has(n.id)).sort(order) : []
     return { shown: put(got?.of === 'recent' ? some : some.sort(order)), aside: files } // (recent: the latest first)
-  }, [got, draft, spot, exclude, foldersOnly, type, look.sort, look.turned, lang, named, !p.onBeside])
+  }
+  const { shown, aside } = useMemo(() => listOf(got), [got, draft, spot, exclude, foldersOnly, type, look.sort, look.turned, lang, named, !p.onBeside])
   const byId = useMemo(() => new Map(shown.map((n) => [n.id, n])), [shown])
 
   // ---------- picked, opened ----------
@@ -653,7 +673,7 @@ export function DriveView(p: DriveViewProps) {
         <div className="relative min-h-0 flex-1">
           <AnimatePresence initial={true} custom={way}>
             {!loaded ? <Loading key="first" className="absolute inset-0" /> : (
-              <Rows key={`${place.node?.id ?? ''} ${look.grid ? 'icons' : 'list'}`} at={rows} way={way} look={rowLook} nodes={shown} aside={aside} named={named} keyOf={keyOf} naming={naming} slow={slow} still={still} several={!!several}
+              <Rows key={`${place.node?.id ?? ''} ${turn} ${look.grid ? 'icons' : 'list'}`} at={rows} way={way} look={rowLook} nodes={shown} aside={aside} named={named} keyOf={keyOf} naming={naming} slow={slow} still={still} several={!!several}
                 drag={drag} pick={pick} click={click} wide={wide} top={coming.current.id === place.node?.id ? coming.current.top : 0} />
             )}
           </AnimatePresence>

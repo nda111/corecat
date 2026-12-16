@@ -373,6 +373,23 @@ function app(start: string[] = [], kept?: object) {
   sync.stop()
 }
 
+// 22b. told of a change while an answer from before it is still on its way: asked again after it (till 1.6 that was lost till the next look)
+{
+  const srv = server(), a = app([], { account: '1', seq: 0, copied: 0, pending: [] })
+  let gets = 0, let_ = () => {}
+  const late = new Promise<void>((r) => { let_ = r })
+  const sync = createSync<D, C>({ app: 'toy', local: a.local, keep: a.keep, device: 'd', me: async () => ({ id: 1 }), every: 600_000,
+    api: async (m, p, b) => { const got = await srv.api(m, p, b); if (m === 'GET' && p.includes('/ops?after=') && ++gets === 2) { const was = structuredClone(got); await late; return was } return got } })
+  await sync.start()
+  const first = sync.pull() // (answered as it is now, the answer slow)
+  await new Promise((r) => setTimeout(r, 20))
+  await srv.api('POST', '/api/toy/sync/ops', { device: 'other', ops: [{ id: 'late1', body: { add: 'late' } }] })
+  const told = sync.pull()
+  let_(); await first; await told; await sync.settled()
+  check(sync.kept.seq === 1 && gets === 3, `told of a change while an older answer was on its way: not lost (at ${sync.kept.seq}, asked ${gets} times)`)
+  sync.stop()
+}
+
 // 23. the same through the hub, which says 'change' for a question that failed and for the next that didn't: no flood either, of the sync's
 // nor of the shares' list and mail; the bus back after a drop, it's sent at once
 {

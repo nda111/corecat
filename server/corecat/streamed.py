@@ -45,8 +45,10 @@ def state(db, snap, table: str, where: str, args: tuple, head: int, user: bool =
     yield f']{end}}}'
 
 
-def since(db, table: str, where: str, args: tuple, after: int, head: int, user: bool = False):
-    """{"ops": [...], "head", "more"}: the changes after a number, 1000 or so many bytes at most"""
+def since(db, table: str, where: str, args: tuple, after: int, head, user: bool = False):
+    """{"ops": [...], "head", "more"}: the changes after a number, 1000 or so many bytes at most. `head()`: the latest there is, asked as
+    they're read"""
+    head = head()
     listed = sizes(db, table, where, args, after, head, 1001)
     keep, size = [], 0
     for x in listed[:1000]:

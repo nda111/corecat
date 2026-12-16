@@ -27,11 +27,11 @@ def check(cond, msg):
 
 
 # (each frame from now: the card's place, and each row in sight: its name, place, how much it's seen, its height, and whether it's on its way out)
-REC = """(sel) => { window.__r = []; window.__stop = false; const go = performance.now(); let last = go
+REC = """(sel) => { const mine = window.__turn = {}; window.__r = []; window.__stop = false; const go = performance.now(); let last = go
  const op = (e, top) => { let o = 1; for (; e && e !== top.parentElement; e = e.parentElement) o *= +getComputedStyle(e).opacity; return o }
  const f = () => { const v = document.querySelector(sel), t = performance.now(); if (v) { const card = v.querySelector('[data-drive-card]'), b = card.getBoundingClientRect()
    const rows = [...v.querySelectorAll('[data-drive-node]:not(.corecat-lifted)')].flatMap((e) => { const r = e.getBoundingClientRect(); return r.bottom > b.top && r.top < b.bottom ? [[e.dataset.driveNode, r.top - b.top, r.left - b.left, op(e, card), r.height, !!e.closest('[data-drive-place=left]') || e.hasAttribute('data-leaving')]] : [] })
-   window.__r.push({ t: t - go, dt: t - last, top: b.top, rows, words: op(v.querySelector('[data-drive-message]') ?? card, card) }) } last = t; if (!window.__stop) requestAnimationFrame(f) }; requestAnimationFrame(f) }"""
+   window.__r.push({ t: t - go, dt: t - last, top: b.top, rows, words: op(v.querySelector('[data-drive-message]') ?? card, card) }) } last = t; if (!window.__stop && window.__turn === mine) requestAnimationFrame(f) }; requestAnimationFrame(f) }"""
 here = lambda f: {x[0]: x for x in f['rows'] if not x[5]}
 
 
@@ -89,6 +89,15 @@ with sync_playwright() as p:
         check(sorted(big) == sorted(was) and [x for x in big if x.endswith('.pdf')] == [x for x in small if x.endswith('.pdf')][::-1] and small[:2] == big[:2], '...the biggest first, then the smallest, the folders first both ways')
         smooth(pg, f'{how}: as icons', lambda: pg.get_by_role('radio', name='Icons').click()); smooth(pg, f'{how}: as a list', lambda: pg.get_by_role('radio', name='List').click())
         check(not pg.errs, f'no errors ({pg.errs[:2]})'); pg.context.close()
+
+    # ---------- another list altogether, in the same place: both cross where they are, nothing slides; where most stay, they glide
+    pg = page(); still = lambda r: all(len({round(x[1]) for f in r for x in f['rows'] if x[0] == k and x[5] == out and x[3] > .02}) == 1 for k, out in {(x[0], x[5]) for f in r for x in f['rows']})
+    both = lambda r: [f for f in r if any(x[5] and x[3] > .1 for x in f['rows']) and any(not x[5] and x[3] > .1 for x in f['rows'])]
+    lasts = lambda r: (lambda at: at[-1] - at[0] if at else 0)([f['t'] for f in r if any(x[5] for x in f['rows'])])
+    for name, act, wait in (('a search with nothing the same', lambda: (pg.locator(f'{V} input').first.click(), pg.keyboard.type('paper')), 900), ('cleared', lambda: pg.keyboard.press('Escape'), 700)):
+        r = film(pg, name, act, wait=wait); check(still(r) and len(both(r)) >= 4 and 120 <= lasts(r) <= 320, f'{name}: each row in its own place, both seen together ({len(both(r))} frames, {lasts(r):.0f} ms)')
+    pg.locator(f'{V} input').first.click(); pg.keyboard.type('paper'); pg.wait_for_timeout(900); r = film(pg, 'refined', lambda: pg.keyboard.type(' 1'), wait=900)
+    check(names(pg) == ['Paper 1.pdf', 'Paper 10.pdf'] and not any(x[0] == 'Paper 1.pdf' and x[5] for f in r for x in f['rows']) and len({round(x[1]) for f in r for x in f['rows'] if x[0] == 'Paper 10.pdf'}) > 3, 'the words refined, most of them staying: those glide, the others go'); pg.context.close()
 
     # ---------- deleted, brought back
     pg = page(); node(pg, 'Papers').dblclick(); node(pg, 'Paper 1.pdf').wait_for(); pg.wait_for_timeout(500); node(pg, 'Paper 1.pdf').click()
@@ -150,10 +159,13 @@ with sync_playwright() as p:
     INK = """async ([png]) => { const i = new Image(); i.src = 'data:image/png;base64,' + png; await i.decode(); const c = new OffscreenCanvas(i.width, i.height), g = c.getContext('2d'); g.drawImage(i, 0, 0)
       const d = g.getImageData(0, 0, i.width, i.height).data; let n = 0; for (let k = 0; k < d.length; k += 4) if (d[k] + d[k + 1] + d[k + 2] < 560) n++; return n }"""
     ink = lambda pg, l: pg.evaluate(INK, [base64.b64encode(pg.screenshot(clip=l.bounding_box())).decode()])
-    pg = page(); slow = pg.context.new_cdp_session(pg); slow.send('Animation.enable'); slow.send('Animation.setPlaybackRate', {'playbackRate': .1})
-    pg.locator(f'{V} input').first.click(); pg.keyboard.type('paper'); one = node(pg, 'Paper 10.pdf'); one.wait_for(); pg.wait_for_timeout(1300)
-    on = one.evaluate('(e) => e.getAnimations().some((a) => a.playState === "running")'); parts = {k: ink(pg, one.locator(x).first) for k, x in (('kind', 'svg'), ('name', '[data-drive-name]'), ('where', '[data-drive-where]'))}
-    check(on and all(n > 15 for n in parts.values()), f'one found, on its way in: its picture, its name and its place are painted ({parts})'); pg.context.close()
+    pg = page(); node(pg, 'Papers').dblclick(); pg.wait_for_timeout(700); node(pg, 'Paper 10.pdf').click(); pg.keyboard.press('Delete'); pg.wait_for_timeout(700); slow = pg.context.new_cdp_session(pg); slow.send('Animation.enable'); slow.send('Animation.setPlaybackRate', {'playbackRate': .1})
+    pg.get_by_role('button', name='Undo', exact=True).click(); one = node(pg, 'Paper 10.pdf'); one.wait_for(); pg.wait_for_timeout(1300)
+    on = one.evaluate('(e) => e.getAnimations().some((a) => a.playState === "running")'); parts = {k: ink(pg, one.locator(x).first) for k, x in (('kind', 'svg'), ('name', '[data-drive-name]'))}
+    check(on and all(n > 15 for n in parts.values()), f'one brought back, as its room opens: its picture and its name are painted ({parts})'); pg.context.close()
+    pg = page(); slow = pg.context.new_cdp_session(pg); slow.send('Animation.enable'); pg.locator(f'{V} input').first.click(); pg.keyboard.type('paper'); one = node(pg, 'Paper 10.pdf')
+    pg.evaluate("() => { const look = () => { const el = document.querySelector('[data-drive-place=here] [data-drive-node=\"Paper 10.pdf\"]'); if (!el) return requestAnimationFrame(look); window.__box = el.getBoundingClientRect().top }; look() }"); one.wait_for(); pg.wait_for_timeout(90); parts = {k: ink(pg, one.locator(x).first) for k, x in (('kind', 'svg'), ('name', '[data-drive-name]'), ('where', '[data-drive-where]'))}
+    check(all(n > 15 for n in parts.values()) and abs(one.bounding_box()['y'] - pg.evaluate('__box')) < 1, f'one found: whole, and in its own place from its first frame ({parts})'); pg.context.close()
 
     # ---------- a phone
     pg = page('?only=drive', viewport={'width': 360, 'height': 740}, is_mobile=True, has_touch=True); d = pg.locator(P); pg.evaluate("document.querySelector('#drive-file').click()"); node(pg, 'Papers', P).wait_for(); pg.wait_for_timeout(500)

@@ -252,7 +252,7 @@ def install(c):
             need_share(request, sid, user=u, app=name)
             snap = db.one('select seq, body, at from share_snapshots where share_id = ?', sid)
             head = share_head(sid)
-            return c.as_json(request, u['id'], streamed.state(db, snap, *OPS, (sid,), head, user=True, end=f',"head":{head}'))
+            return await c.as_json(u['id'], streamed.state(db, snap, *OPS, (sid,), head, user=True, end=f',"head":{head}'))
 
         @app.get(f'/api/{name}/sync/shares/{{sid}}/ops')
         async def share_since(sid: str, request: Request, after: int = 0):
@@ -262,7 +262,7 @@ def install(c):
             snap = db.one('select seq from share_snapshots where share_id = ?', sid)
             if snap and after < snap['seq'] and (oldest is None or after < oldest - 1):
                 return {'reload': True, 'head': share_head(sid)}
-            return c.as_json(request, u['id'], streamed.since(db, *OPS, (sid,), after, share_head(sid), user=True))
+            return await c.as_json(u['id'], streamed.since(db, *OPS, (sid,), after, lambda: share_head(sid), user=True))
 
         @app.post(f'/api/{name}/sync/shares/{{sid}}/ops')
         async def share_push(sid: str, request: Request):

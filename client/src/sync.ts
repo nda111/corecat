@@ -145,23 +145,29 @@ export function createSync<D, C>(o: SyncOptions<D, C>) {
     void save()
   }
 
+  let again = false // (asked for while one's on its way, which may have been answered before what it's asked for: told of a change, a send done)
   function pull(): Promise<void> {
-    pulling ??= (async () => {
+    if (pulling) { again = true; return pulling }
+    again = false
+    pulling = (async () => {
       try {
         for (;;) {
           const got = await api<{ ops?: Served<C>[]; reload?: boolean; more?: boolean }>('GET', `/ops?after=${kept.seq}`)
-          if (got.reload) { take(await api<State<D, C>>('GET', '/state')); break }
+          if (got.reload) { take(await api<State<D, C>>('GET', '/state')); if (again) { again = false; continue } break }
           settle(got.ops ?? [])
+          if (again) { again = false; continue } // (once more, then: from where this one got to)
           if (!got.more) break
         }
         if (running) set(kept.pending.length ? 'sending' : 'synced')
         if (running) catching = false // (up to date: what comes from now on is someone's change just now)
         await copyNow()
       } catch (e) {
+        again = false // (not over and over: the next ask, or the next look, tries again)
         if (running) set('offline')
         throw e
       } finally {
         pulling = null
+        if (again && running) void pull().catch(() => {}) // (asked for while the whole copy was sent)
       }
     })()
     return pulling

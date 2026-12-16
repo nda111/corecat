@@ -4,7 +4,7 @@
 import type { Node } from '@corecat/client/files'
 import { cn } from 'cn'
 import { Lock, MoreVertical } from 'lucide-react'
-import { AnimatePresence, motion, useIsPresent } from 'motion/react'
+import { AnimatePresence, motion, useIsPresent, type Variants } from 'motion/react'
 import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { MenuItem } from '../components/action-menu'
 import { ButtonMenu } from '../components/button-menu'
@@ -19,12 +19,13 @@ import { Name } from './naming'
 import { day, KindIcon, Picture, sized, type DriveFiles } from './parts'
 import type { DriveWord, Lang } from './words'
 
-/** Which way it's come to: into a folder, up out of one, or elsewhere */
+/** Which way it's come to: into a folder, up out of one, or over it (elsewhere; another list in the same place): no direction, both crossing */
 export type Way = 'in' | 'out' | 'over'
-const GO = {
+const CROSS = 0.18
+const GO: Variants = {
   hidden: (way: Way) => (stillNow() ? { opacity: 0 } : { opacity: 0, x: way === 'in' ? 24 : way === 'out' ? -24 : 0 }),
-  shown: { opacity: 1, x: 0, transition: { duration: 0.24, ease: easeOutSoft } },
-  gone: (way: Way) => ({ opacity: 0, x: stillNow() ? 0 : way === 'in' ? -16 : way === 'out' ? 16 : 0, transition: transitions.fast }),
+  shown: (way: Way) => ({ opacity: 1, x: 0, transition: way === 'over' ? { duration: CROSS, ease: 'easeInOut' } : { duration: 0.24, ease: easeOutSoft } }),
+  gone: (way: Way) => ({ opacity: 0, x: stillNow() ? 0 : way === 'in' ? -16 : way === 'out' ? 16 : 0, transition: way === 'over' ? { duration: CROSS, ease: 'easeInOut' } : transitions.fast }),
 }
 
 /** What a row does, as it is at the press (not as it was drawn) */
@@ -107,7 +108,7 @@ function RowMenu({ n, name }: { n: Node; name: string }) {
   )
 }
 
-export type RowsHandle = { area: ScrollAreaHandle; long: LongListHandle; focus(): void; list(): HTMLElement | null }
+export type RowsHandle = { area: ScrollAreaHandle; long: LongListHandle; focus(): void; list(): HTMLElement | null; /** those in sight */ seen(): string[] }
 type Props = {
   /** how it's reached, while it's the place shown (one going out is there too) */
   at: RefObject<RowsHandle | null>
@@ -143,7 +144,10 @@ export const Rows = memo(function Rows({ at, way, look, nodes, aside, named, key
   const element = () => area.current?.element.querySelector<HTMLElement>('[data-list]') ?? null
   useLayoutEffect(() => {
     if (!here) return
-    const own = at.current = { area: area.current!, long: long.current!, focus: () => element()?.focus({ preventScroll: true }), list: element }
+    const own = at.current = { area: area.current!, long: long.current!, focus: () => element()?.focus({ preventScroll: true }), list: element, seen: () => {
+      const view = area.current!.element.getBoundingClientRect()
+      return [...element()?.querySelectorAll<HTMLElement>('[data-key]:not([data-leaving])') ?? []].filter((el) => { const r = el.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom }).map((el) => el.dataset.key!)
+    } }
     return () => { if (at.current === own) at.current = null }
   }, [here])
   useLayoutEffect(() => { if (top) { area.current!.element.scrollTop = top; queueMicrotask(() => long.current?.look()) } }, [])

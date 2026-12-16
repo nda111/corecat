@@ -313,10 +313,27 @@ def make(app, config, db, plugins) -> SimpleNamespace:
                 raise HTTPException(408, 'the body stopped coming') from None
             yield chunk
 
-    def as_json(request: Request, key, pieces):
-        """An answer put together from JSON text (streamed.py), its pieces read on a thread as they're sent: three at once for `key`"""
+    async def as_json(key, pieces):
+        """An answer put together from JSON text (streamed.py), read on a thread: a small one, as nearly all are, whole and at once; a large
+        one as it's sent, three at once for `key`"""
+        pieces = iter(pieces)
+
+        def begin():
+            first, size = [], 0
+            for piece in pieces:
+                first.append(piece)
+                size += len(piece)
+                if size > LARGE:
+                    return ''.join(first), True
+            return ''.join(first), False
+        async with turn(('reading', key), 3):
+            first, more = await run_in_threadpool(begin)
+        if not more:
+            return Response(first, media_type='application/json', headers=NO_STORE)
+
         async def send():
             async with turn(('reading', key), 3):
+                yield first
                 async for piece in iterate_in_threadpool(pieces):
                     yield piece
         return StreamingResponse(send(), media_type='application/json', headers=NO_STORE)
