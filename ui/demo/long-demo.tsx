@@ -1,6 +1,7 @@
 // A long list by itself (?long=2000; &grid, a grid of cards; &narrow, rows of one line or two), for test/long.py: as an app has one, each
 // row with a good many elements in it, picked by corecat's useList, dragged within it, with things coming, going and put in another order.
 import { Trash2 } from 'lucide-react'
+import { motion } from 'motion/react'
 import { memo, useMemo, useRef, useState } from 'react'
 import { ActionMenu } from '../src/components/action-menu'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../src/components/dialog'
@@ -52,7 +53,7 @@ export function LongDemo({ count, grid, narrow }: { count: number; grid: boolean
             <div {...list.props} aria-label="Things" className={`relative outline-none ${grid ? 'grid grid-cols-[repeat(auto-fill,148px)] justify-between gap-x-2 gap-y-1 px-4 pt-3 pb-16' : 'flex min-h-full flex-col pt-1 pb-16'}`}>
               <LongList ref={long} keys={keys} estimate={grid ? 96 : 32} grid={grid} still={!!dragging}>
                 {things.map((t) => (
-                  <LongRow key={t.id} id={t.id} {...list.item(t.id)} className="shrink-0 overflow-hidden" far={{ 'aria-label': t.name }}>
+                  <LongRow key={t.id} id={t.id} {...list.item(t.id)} className="shrink-0 overflow-clip" far={{ 'aria-label': t.name }}>
                     <Content it={t} grid={grid} narrow={narrow} />
                   </LongRow>
                 ))}
@@ -66,19 +67,29 @@ export function LongDemo({ count, grid, narrow }: { count: number; grid: boolean
   )
 }
 
-// (cards, only their bodies left out far from sight: ?long=200&cards)
-function Card({ id }: { id: string }) {
-  const { ref, near, room } = useNear(id, 200), [open, setOpen] = useState(true)
+// (cards, only their bodies left out far from sight: ?long=200&cards; &heavy: four columns of them, level, each of fifty rows with a menu)
+function Line({ i }: { i: number }) {
+  return (
+    <ActionMenu groups={[[{ label: 'Copy', icon: Trash2, run: () => {} }]]}>
+      <motion.p layout="position" data-line className="flex h-6 gap-1 px-2 text-sm">{Array.from({ length: 5 }, (_, k) => <span key={k}><b>{i}</b></span>)}</motion.p>
+    </ActionMenu>
+  )
+}
+function Card({ id, heavy }: { id: string; heavy: boolean }) {
+  const { ref, near, room } = useNear(id, heavy ? 1200 : 200), [open, setOpen] = useState(true)
   return (
     <section data-card={id} className="m-2 rounded border">
       <button type="button" className="p-2" onClick={() => setOpen(!open)}>{id}</button>
-      <div ref={ref} style={near ? undefined : { height: room }}>{near && open && Array.from({ length: 5 + (+id.slice(1) % 9) }, (_, i) => <p key={i} data-line className="h-6 px-2">{i}</p>)}</div>
+      <div ref={ref} style={near ? undefined : { height: room }}>{near && open && Array.from({ length: heavy ? 50 : 5 + (+id.slice(1) % 9) }, (_, i) => (heavy ? <Line key={i} i={i} /> : <p key={i} data-line className="h-6 px-2">{i}</p>))}</div>
     </section>
   )
 }
-export function CardsDemo({ count }: { count: number }) {
+function Cards({ keys, heavy, name }: { keys: string[]; heavy: boolean; name: string }) {
   const long = useRef<LongListHandle>(null)
-  Object.assign(window, { __long: long })
-  const keys = useMemo(() => Array.from({ length: count }, (_, i) => `c${i}`), [count])
-  return <div id="long" className="flex h-screen flex-col"><ScrollArea className="flex-1" label="Cards"><NearList ref={long} keys={keys}>{keys.map((k) => <Card key={k} id={k} />)}</NearList></ScrollArea></div>
+  Object.assign(window, { [name]: long })
+  return <div><NearList ref={long} keys={keys}>{keys.map((k) => <Card key={k} id={k} heavy={heavy} />)}</NearList></div>
+}
+export function CardsDemo({ count, heavy }: { count: number; heavy: boolean }) {
+  const columns = useMemo(() => Array.from({ length: heavy ? 4 : 1 }, (_, c) => Array.from({ length: count }, (_, i) => `c${i}`).filter((_, i) => !heavy || i % 4 === c)), [count, heavy])
+  return <div id="long" className="flex h-screen flex-col"><ScrollArea className="flex-1" label="Cards"><div className={heavy ? 'grid grid-cols-4' : undefined}>{columns.map((keys, c) => <Cards key={c} keys={keys} heavy={heavy} name={c ? `__long${c}` : '__long'} />)}</div></ScrollArea></div>
 }

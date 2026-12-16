@@ -25,6 +25,7 @@ import { easeOutSoft, stillNow, transitions } from '../motion'
 import { useScroller } from './scroll-area'
 
 const NEAR = 600 // how far out of sight what's in a row comes (px); it goes at twice that, so a little to and fro changes nothing
+const SOON = 100 // (how far what's in it must be there at once, as it's scrolled to)
 const FROM = 100
 const MANY = 40 // (as many new at once: they fade in where they are, without each opening its room)
 const EASE = `cubic-bezier(${easeOutSoft.join(', ')})`
@@ -45,7 +46,7 @@ export type LongListHandle = {
   look(): void
 }
 
-type Row = { el: HTMLElement; near: boolean; room?: number; set: (near: boolean) => void; busy?: boolean; brought?: number; flip?: Animation; fresh?: boolean }
+type Row = { key: string; el: HTMLElement; near: boolean; room?: number; set: (near: boolean) => void; busy?: boolean; brought?: number; flip?: Animation; fresh?: boolean }
 
 class Near {
   rows = new Map<string, Row>()
@@ -57,6 +58,8 @@ class Near {
   scroller: () => HTMLElement | null = () => null
   pressed: Element | null = null
   mounted = false
+  /** each holds a lot (a card) */
+  heavy = false
   private there: { keys: readonly string[]; size: number; rows: [string, Row][] } | null = null
 
   get whole() { return this.keys.length <= this.from }
@@ -83,34 +86,56 @@ class Near {
   private held(key: string, { el, busy, brought }: Row) {
     return busy || (!!brought && performance.now() < brought) || el.contains(this.pressed) || el.contains(document.activeElement) || el.matches('.corecat-carried, [data-state=open]') || !!el.querySelector('[data-state=open], .corecat-carried') || !!this.keep?.(key, el)
   }
-  /** What's near sight is whole, what's far from it isn't. `now`: drawn at once (not while React is drawing) */
+  /** Those in sight are whole at once, and those near it, and no more those far from it: rows, together; cards (`heavy`), one a frame of
+   *  all the page's, as several beside each other would come at once. `now`: drawn at once (not while React is drawing) */
   look(now = true) {
     const scroller = this.scroller()
     if (!scroller || !scroller.isConnected) return
     // (again while what came is another height than was thought, and more is in sight with it)
     for (let turn = 0; turn < 4; turn++) {
-      const rows = this.list(), view = scroller.getBoundingClientRect(), changed: [Row, boolean][] = []
+      const rows = this.list(), view = scroller.getBoundingClientRect(), must: Row[] = [], soon: Row[] = [], far: Row[] = []
       const [a, b] = this.between(view.top, view.bottom)
       this.seen = new Set(rows.slice(a, b).map(([k]) => k))
-      if (this.whole) { for (const [, r] of rows) if (!r.near) changed.push([r, true]) }
+      if (this.whole) { for (const [, r] of rows) if (!r.near) must.push(r) }
       // (not shown at all: as it is)
       else if (view.height) {
-        const [from, to] = this.between(view.top - NEAR, view.bottom + NEAR), [first, last] = this.between(view.top - 2 * NEAR, view.bottom + 2 * NEAR)
+        const [m, n] = this.between(view.top - SOON, view.bottom + SOON), [from, to] = this.between(view.top - NEAR, view.bottom + NEAR), [first, last] = this.between(view.top - 2 * NEAR, view.bottom + 2 * NEAR)
         rows.forEach(([k, r], i) => {
-          if (i >= from && i < to) { if (!r.near) changed.push([r, true]) }
-          else if (r.near && (i < first || i >= last) && !this.held(k, r)) changed.push([r, false])
+          if (i >= from && i < to) { if (!r.near) (i >= m && i < n ? must : soon).push(r) }
+          else if (r.near && (i < first || i >= last) && !this.held(k, r)) far.push(r)
         })
       }
-      if (!changed.length) return
-      for (const [r, near] of changed) if (!near) r.room = r.el.getBoundingClientRect().height
-      const tell = () => { for (const [r, near] of changed) { r.near = near; r.set(near) } }
-      // (the browser keeps what's seen where it is as what's above it changes its height; one that doesn't (Safari): done here)
-      const held = anchors ? null : rows.slice(a, b).find(([, r]) => r.near)?.[1], was = held?.el.getBoundingClientRect().top
+      // (rows all together: each time anything's drawn costs the same again, light as they are)
+      const some = (rows: Row[]) => (this.heavy ? rows.slice(0, one()) : rows)
+      const come = [...must, ...(soon.length ? some(soon) : [])], go = far.length ? some(far) : []
+      if (come.length - must.length < soon.length || go.length < far.length) later(this)
+      if (!come.length && !go.length) return
+      const tell = () => {
+        for (const r of go) r.room = r.el.getBoundingClientRect().height
+        for (const r of go) r.set(r.near = false)
+        for (const r of come) r.set(r.near = true)
+      }
       if (!now) { tell(); queueMicrotask(() => this.look()); return }
-      flushSync(tell)
-      if (held && was !== undefined) { const by = held.el.getBoundingClientRect().top - was; if (Math.abs(by) >= 1) scroller.scrollTop += by }
+      this.settled(tell)
+      if (!must.length) return
     }
   }
+  /** Drawn now, what's seen staying where it is: the browser sees to that; one that doesn't (Safari): done here */
+  private settled(change: () => void) {
+    const scroller = this.scroller(), view = anchors ? null : scroller?.getBoundingClientRect()
+    const held = view && this.list().slice(...this.between(view.top, view.bottom)).find(([, r]) => r.near)?.[1], was = held?.el.getBoundingClientRect().top
+    flushSync(change)
+    if (held && was !== undefined) { const by = held.el.getBoundingClientRect().top - was; if (Math.abs(by) >= 1) scroller!.scrollTop += by }
+  }
+}
+
+// (whether this frame may still have one drawn that needn't be yet, of every list's in the page; and those with more to do in the next)
+let frame: unknown = null, next = 0
+const one = () => { const now = document.timeline.currentTime; if (now === frame) return 0; frame = now; return 1 }
+const behind = new Set<Near>()
+function later(list: Near) {
+  behind.add(list)
+  next ||= requestAnimationFrame(() => { next = 0; const lists = [...behind]; behind.clear(); for (const l of lists) l.look() })
 }
 const anchors = typeof CSS === 'undefined' || CSS.supports('overflow-anchor', 'auto')
 
@@ -128,12 +153,13 @@ type Shared = {
   scroller?: () => HTMLElement | null
 }
 
-function useList({ ref, keys, from = FROM, keep, scroller }: Shared) {
+function useList({ ref, keys, from = FROM, keep, scroller }: Shared, heavy = false) {
   const area = useScroller(), near = useRef<Near>(null)
   const store = (near.current ??= new Near())
   // (as it's drawn: the rows being drawn now ask it)
   store.keys = keys
   store.from = from
+  store.heavy = heavy
   store.keep = keep
   store.scroller = () => scroller?.() ?? area.current ?? store.list()[0]?.[1].el.closest<HTMLElement>('[data-scroller]') ?? null
   useImperativeHandle(ref, (): LongListHandle => ({
@@ -182,7 +208,7 @@ function useList({ ref, keys, from = FROM, keep, scroller }: Shared) {
 
 /** Things of which only a part is left out far from sight (a board's cards, their bodies: `useNear` in each), one below the other */
 export function NearList({ children, ...shared }: Omit<Shared, 'from'> & { children: ReactNode; /** (none: a few cards may hold a lot) */ from?: number }) {
-  return <List value={useList({ from: 0, ...shared })}>{children}</List>
+  return <List value={useList({ from: 0, ...shared }, true)}>{children}</List>
 }
 
 /** Whether what `id` of the NearList is near sight, and as high as it was (px) if not: `ref` on the box what's in it goes in, always in the
@@ -193,7 +219,7 @@ export function useNear(id: string, estimate: number, el?: RefObject<HTMLElement
   useLayoutEffect(() => {
     const at = el?.current ?? own.current
     if (!store || !at) return
-    const mine = row.current = { ...row.current, el: at, near: row.current?.near ?? near, set }
+    const mine = row.current = { ...row.current, key: id, el: at, near: row.current?.near ?? near, set }
     store.add(id, mine)
     return () => store.drop(id, mine)
   }, [store, id])
@@ -311,7 +337,7 @@ export function LongRow({ id, far, children, style, ref: _, ...rest }: RowProps)
   const [fresh] = useState(() => store.mounted && list.news.has(id))
   const [near, set] = useState(() => store.whole || (fresh && list.news.size <= MANY))
   useLayoutEffect(() => {
-    const el = self.current!, mine = row.current = { ...row.current, el, near: row.current?.near ?? near, set }
+    const el = self.current!, mine = row.current = { ...row.current, key: id, el, near: row.current?.near ?? near, set }
     store.add(id, mine)
     const seen = () => { const v = store.scroller()?.getBoundingClientRect(), r = el.getBoundingClientRect(); return !!v && r.bottom > v.top && r.top < v.bottom }
     if (fresh && !list.still && !stillNow() && seen()) {

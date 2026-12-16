@@ -69,7 +69,7 @@ with sync_playwright() as p:
         pg.keyboard.press('Home'); pg.keyboard.press('Control+a'); check(len(picked(pg)) == 2000, f'{name}: Ctrl+A: all')
         pg.locator(KEY('t2')).click(position={'x': 30, 'y': 10}); pg.evaluate("__long.current.show('t1500')")
         check(near(pg, 't1500') and inside(pg, 't1500'), f'{name}: show: far away, there at once')
-        check(not near(pg, 't2'), f'{name}: ...the one picked no longer whole')
+        time.sleep(.4); check(not near(pg, 't2'), f'{name}: ...the one picked no longer whole')
         pg.locator(KEY('t1500')).click(modifiers=['Shift'], position={'x': 30, 'y': 10}); check(len(picked(pg)) == 1499, f'{name}: Shift+click over a long way: all between')
         was = scroll(pg); scroll(pg, 0); time.sleep(.1); scroll(pg, was); time.sleep(.1)
         check(inside(pg, 't1500') and pg.locator(KEY('t1500')).get_attribute('data-picked') == '', f'{name}: scrolled away and back: where it was, still picked')
