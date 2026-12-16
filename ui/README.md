@@ -4,11 +4,11 @@ The CSW Studio apps' shared components and look (React 19, Tailwind 4, Radix, mo
 
 ## In an app
 
-1. **Take it** (while working on 2.0: corecat's folder beside the app's; at release, a GitHub release file):
+1. **Take it** (a file of corecat's GitHub release, `X.Y.Z` its version; `@corecat/client` the same way):
 
    ```json
    "dependencies": {
-     "@corecat/ui": "file:../../corecat/ui",
+     "@corecat/ui": "https://github.com/nda111/corecat/releases/download/vX.Y.Z/corecat-ui-X.Y.Z.tgz",
      "react": "^19.3.1", "react-dom": "^19.3.1", "radix-ui": "^1.8.3", "motion": "^15.0.1", "sonner": "^2.0.8", "lucide-react": "^1.88.0"
    }
    ```

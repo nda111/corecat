@@ -3,7 +3,7 @@
 from the page; English and Korean, light and dark (SHOTS=<folder>: pictures of it). Run from corecat/: npm run test:client."""
 import json, os, pathlib, subprocess, sys, tempfile, time, urllib.request, hashlib
 from playwright.sync_api import sync_playwright
-CORECAT = pathlib.Path('/home/airlab/repos/csw-studio/corecat')
+CORECAT = pathlib.Path(__file__).resolve().parents[2]
 SHOTS = pathlib.Path(os.environ['SHOTS']) if os.environ.get('SHOTS') else None
 PORT = 8780; SRV = f'http://127.0.0.1:{PORT}'
 CHROME = pathlib.Path.home() / '.cache/ms-playwright/chromium-1255/chrome-linux64/chrome'

@@ -24,7 +24,7 @@ family.answer('open', async (body, from) => ({ ... }))  // what this app answers
 ```
 
 - `HubError` / `FamilyError` carry a `reason`: `local-network` (the user is to allow this app to reach the server's private address: show them how), `unreachable`, `not-connected`, `refused`, `timeout`.
-- Take it as `"@corecat/client": "file:../../corecat/client"` while working on 2.0.
+- Take it from corecat's GitHub release: `"@corecat/client": "https://github.com/nda111/corecat/releases/download/vX.Y.Z/corecat-client-X.Y.Z.tgz"`.
 
 ## At a server's own site
 

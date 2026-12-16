@@ -6,192 +6,66 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 
 ## 1.6.0 (not yet released)
 
-Storage for the apps' files, on the server. The design: `.claude/tasks/63` and `64`. The apps need change nothing for it: bibcat's and
-pdfcat's own PDFs (`/api/<app>/files`) stay as they are, and a server's data and its database backups go on as before. The database
-goes to version 10 as the server first starts (a copy of it as it was is kept beside it).
+Storage for files, on the server: any size, shared between the apps and with other accounts. A new app, dbcat, is its files app.
+
+**Before updating a server**
+- Its database goes to version 10 at the first start (1.3.0 to 1.5.2 have 5). A server older than 1.6 doesn't open it any more. To go
+  back: stop the server, put the copy made just before (`<database>.v5.bak`, beside it) in the database's place, delete the `-wal` and
+  `-shm` files beside it if they're there, and start the older version. What was added or changed since the update isn't in that copy.
+- An app's plugin may move its own files into the storage at that start (bibcat's PDFs and pdfcat's bookshelf do, from 2.1). The old
+  files stay where they were, so they take room twice.
+- Each account has 5 GB, unless the admin changes it. Files moved in by a plugin count, but aren't refused; an account over its quota
+  after that can't add more until there's room, or more quota.
+- Two packages more on the server, Pillow and pypdfium2, for the small pictures of files.
 
 **corecat-server**
-- Storage (`corecat/storage/`):
-  - Files of any size, kept in blocks of 1–8 MB, each kept once per account.
-  - A tree for each app's space and for the person's own files; the trash (30 days); versions (the last 10, or those of the last
-    30 days, whichever keeps more).
-  - What an app reaches: its own space and what it made, wherever the person moved it; what is handed to it; and what's shared with
-    the account through it. The files app (`App(drive=True)`) reaches all of it.
-  - Shares with other accounts (viewer, editor); files locked in the browser stay locked to them.
-  - Links anyone may open (an end date, a password), at `/link#<token>`.
-  - Quotas: 5 GB an account by default; the admin may change it, for each account too, or have none. A floor of free disk space.
-  - The change feed, and a notice on the bus at each change.
-- Its API, `/api/<app>/store/...`:
-  - Uploads block by block, resumed where they stopped. Starting one takes up to 32 MB of block list (a file of about 1.7 TB).
-  - Signed addresses (`/api/core/files/blob/...`, 10 minutes) for the browser to read a file straight from the server with Range.
-    Any page may read them (CORS), as a link's files.
-  - Blocks sent and files read have their own limit (3,000 a minute per address), apart from the API's 240.
-- The upkeep, every hour: expired uploads forgotten, the trash emptied, old versions pruned, unused blocks deleted (only once older
-  than the database's backups reach back), blocks checked against their hashes (a damaged one put back from the copy), and new
-  blocks copied to the admin's folder.
-- The admin page's Storage:
-  - each account's use and quota, and the defaults;
-  - the folder the files are copied to;
-  - the upkeep run at once;
-  - moving the files to another folder, on the server's own computer. The server runs all the while; the files are checked as they
-    are copied, and `store` is kept in `config.toml`.
-- A link's page looks as the app the file is from: its name, logo and colour, light and dark (dbcat's, bibcat's), its source in the
-  footer (`GET /api/core/links/<token>/about`; `App(color=(light, dark))` for an app outside the family). No empty room under its box.
-- The admin page's Storage, from the user's first trial: each account's quota picked from the server pages' own menu; "GB" opens a
-  number box at its left, from the server's default; the accounts under a heading that says what they are, in a box that scrolls.
-- Stars (dbcat's favourites): an account's own, on any node it reaches (`PUT`/`DELETE …/store/{node}/star`, `GET …/store/starred`,
-  the latest first; in the change feed). Lists, `get`, `shared` and `trash` say of each node `starred`, `linked` (a link that hasn't
-  ended) and `shared` (with someone). The database goes to version 7 (`store_stars`).
-- Who a node is shared with comes with each one's photo and colour.
-- Recent (dbcat's): what an account used lately (a file opened or read through any app, one it made, changed, renamed or moved),
-  the latest first (`GET …/store/recent`). The database goes to version 8 (`store_recent`).
-- A file or folder shared with an account sends it mail, in the mailbox of the app it was shared through (a files app has a mailbox
-  now, as an app with sync does): `{kind: 'store-share', node, name, node_kind, role}`. A role changed sends none.
-- A plain file replaced by a locked version (locked in the browser) loses its plain versions: nothing readable of it stays. Its name
-  is locked with it, in the same step (a locked upload with a locked name), and a plain version of a locked file brings its plain name
-  back: never a moment with the content locked and the name not.
-- A file's bytes (a signed address, a link) are kept by no cache (`private, no-store`) and send no referrer.
-- The admin page: the apps the server hosts as cards, three to a row, each with its logo in its colour (light, dark); the number box
-  of an account's quota as tall as its menu; less room above "Each account".
-- An app's own files moved into the storage by its plugin (stage 3: bibcat's PDFs, pdfcat's bookshelf): `store.ingest(uid, app, path,
-  name, ...)` puts a file the server has in the app's space, cut exactly as the browser cuts (`storage/chunk.py`, FastCDC: the same
-  blocks, kept once), not held to the quota; the hook `@app.on('store_ready')` gives the plugin the storage once as the server starts,
-  in a thread of its own.
-- Small pictures (dbcat's grid): an image made small, a PDF's first page, WebP, 512 px at most each way, made by the server in the
-  background after an upload and by the upkeep (none for locked files, nor videos). Each is read in a process of its own, with a
-  time and memory limit, only the formats named (JPEG, PNG, GIF, WebP; PDF): what an upload may be made to do to a reader stays there.
-  `Node.thumb` says there is one; `files.url(id, { thumb: true })` its signed address. `files.url(id, { preview: true })` (a look while
-  going through files) isn't counted in Recent. corecat-server now needs Pillow and pypdfium2.
-- One content, several nodes (hard links, the user's choice): an upload, a copy or an app's file moved in whose content the account
-  has already points at that object, a node of its own in its own space (its name, folder, trash, star, shares, links); deleting one
-  leaves the others; changing the content through one gives that one alone a new object; the content goes once no node points at it;
-  counted once in the quota. Each of the account's file nodes says `also`: its other nodes on the same content, as far as the app
-  reaches (dbcat: "also in pdfcat, bibcat").
-- The database goes to version 9 (hubcat's review of the live schema): the same content one object (an account's duplicates from
-  before hard links merged, their nodes and versions pointing at the oldest; the database refuses a second one); which blocks each
-  object uses in rows of their own (`store_object_blocks`: GC reads them, not every object's JSON); indexes for finding references
-  backwards; one plain name per folder held by the database too (a clash already there renamed "name (2)" first).
-- The admin page's Storage says what's promised to the accounts (their quotas added up), between what's used and what's free, and when
-  that's more than the disk has. Moving the files starts from this computer's disks (room, whether one can be unplugged or isn't there
-  at start-up; one too small or not writable can't be picked). A store moved keeps a mark in its folder: its disk not connected, files
-  wait (503), nothing is written to the empty mount point, and the upkeep takes nothing for damaged.
-- A refusal from the server's guard (413, 429, 503) can be read by the page that asked (CORS), not seen as "not reached".
-- One drive: the person's files are all in My files, and an app only points into it (`App(picks=True)`; design: `.claude/tasks/74`).
-  - Such an app may look through My files (names, folders, small pictures); it reads a file once the person picks it, or it's used.
-  - It says where it uses a file (`/uses`). The files app sees that, for a folder's files too, before they go to the trash. An app may
-    restore a file it uses, and is told once one is gone for good.
-  - New files with no folder said go to `AppData/<app>`. A file the server puts in (`ingest`) whose content is in My files already is
-    that file; `replace` makes it a new version, and `about` keeps what a locked one was locked as (`store.tag` for those before).
-  - What apps kept in spaces of their own moves into My files as the server starts, once the app's plugin says `picks`: the same content
-    merged into the file already there (the oldest), one that two apps have into `AppData`, the rest into `AppData/<app>`. Ids, stars,
-    shares, links, versions and the trash are kept; an id merged away still finds its file. The database as it was is kept beside it.
-  - In My files an app deletes, renames and moves only what it made and no other app uses, whatever its plugin asks.
-  - The files app's search by name (`find?everywhere=1`, the client's `files.search`): every space of the account, and what's shared
-    with it, each with where it is and what may be done with it. Other apps' `find` is as it was.
-  - The one a file or folder is shared with gets its `path` from what's shared down: no names of its owner's folders above that.
-  - By the person's own hand, in corecat's window on My files, any file or folder of theirs is renamed, or put in the trash and back:
-    calls of their own (`/{node}/by-hand`), the app's other ways held to what it made as before. `AppData` and the apps' folders in it
-    stay (`fixed`). Who else uses a file is said first: of another app's uses, only how many.
-- A folder says its size (`size`) in every list and by itself: the files in it at any depth as they are now, not their versions nor
-  what's in the trash; an empty one 0. One query for a whole list. An app that only looks through My files isn't told (no `size`).
-  Those a folder is shared with are told when something is moved out of it.
-- The server's pages cut no text: a long name, username, device, address, hub or file goes on under itself, at any width. On a phone
-  the admin page says when each account was last seen, and the record's device and address have a line each.
+- Storage, at `/api/<app>/store`:
+  - Uploads in blocks of 1–8 MB, each kept once for an account, so one cut off goes on where it stopped. Earlier versions (the last
+    10, or 30 days' worth, whichever is more), the trash (30 days), stars, recent files, small pictures of images and PDFs, search by
+    name, and each folder's size.
+  - The person's files are in one place, My files. An app that picks from it (`App(picks=True)`) may see names and small pictures, and
+    reads a file only once it's picked. It changes only what it made, or what was picked
+    to be changed, and says where it uses a file, so that's told before
+    the file goes to the trash. The files app (`App(drive=True)`) reaches everything.
+  - Shares with other accounts, to look or to edit, with mail about it; links anyone can open, with a password and an end date if
+    wanted. The one a folder is shared with isn't told the names of the folders above it.
+  - Files may be locked in the browser with the vault, their names too: the server can't read them, make pictures of them or open
+    them by a link.
+  - Every hour the server empties the old trash, deletes what nothing uses, checks blocks for damage and copies new ones to the folder
+    the admin chose.
+- The admin page has Storage: each account's use and quota, the copy folder, the checks run at once, and moving the files to another
+  disk while the server runs. With that disk not connected, files wait and nothing is taken for lost.
+- The admin page fits a phone, its apps are cards with their logos, and the server's pages cut no long name or address short.
+- A refusal by the server's guard (too many requests, say) can be read by the page that asked, rather than seem an unreachable server.
+- For a plugin: the hook `store_ready`, `store.ingest` to put a file in, `App(color=...)` for the look of its links' page.
 
 **@corecat/client**
-- dbcat, the files app, is one of the apps (`APPS.dbcat`: dbcat.ghyeok.com). An app with a `Record<AppName, …>` of its own gives it
-  an entry.
-- `@corecat/client/files`, `createFiles(app)`:
-  - `upload` cuts a file by its content (FastCDC) and sends only the blocks the server lacks, with progress; begun again, it sends
-    only the rest. `seal` locks each block in the browser.
-  - `url`: a signed address.
-  - `star`, `starred`, `recent`; `nodeShares` (NodeShareDialog's backend).
-  - Locked with the vault: `upload(file, { lock: { key, about } })` locks each block in the browser (the same block of the same file
-    the same way each time: resumed uploads send only the rest), and the name; `openLocked(node, key, about)` reads it straight from
-    the server and opens it block by block, fetching only from the server this browser is connected to, with no cookie, referrer,
-    cache or redirect (an app's CSP lets its page reach `https:` for this); `sealName`, `openName`.
-  - `spaces`: the spaces the app reaches, each its root (the files app: My files and every app's).
-  - Also `list`, `mkdir`, `rename`, `move`, `copy`, `remove`, `restore`, `purge`, `versions`, `grant`, `share`, `link`, `usage`,
-    `changes`.
-- `files`: `find`, `pick`, `use`, `unuse`, `uses`, `usedBy`, `thumb`; a node's `path`, `in_trash`, `uses` and `about`.
-- Switching account while an app is open in another tab: its shares (`createShareStreams`) let the one account go and start for the
-  other. Before, they asked the server without a pause, and the shares were missing when the first account was back. A browser that
-  lost them so has them back by itself.
-- A late answer to a connection already replaced doesn't end the new one. A send that failed is tried again 15 seconds on, or
-  as the connection is back, not at once and over and over while reads go through (the shares' list and mail: the same).
-- `createSync`: switched straight to another account, the one before's data is cleared (`local.clear`), as at a sign-out, before the
-  other's comes; `clear` is told whose it was. The server not answering meanwhile, nothing of the one's is taken for the other's.
-- Files are locked as `drive` in every app unless it says otherwise, and what one was locked as is kept with it and in its name (`v2.`):
-  any app with the vault opens it. `openLocked(node, key)` opens what dbcat and pdfcat 2.0 locked too.
+- `@corecat/client/files`: the storage from an app's page. Uploads with progress, signed addresses (10 minutes) read straight from the
+  server, locked files, picking, using, search, versions, shares and links.
+- dbcat is one of the apps. An app with a `Record<AppName, …>` of its own gives it an entry.
+- Switching account with an app open in another tab no longer loses shares there, or asks the server without a pause; a browser that
+  lost them has them back by itself.
+- Switching straight to another account clears the one before's data first, as signing out does; a late answer to the old connection
+  doesn't end the new one.
+- A send that failed is tried again after 15 seconds or as the connection is back, not over and over.
 
 **@corecat/ui**
-- Long lists (`components/long-list.tsx`: `LongList`, `LongRow`; `NearList`, `useNear` for cards): what's in a row is in the page only
-  near sight, its element always, so thousands are as quick as ten and all that's done with rows goes on with those out of sight.
-  `useList` takes `reveal` (a LongList's `show`), and thousands can be dragged at once.
-- `themes/dbcat.css`: dbcat's blue.
-- The apps' one sidebar (`components/app-sidebar`: `SideHead`, `SideRow`, `SideFoot`): the same head, rows and foot in every app, the
-  foot always Install the app, Mailbox, Account, Language, Settings, About (the user's order), in the same words.
-- The account dialog takes `storage` ({used, quota, trashed, uploading}): for an app over the storage with no sync of its own (dbcat),
-  what's kept on the server, in the sync's place.
-- A dialog closing keeps its title and words as they were till it's gone (`useKept`, in `lib/kept`): the confirm fades out rather
-  than going at once, NodeShareDialog keeps its name when the app has already let go of it.
-- The system's Back: every `useBack` in a page is one, so the drawer's own (`<Drawer back>`) and an app's side by side share one step of
-  history. Before, the drawer, shut, took back the step an app's panel had put there, and the next Back left the page (dbcat's report).
-  The latest opened is closed first.
-- The drawer takes a finger's pull while a menu only just closed is still in the page (it asked for any `[role=menu]`, open or not).
-- ↑/↓ in a list, a grid, a tree or a menu inside a scroller (or anything marked `data-own-keys`) move only the pick: the scroller
-  leaves those keys to it (they came to it first, before a React onKeyDown, and it scrolled, and bounced, at each press: pdfcat, bibcat
-  and dbcat). The list keeps its pick in sight, and asks for the bounce at an end itself (`feel.bounce`).
-- On a touch screen a dialog opening puts no text field in focus (Radix's first field, or a field's own autoFocus, at once or drawn
-  a moment later: half a second after opening, focus no finger asked for goes back to the dialog): the keyboard stays down until the
-  field is tapped (the user's word: rename and new folder too). With a mouse and keys, as before.
-- The admin page laid out for a phone: no wider than the screen, a label over its value, a backup's and an account's storage rows as
-  small cards, fields as wide as the card, buttons a finger's size on a touch screen.
-- GlideList: an item coming into the page as the places change (out of range before: pdfcat's page grid going 1 → 2 a row on a phone)
-  glides from where it was, as the ones already in it do.
-- The system's Back on a touch screen lets go of what's picked in a list (`useList` holds it itself; `back: false` not to) before it
-  goes anywhere: one order in every app, a menu or a dialog first, then what was opened last, then the page.
-- `NodeShareDialog` (`@corecat/ui/share`): a file or folder of the storage shared, as ShareDialog looks and moves (the people found as
-  a name is typed, photos, roles, rows growing in and out), at once rather than by invites; no ShareUiProvider needed. Its backend:
-  `nodeShares(files, id)` from `@corecat/client/files`.
-- `AccountDialog`: `onSwitch` is waited for and may say no (`false`), and `onDisconnect` is the same for disconnecting: an app puts
-  what isn't saved aside first.
-- How see-through what's dragged is: an app may set `--lifted-opacity` on `:root` (.6 by default).
-- `@corecat/ui/drive`: My files in any app. `DriveView` (a shelf: folders, list or icons, search, recent, new folders, uploads) and the
-  dialogs `pickFile()` and `pickFolder()` (with `DriveHost` once in the page), the same in every app.
-- The system's Back, through Chrome's own button: the page was left with something still open, as Chrome skips a step of history added
-  with no press since the last Back. So with one thing over another, and after a long press that the phone ended with `touchcancel`.
-  On a touch screen `useBack` now keeps steps laid ahead in the history at any real press. With nothing open, Back leaves at once; in the first page of a tab, at the second press.
-- `useBack`'s `held` may be a number, where each Back goes one back (folders gone into: how deep). `DriveView` gives its own.
-- `useBack` is on for every touch screen, whatever its width and whatever `on` says: an app's `held` shouldn't ask for a narrow screen
-  either. A list whose picked row says what's shown (a sidebar) gives `useList` `back: false`, or Back never leaves the page. An open
-  listbox (a Select) closes with Back too.
-- `Drawer`: a touch that comes down at the screen's side edges, where the system's Back is swiped in, isn't the drawer's, and one the system
-  takes over (`touchcancel`) puts it back as it was. Before, that Back opened the drawer a little, and only closed it again.
-  `atEdge(x)` in `lib/press`, for an app's own swipes.
-- Back swiped in from the edge with a menu open closes the menu only. The finger's own touch had closed it, as a press outside does, and
-  the Back after it closed the next thing too, or left the page.
-- Back pressed right as the finger lifts from a tap closes what that tap opens, drawn already or a moment later; before, it left the page.
-- A tap that opens something under the finger doesn't press what's there: the click the browser makes of it goes only to what the finger
-  came down on. `useList` and `press()` do so themselves; an app opening on its own pointerup calls `onlyClickOn(target)` (`lib/press`).
-- A box drawn to pick no longer makes the page flicker as the pointer wanders. While it's drawn `<html>` has `data-boxing`
-  (`lib/marquee`: `boxing`, `useBoxing`, `startBoxing` for an app's own box), and `useSettled(value)` holds what hangs on how many are
-  picked as it was at the press. What's covered shows it at once, nothing passed over is hovered, and Escape puts back what was picked
-  before (`cancelled`, a selection's `unbox()`). `within`: the box stops at that element's edges.
-- `ScrollArea`'s `sideways` has the slim bar along its bottom, not the browser's.
-- `DriveView` shows a folder's size where the server says it.
-- The window on My files (`@corecat/ui/drive`) is in dbcat's colours in every app, its menus and questions too, with dbcat's logo;
-  the boxes one writes in are white. A new folder comes in the list at once, its name open to type; files and folders are renamed
-  where they are (F2) and deleted (D, Delete) from the right-click menu, by keys, or a row's ⋮ on a touch screen, with Undo.
-  A new folder is the first one in sight till it has its name; then, as one renamed, it glides to its place, the list scrolling
-  with it where that's out of sight.
-  `DriveWindow` and `DriveTitle` for an app's own dialog round a `DriveView`; `sealName` for names locked with the vault.
-- `ChangingText keeps="letters"`: a name changed letter by letter. `lib/themed.ts`: a part of a page, its menus and dialogs too, in
-  another app's colours.
+- `@corecat/ui/drive`: My files in any app, in dbcat's colours. A list or icons, search, recent files, uploads; folders made, renamed
+  and deleted where they are, with Undo. `pickFile()` and `pickFolder()` are its dialogs, `DriveView` the list by itself.
+- Long lists (`LongList`, `NearList`): only what's near sight is in the page, so thousands of rows open and scroll as ten do.
+- One sidebar for every app (`components/app-sidebar`), `NodeShareDialog` for the storage's shares, and dbcat's theme.
+- The system's Back on a touch screen, of any width: closes one thing at a time, the latest first; lets go of what's picked; and
+  leaves the page only with nothing open. `useBack` takes a number for folders gone into. A list whose picked row says what's
+  shown (a sidebar) gives `useList` `back: false`, or Back never leaves the page.
+- On a touch screen a dialog opens without the keyboard, a tap no longer presses what it just opened under the finger, and a swipe
+  from the screen's edge is the system's, not the drawer's.
+- Arrow keys in a list inside a scroller move only the pick, without the whole list jumping.
+- A box drawn to pick doesn't flicker over what it passes, and Escape puts back what was picked before.
+- A dialog keeps its words until it has faded out.
+- `AccountDialog`: an app can put unsaved work aside first, or say no, before switching account (`onSwitch`) or disconnecting
+  (`onDisconnect`).
 
-**Tools**
-- `tools/stage`: the release's four files made from the branch checked out, in `~/.cache/csw-studio/stage/corecat/<branch>/`, to try
-  an unreleased corecat with the apps.
+`@corecat/extension` is as in 1.5.2.
 
 ## 1.5.2 (2026-12-14)
 

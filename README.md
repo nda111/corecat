@@ -23,13 +23,14 @@ Accounts, sync and the bus between apps on the server; the look, the hub and the
 
 ---
 
-corecat is what [tabcat](https://github.com/nda111/tabcat), [pdfcat](https://github.com/nda111/pdfcat) and
-[bibcat](https://github.com/nda111/bibcat) share, so a new CSW Studio app doesn't make accounts, a server, the links between apps or
+corecat is what [tabcat](https://github.com/nda111/tabcat), [pdfcat](https://github.com/nda111/pdfcat),
+[bibcat](https://github.com/nda111/bibcat) and [dbcat](https://github.com/nda111/dbcat) share, so a new CSW Studio app doesn't make accounts, a server, the links between apps or
 its look again. It's a framework: nothing in it runs by itself. [hubcat](https://github.com/nda111/hubcat) puts it together with the
 apps into one server, and into the hub at hubcat.ghyeok.com.
 
 It's one of the CSW Studio family: [tabcat](https://github.com/nda111/tabcat) keeps your tabs,
-[pdfcat](https://github.com/nda111/pdfcat) reads and edits PDFs, [bibcat](https://github.com/nda111/bibcat) keeps your papers, and
+[pdfcat](https://github.com/nda111/pdfcat) reads and edits PDFs, [bibcat](https://github.com/nda111/bibcat) keeps your papers,
+[dbcat](https://github.com/nda111/dbcat) keeps your files, and
 [hubcat](https://github.com/nda111/hubcat) is the server they share.
 
 ## What's in it
@@ -46,12 +47,12 @@ How the pieces sit:
 ```
   pdfcat.ghyeok.com ─┐
   bibcat.ghyeok.com ─┼─ (hidden iframe) hubcat.ghyeok.com/hub ── https ──▶ the user's own server
-  tabcat.ghyeok.com ─┘   @corecat/client                                   corecat-server + the apps' plugins
-                         the token kept here only                          accounts, data, the bus
+  tabcat.ghyeok.com ─┤   @corecat/client                                   corecat-server + the apps' plugins
+  dbcat.ghyeok.com ──┘   the token kept here only                          accounts, data, files, the bus
 ```
 
-Apps are always opened at `*.ghyeok.com`; the server only holds accounts and data. Without a server, each app works in the browser
-alone, as before.
+Apps are always opened at `*.ghyeok.com`; the server only holds accounts, data and files. Without a server, tabcat, pdfcat and bibcat
+work in the browser alone; dbcat's files are on the server, so it needs one.
 
 ## Using it
 
@@ -130,9 +131,8 @@ alone, as before.
   (expired uploads, the trash, old versions, unused blocks, the scrub, the copy) runs every hour. The design:
   [`server/corecat/storage/`](server/corecat/storage/).
 
-While 2.0 is being made, an app takes corecat from the folder beside it (`file:../../corecat/ui`,
-`corecat-server = { path = "../../corecat/server", editable = true }`); at release, from this repository's releases.
-To try an unreleased corecat with the apps, `tools/stage` makes the release's four files from the branch checked out, in
+An app takes corecat from this repository's releases: the packages' `.tgz` in its `package.json`, the server's wheel in its plugin's
+`[tool.uv.sources]`. To try an unreleased corecat with the apps, `tools/stage` makes the release's four files from the branch checked out, in
 `~/.cache/csw-studio/stage/corecat/<branch>/`, without changing anything in the repository.
 
 ## Working on it
@@ -143,6 +143,7 @@ Python is managed with [uv](https://docs.astral.sh/uv/); Node.js comes with it (
 uv sync && export PATH=$PWD/.venv/bin:$PATH && npm install
 npm run typecheck
 npm run demo                 # the UI, each app's colours: http://localhost:8770/?app=pdfcat
+npm run test -w @corecat/ui  # the UI in Chromium: the system's Back, long lists, the window on My files
 npm run test:client          # the hub, the family, sync and storage (a file over 5 GB) in Chromium, against a server
 npm run test:extension       # a test extension in Chromium: protocol 1, connecting, files, the bus
 
@@ -154,6 +155,7 @@ uv run python tests/test_bus.py        # the bus
 uv run python tests/test_migrate.py    # moving 1.x servers in
 uv run python tests/test_store.py      # storage: blocks, the tree, versions, shares, links, quotas, the upkeep, moving it
 uv run python tests/test_files.py      # storage's API: each app's, signed addresses, links, the admin's
+uv run python tests/test_one_drive.py  # one drive: what apps pick and use, and their own files moved into it
 ```
 
 English and Korean only.
