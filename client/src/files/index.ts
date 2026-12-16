@@ -229,6 +229,9 @@ export function createFiles(app: string, call: Call = (m, p, b) => hub.api(m, p,
     spaces: () => ask<{ spaces: { space: string; root: Node; bytes: number }[] }>('GET', '/spaces').then((r) => r.spaces),
     /** Files and folders whose name has `q` in it, each with its `path`; `type`: only files of it ('application/pdf') */
     find: (text: string, o: { type?: string; limit?: number } = {}) => ask<{ nodes: Node[] }>('GET', `/find${q({ q: text, type: o.type, limit: o.limit })}`).then((r) => r.nodes),
+    /** The files app's: files and folders by name in all the account reaches: every space, and what's shared with it (`role`, `from`), each
+     *  with its `path` (what's shared: from that down). `more`: there were more than `limit` (100; 500 at most) */
+    search: (text: string, o: { type?: string; limit?: number } = {}) => ask<{ nodes: Node[]; more: boolean }>('GET', `/find${q({ q: text, type: o.type, limit: o.limit, everywhere: 1 })}`),
     /** The person picked this file in the app: it may read it from now on ('write': save new versions of it) */
     pick: (node: string, mode: 'read' | 'write' = 'read') => ask<Node>('POST', `/${node}/pick`, { mode }),
     /** The app uses this file at `ref` (its own place for it, a reference's id), `label` what a person calls that: dbcat says so before the

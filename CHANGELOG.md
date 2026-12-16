@@ -86,6 +86,8 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
     merged into the file already there (the oldest), one that two apps have into `AppData`, the rest into `AppData/<app>`. Ids, stars,
     shares, links, versions and the trash are kept; an id merged away still finds its file. The database as it was is kept beside it.
   - In My files an app deletes, renames and moves only what it made and no other app uses, whatever its plugin asks.
+  - The files app's search by name (`find?everywhere=1`, the client's `files.search`): every space of the account, and what's shared
+    with it, each with where it is and what may be done with it. Other apps' `find` is as it was.
   - By the person's own hand, in corecat's window on My files, any file or folder of theirs is renamed, or put in the trash and back:
     calls of their own (`/{node}/by-hand`), the app's other ways held to what it made as before. `AppData` and the apps' folders in it
     stay (`fixed`). Who else uses a file is said first: of another app's uses, only how many.

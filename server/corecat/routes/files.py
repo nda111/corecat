@@ -196,7 +196,9 @@ def install(c):
             return {'nodes': await run(store.recent, who(request), limit)}
 
         @app.get(base + '/find')
-        async def find(request: Request, q: str = '', type: str = '', limit: int = 100):
+        async def find(request: Request, q: str = '', type: str = '', limit: int = 100, everywhere: int = 0):
+            if everywhere:
+                return await run(store.search, who(request), q, type, limit)
             return {'nodes': await run(store.find, who(request), q, type, limit)}
 
         # (where this app uses the person's files, and how each is now: storage/uses.py)

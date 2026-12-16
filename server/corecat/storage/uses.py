@@ -182,9 +182,42 @@ class Uses:
                 out.append(self.info(r) | {'path': self.crumbs(r)})
         return self.marks(who, out)
 
-    def crumbs(self, n: dict) -> list:
-        """The folders it's in, from the space's top down (itself not): [{id, name}]"""
-        return [{'id': p['id'], 'name': p['name'], 'name_locked': bool(p['name_locked'])} for p in reversed(self.path(n)[1:])]
+    def search(self, who, q: str, type: str = '', limit: int = 100) -> dict:
+        """The files app's: as `find`, over all the account reaches: every space of its own, and what's shared with it, with all that's in
+        that. Each with its path; what's shared, with who shared it and its role too. `more`: there were more than `limit`"""
+        from .store import StoreError
+        if not who.drive:
+            raise StoreError(403, 'only the files app looks everywhere')
+        q, limit = str(q or '').strip(), max(1, min(int(limit), 500))
+        if not q:
+            return {'nodes': [], 'more': False}
+        like = '%' + q.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+        # (from the tops down, past nothing that's in the trash: so each is found once, however it's reached)
+        tops = [r['id'] for r in self.db.q('select id from store_nodes where account = ? and parent is null', who.uid)]
+        tops += [r['id'] for r in self.db.q('select n.* from store_shares s join store_nodes n on n.id = s.node where s.user_id = ?', who.uid) if not self.in_trash(r)]
+        rows = self.db.q(f'''with recursive live(id) as (select id from store_nodes where id in ({','.join('?' * len(tops))})
+            union select n.id from live join store_nodes n on n.parent = live.id where n.trashed is null)
+            select n.* from live join store_nodes n on n.id = live.id left join store_objects o on o.id = n.object
+            where n.parent is not null and n.name_locked = 0 and n.name like ? escape '\\' and (? = '' or (n.kind = 'file' and o.type = ?))
+            and (n.account = ? or coalesce(o.locked, 0) = 0) order by n.kind desc, n.changed desc, n.id limit ?''', *tops, like, type, type, who.uid, limit + 1) if tops else []
+        out = []
+        for n in rows[:limit]:
+            shared = {}
+            if n['account'] != who.uid:
+                owner = self.db.one('select username from users where id = ?', n['account'])
+                shared = {'role': 'editor' if self.may(who, n, 'write') else 'viewer', 'from': owner['username'] if owner else ''}
+            out.append(self.info(n) | {'path': self.crumbs(n, who)} | shared)
+        return {'nodes': self.marks(who, out), 'more': len(rows) > limit}
+
+    def crumbs(self, n: dict, who=None) -> list:
+        """The folders it's in, from the space's top down (itself not): [{id, name}]. Another account's, for `who` it's shared with: from what's
+        shared down, nothing of the folders that's in"""
+        up = self.path(n)
+        if who and n['account'] != who.uid:
+            marks = ','.join('?' * len(up))
+            mine = {r['node'] for r in self.db.q(f"select node from store_shares where user_id = ? and (? or app = ?) and node in ({marks})", who.uid, int(who.drive), who.app, *[p['id'] for p in up])}
+            up = up[:max((i for i, p in enumerate(up) if p['id'] in mine), default=0) + 1]
+        return [{'id': p['id'], 'name': p['name'], 'name_locked': bool(p['name_locked'])} for p in reversed(up[1:])]
 
     # ---------- AppData ----------
     def appdata(self, uid: int, app: str | None = None) -> dict:

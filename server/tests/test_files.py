@@ -319,6 +319,46 @@ boss.put(f'/api/core/admin/users/{ann_id}/quota', json={'quota': None})
 check(put(ann, 'dbcat', os.urandom(500), 'fits').status_code == 200, "back to the server's default (none now): taken")
 check(boss.post('/api/core/admin/storage/jobs').status_code == 200, 'the jobs, run from the admin page')
 
+# ---------- the files app's search: everywhere the account reaches ----------
+look = lambda c, q, app='dbcat', **kw: c.get(f'/api/{app}/store/find', params={'q': q, 'everywhere': 1, **kw})
+got_ = lambda c, q, **kw: {n['name']: n for n in look(c, q, **kw).json()['nodes']}
+mk = lambda name, parent=None, c=boss, app='dbcat': c.post(f'/api/{app}/store/folders', json={'name': name, **({'parent': parent} if parent else {})}).json()
+secretly = mk('Owner only folder'); lent = mk('zq Lent', secretly['id']); deep = mk('zq Deep', lent['id'])
+put(boss, 'dbcat', b'zq 1', 'zq in lent.pdf', parent=deep['id']); beside = put(boss, 'dbcat', b'zq 2', 'zq beside.pdf', parent=secretly['id']).json()
+put(boss, 'bibcat', b'zq 3', 'zq of bibcat.pdf')
+shut = put(boss, 'dbcat', b'CCBLK001' + os.urandom(40), 'zq locked but named.bin', parent=deep['id'], locked=True, sha256=None)
+all_ = got_(boss, 'zq')
+check({'zq Lent', 'zq Deep', 'zq in lent.pdf', 'zq beside.pdf', 'zq of bibcat.pdf'} <= set(all_), f'found in My files and in an app\'s space ({sorted(all_)})')
+check([x['name'] for x in all_['zq of bibcat.pdf']['path']] == ['apps/bibcat'] and all_['zq of bibcat.pdf']['space'] == 'apps/bibcat' and [x['name'] for x in all_['zq in lent.pdf']['path']] == ['files', 'Owner only folder', 'zq Lent', 'zq Deep'] and 'role' not in all_['zq Lent'],
+      '...each with its space and folders')
+check(look(ann, 'zq').json() == {'nodes': [], 'more': False}, "another account: nothing of it")
+boss.put(f"/api/dbcat/store/{lent['id']}/shares/ann", json={'role': 'viewer'}); boss.put(f"/api/dbcat/store/{deep['id']}/shares/ann", json={'role': 'editor'})
+hers = got_(ann, 'zq'); listed_ = look(ann, 'zq').json()['nodes']
+check(sorted(hers) == ['zq Deep', 'zq Lent', 'zq in lent.pdf'] and len(listed_) == 3, f'shared with her, and in it, each once though shared twice; not what lies beside it, nor what she can not open ({[n["name"] for n in listed_]})')
+check([hers[k]['path'] and [x['name'] for x in hers[k]['path']] for k in ('zq Lent', 'zq Deep', 'zq in lent.pdf')] == [[], ['zq Lent'], ['zq Lent', 'zq Deep']] and 'Owner only' not in look(ann, 'zq').text, '...its path from what is shared down, nothing of the folders above')
+check([(hers[k]['from'], hers[k]['role']) for k in ('zq Lent', 'zq Deep', 'zq in lent.pdf')] == [('boss', 'viewer'), ('boss', 'editor'), ('boss', 'editor')], '...from whom, and what she may do with it')
+boss.delete(f"/api/dbcat/store/{deep['id']}"); check(sorted(got_(ann, 'zq')) == ['zq Lent'] and 'zq in lent.pdf' not in got_(boss, 'zq'), "in its owner's trash: gone, and what was in it, for both")
+boss.post(f"/api/dbcat/store/{deep['id']}/restore")
+boss.delete(f"/api/dbcat/store/{secretly['id']}"); check(got_(ann, 'zq') == {}, '...a folder above the share in the trash: the same'); boss.post(f"/api/dbcat/store/{secretly['id']}/restore")
+check(len(got_(ann, 'zq')) == 3, '...restored: found again')
+boss.delete(f"/api/dbcat/store/{lent['id']}/shares/ann"); check(sorted(got_(ann, 'zq')) == ['zq Deep', 'zq in lent.pdf'], 'one share taken back: only what the other gives')
+boss.delete(f"/api/dbcat/store/{deep['id']}/shares/ann"); check(got_(ann, 'zq') == {}, '...both: nothing, at once')
+some, most = look(boss, 'zq', limit=2).json(), look(boss, 'zq').json()
+check(len(some['nodes']) == 2 and some['more'] is True and most['more'] is False and look(boss, 'zq', limit=len(most['nodes'])).json()['more'] is False, 'more than it gives: said, and only then')
+check(look(boss, '').json() == {'nodes': [], 'more': False} and look(boss, '%').json()['nodes'] == [] and look(boss, 'z_').json()['nodes'] == [], "nothing typed: nothing; % and _ are themselves")
+check([look(boss, 'zq', app=a).status_code for a in ('bibcat', 'tabcat', 'shelf')] == [403] * 3 and 'zq beside.pdf' not in boss.get('/api/bibcat/store/find', params={'q': 'zq'}).text and anon.get('/api/dbcat/store/find', params={'q': 'zq', 'everywhere': 1}).status_code == 401,
+      'another app: refused, its own find as ever; not signed in: refused')
+st_ = app.state.core.store
+big = mk('zq big'); now__ = time.time()
+with st_.db.lock:
+    for k in range(20000):
+        st_.db.run("insert into store_objects (id, account, size, type, sha256, locked, blocks, at) values (?, 1, 1, 'application/pdf', ?, 0, '[]', ?)", f'zqobj{k}', f'zq{k}', now__)
+        st_.db.run("insert into store_nodes (id, account, space, parent, kind, name, object, made, changed) values (?, 1, 'files', ?, 'file', ?, ?, ?, ?)", f'zqbig{k}', big['id'], f'heap {k}.pdf', f'zqobj{k}', now__, now__)
+times = []
+for q in ('heap', 'heap 19999', 'nowhere'):
+    t = time.time(); r = look(boss, q).json(); times.append(round((time.time() - t) * 1000))
+check(r['nodes'] == [] and max(times) < 1500, f'20,000 files more: {times} ms for many found, one, none')
+
 # ---------- the database's own backup, with the store's tables ----------
 b = boss.get('/api/core/admin/backup')
 check(b.status_code == 200 and b.content[:15] == b'SQLite format 3', 'the database backup still made')
