@@ -3,9 +3,11 @@ import { useState } from 'react'
 import { BookOpen } from 'lucide-react'
 import { FilesError, type Node } from '@corecat/client/files'
 import { Button } from '../src/components/button'
+import { setMotion } from '../src/motion'
 import { DriveHost, DriveView, pickFile, pickFolder, type DriveFiles } from '../src/drive'
 
 const params = new URLSearchParams(location.search), lang = params.get('lang') === 'ko' ? 'ko' : 'en'
+if (params.has('motion')) setMotion(params.get('motion'))
 const all = new Map<string, Node>()
 let count = 0
 const now = Date.now() / 1000
@@ -22,6 +24,7 @@ add('bibcat', data.id, { fixed: true })
 add('car check.pdf', 'root', { ...PDF, thumb: true }); add('holiday.jpg', 'root', { type: 'image/jpeg', thumb: true }); add('v1.x.y', 'root', { ...PDF, name_locked: true, locked: true })
 for (const i of [1, 2, 10]) add(`Paper ${i}.pdf`, papers.id, { ...PDF, thumb: true })
 add('oldest.pdf', deep.id, PDF)
+for (let i = 0; i < +(params.get('folders') ?? 0); i++) add(`Box ${i}`, 'root')
 for (let i = 0; i < +(params.get('many') ?? 0); i++) add(`Scan ${i}.pdf`, 'root', { ...PDF, thumb: true })
 
 const later = <T,>(x: T) => new Promise<T>((r) => setTimeout(() => r(x), 60))

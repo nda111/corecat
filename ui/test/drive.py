@@ -62,7 +62,7 @@ with sync_playwright() as p:
     pg = page(); d = pg.locator('#drive-pick'); pg.click('#drive-move'); d.locator('[data-drive-node=AppData]').wait_for(); time.sleep(.4)
     new = d.get_by_role('button', name='New folder')
     new.click(); box = d.locator('[data-drive-naming]'); box.wait_for()
-    check(names(d) == ['AppData', 'New folder'] and box.evaluate('(e) => e === document.activeElement && e.value.slice(e.selectionStart, e.selectionEnd)') == 'New folder', f'New folder: in the list at once, its name picked to type over ({names(d)})')
+    check(names(d) == ['New folder', 'AppData'] and box.evaluate('(e) => e === document.activeElement && e.value.slice(e.selectionStart, e.selectionEnd)') == 'New folder', f'New folder: in the list at once, its name picked to type over ({names(d)})')
     pg.keyboard.press('Escape'); time.sleep(.4)
     check(names(d) == ['AppData'] and not any('mkdir' in x for x in said(pg)) and d.count() == 1, 'Escape: taken away, never on the server; the window still open')
     new.click(); box.wait_for(); pg.keyboard.type('A/b'); pg.keyboard.press('Enter'); time.sleep(.2)
@@ -83,6 +83,52 @@ with sync_playwright() as p:
     check(pg.locator('#drive-said').text_content() == 'Inner' and said(pg).count('mkdir Inner') == 1, "the window's button pressed as the name's written: into that folder")
     check(not pg.errs, f'no errors ({pg.errs[:2]})')
     pg.context.close()
+
+    # ---------- a new folder: first in sight, then gliding to its place (the same, renamed)
+    AT = """() => { const v = document.querySelector('[data-drive-view]'), l = v.querySelector('[data-list]'); let s = l; while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement
+      const b = s.getBoundingClientRect(), all = [...l.querySelectorAll('[data-drive-node]')]
+      return { top: s.scrollTop, high: b.height, rows: all.map((e) => ({ name: e.dataset.driveNode, y: e.getBoundingClientRect().top - b.top, x: e.getBoundingClientRect().left - b.left, h: e.offsetHeight, naming: !!e.querySelector('[data-drive-naming]') })) } }"""
+    SCROLL = "(y) => { let s = document.querySelector('[data-drive-view] [data-list]'); while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement; s.scrollTop = y }"
+    # (each frame from now: where the one of this name is, and how many of the others are in sight)
+    WATCH = """(name) => { const at = %s, seen = window.__seen = [], t0 = performance.now(); const look = () => { const a = at(), r = a.rows.find((x) => x.name === name)
+      if (r && !r.naming) seen.push({ y: r.y, x: r.x, h: r.h, high: a.high, others: a.rows.filter((x) => x !== r && x.y > -x.h && x.y < a.high).length }); if (performance.now() - t0 < 1500) requestAnimationFrame(look) }; look() }""" % AT
+    def named(pg, name, enter=True):
+        pg.evaluate(WATCH, name); box = pg.locator('[data-drive-view] [data-drive-naming]').first; box.fill(name)
+        if enter: pg.keyboard.press('Enter')
+        box.wait_for(state='detached'); time.sleep(.7); return pg.evaluate('__seen'), pg.evaluate(AT)
+    inside = lambda r, a: r['y'] >= -1 and r['y'] + r['h'] <= a['high'] + 1
+    glides = lambda seen: len({(round(s['y']), round(s['x'])) for s in seen}) >= 4
+    # (in sight all the way, and no jump: of the way it goes, never more than half in one frame)
+    whole = lambda seen: all(s['y'] >= -s['h'] and s['y'] <= s['high'] for s in seen) and abs(seen[-1]['y'] - seen[-12]['y']) < 1
+    near = lambda seen: max(abs(a['y'] - b['y']) for a, b in zip(seen, seen[1:])) <= max(24, .5 * abs(seen[0]['y'] - seen[-1]['y']))
+    for grid in (False, True):
+        how = 'icons' if grid else 'a list'
+        pg = page('?folders=120'); shelf = pg.locator('[data-drive-view]').first; shelf.scroll_into_view_if_needed(); row = lambda a, name: next(x for x in a['rows'] if x['name'] == name)
+        if grid: shelf.get_by_role('button', name='Icons').or_(shelf.get_by_role('radio', name='Icons')).first.click(); time.sleep(.5)
+        new = lambda: (shelf.get_by_role('button', name='New folder').click(), shelf.locator('[data-drive-naming]').wait_for(), time.sleep(.45))
+        # (at the top, its place in sight)
+        new(); a = pg.evaluate(AT); check(a['rows'][0]['naming'] and a['top'] == 0, f'{how}: a new folder is the first one')
+        seen, a = named(pg, 'Box 1 a'); order = [x['name'] for x in a['rows']]
+        check(order[:4] == ['AppData', 'Box 0', 'Box 1', 'Box 1 a'] and glides(seen) and whole(seen) and near(seen) and a['top'] == 0, f'...named: it glides to its place ({order[:4]}, {len(seen)} frames)')
+        # (halfway down, a row cut off at the top)
+        pg.evaluate(SCROLL, 1000); time.sleep(.3); was = pg.evaluate(AT); first = next(x for x in was['rows'] if x['y'] >= -1); new(); a = pg.evaluate(AT); it = next(x for x in a['rows'] if x['naming'])
+        check(a['top'] == was['top'] and abs(it['y'] - first['y']) < 1 and abs(it['x'] - first['x']) < 1 and row(a, first['name'])['y'] + row(a, first['name'])['x'] > first['y'] + first['x'], f'...halfway down: first in sight, the rest making room, not scrolled ({it["y"]}, {first["y"]}, {a["top"]})')
+        pg.keyboard.press('Escape'); time.sleep(.5); a = pg.evaluate(AT); check(len(a['rows']) == len(was['rows']) and a['top'] == was['top'] and abs(row(a, first['name'])['y'] - first['y']) < 1, '...Escape: gone, the others closed up')
+        # (its place far above, then far below)
+        for name, way in (('A first', 'above'), ('Zoo', 'below')):
+            new(); seen, a = named(pg, name); it = row(a, name)
+            check(inside(it, a) and glides(seen) and whole(seen) and near(seen) and min(s['others'] for s in seen) > 2, f'...its place {way}, out of sight: the list goes there with it, it and others in sight all the way ({it["y"]:.0f} of {a["high"]:.0f}, scrolled {a["top"]:.0f}; {min(s["others"] for s in seen)} at least)')
+            check(shelf.locator(f'[data-drive-node="{name}"]').get_attribute('data-picked') == '', '...picked')
+            pg.evaluate(SCROLL, 1000); time.sleep(.3)
+        # (renamed: it stays while its name is open, then glides)
+        pg.evaluate(SCROLL, 0); time.sleep(.3); shelf.locator('[data-drive-node="Box 1 a"]').click(); pg.keyboard.press('F2'); shelf.locator('[data-drive-naming]').wait_for(); was = row(pg.evaluate(AT), 'Box 1 a')
+        pg.keyboard.type('Box 90 b'); time.sleep(.2); now = next(x for x in pg.evaluate(AT)['rows'] if x['naming']); seen, a = named(pg, 'Box 90 b'); it = row(a, 'Box 90 b')
+        check(abs(now['y'] - was['y']) < 1 and inside(it, a) and glides(seen) and whole(seen) and near(seen) and a['top'] > 300, f'...renamed: there while its name is open, then to its new place ({a["top"]:.0f})')
+        check(not pg.errs, f'no errors ({pg.errs[:2]})'); pg.context.close()
+    # (less motion asked for)
+    pg = page('?folders=120&motion=system', reduced_motion='reduce'); shelf = pg.locator('[data-drive-view]').first; shelf.scroll_into_view_if_needed(); shelf.locator('[data-drive-node="Box 1"]').wait_for(); still = pg.evaluate("document.documentElement.dataset.motion")
+    pg.evaluate(SCROLL, 1000); time.sleep(.3); shelf.get_by_role('button', name='New folder').click(); shelf.locator('[data-drive-naming]').wait_for(); seen, a = named(pg, 'Zoo'); it = next(x for x in a['rows'] if x['name'] == 'Zoo')
+    check(still == 'system' and inside(it, a) and not glides(seen), f'less motion: at its place at once, in sight ({still}, {len(seen)} frames)'); pg.context.close()
 
     # ---------- renamed where it is
     pg = page(); shelf = pg.locator('[data-drive-view]').first; shelf.scroll_into_view_if_needed()

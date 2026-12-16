@@ -183,6 +183,8 @@ goes to version 10 as the server first starts (a copy of it as it was is kept be
 - The window on My files (`@corecat/ui/drive`) is in dbcat's colours in every app, its menus and questions too, with dbcat's logo;
   the boxes one writes in are white. A new folder comes in the list at once, its name open to type; files and folders are renamed
   where they are (F2) and deleted (D, Delete) from the right-click menu, by keys, or a row's ⋮ on a touch screen, with Undo.
+  A new folder is the first one in sight till it has its name; then, as one renamed, it glides to its place, the list scrolling
+  with it where that's out of sight.
   `DriveWindow` and `DriveTitle` for an app's own dialog round a `DriveView`; `sealName` for names locked with the vault.
 - `ChangingText keeps="letters"`: a name changed letter by letter. `lib/themed.ts`: a part of a page, its menus and dialogs too, in
   another app's colours.

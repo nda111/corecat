@@ -18,7 +18,7 @@ import { ButtonMenu } from '../components/button-menu'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/dialog'
 import { Input } from '../components/input'
 import { Loading } from '../components/loading'
-import { ScrollArea } from '../components/scroll-area'
+import { ScrollArea, type ScrollAreaHandle } from '../components/scroll-area'
 import { Segmented } from '../components/segmented'
 import { Select } from '../components/select'
 import { useBack } from '../lib/back'
@@ -29,6 +29,7 @@ import { useList } from '../lib/list'
 import { createSelection } from '../lib/selection'
 import { DBCAT, Themed } from '../lib/themed'
 import { transitions } from '../motion'
+import { arrange, firstInSight } from './arrange'
 import { badName, Name } from './naming'
 import { day, KindIcon, Picture, sized, type DriveFiles } from './parts'
 import { say, type Lang } from './words'
@@ -100,6 +101,8 @@ export function DriveView(p: DriveViewProps) {
   const [q, setQ] = useState(''), [recent, setRecent] = useState(false)
   // (a new folder, in the list with its name being written: on the server only once that's kept; and whose name is being written)
   const [draft, setDraft] = useState<Node | null>(null), [naming, setNamingNow] = useState<string | null>(null), writing = useRef<string | null>(null), kept = useRef<Promise<Node | null>>(Promise.resolve(null))
+  // (the new folder is over this one till it has its name, then where it belongs among them)
+  const [spot, setSpot] = useState<{ over: string | null; index: number }>({ over: null, index: 0 }), area = useRef<ScrollAreaHandle>(null)
   const setNaming = (id: string | null) => { writing.current = id; setNamingNow(id) }
   const [asking, setAsking] = useState<{ title: string; lines: string[]; done: (yes: boolean) => void } | null>(null), asked_ = useKept(asking, asking !== null)
   const [answered, setAnswered] = useState(0)
@@ -181,12 +184,17 @@ export function DriveView(p: DriveViewProps) {
 
   const named = (n: Node) => (n.name_locked ? p.nameOf?.(n) || t('locked') : n.name)
   const shown = useMemo(() => {
-    const some = [...(nodes ?? []), ...(draft ? [draft] : [])].filter((n) => !exclude?.has(n.id) && (n.kind === 'folder' || (!foldersOnly && (!type || n.type === type))))
-    if (recent && !q.trim()) return some // (the latest first)
+    const some = (nodes ?? []).filter((n) => !exclude?.has(n.id) && (n.kind === 'folder' || (!foldersOnly && (!type || n.type === type))))
+    const put = (all: Node[]) => {
+      if (!draft) return all
+      const k = all.findIndex((n) => n.id === spot.over), i = k < 0 ? Math.min(spot.index, all.length) : k
+      return [...all.slice(0, i), draft, ...all.slice(i)]
+    }
+    if (recent && !q.trim()) return put(some) // (the latest first)
     const by = new Intl.Collator(lang, { numeric: true, sensitivity: 'base' }), { sort } = look
-    return some.sort((a, b) => (a.kind !== b.kind ? (a.kind === 'folder' ? -1 : 1)
-      : sort === 'changed' ? b.changed - a.changed : sort === 'size' ? (b.size ?? 0) - (a.size ?? 0) : 0) || by.compare(named(a), named(b)))
-  }, [nodes, draft, exclude, foldersOnly, type, look.sort, recent, q, lang, p.nameOf])
+    return put(some.sort((a, b) => (a.kind !== b.kind ? (a.kind === 'folder' ? -1 : 1)
+      : sort === 'changed' ? b.changed - a.changed : sort === 'size' ? (b.size ?? 0) - (a.size ?? 0) : 0) || by.compare(named(a), named(b))))
+  }, [nodes, draft, spot, exclude, foldersOnly, type, look.sort, recent, q, lang, p.nameOf])
   const byId = useMemo(() => new Map(shown.map((n) => [n.id, n])), [shown])
 
   // ---------- picked, opened ----------
@@ -243,17 +251,20 @@ export function DriveView(p: DriveViewProps) {
   const told = (e: unknown) => toast.error(t((e as { status?: number }).status === 507 || (e as { status?: number }).status === 413 ? 'full' : 'didFail'))
   /** `change` to what's shown, the rows gliding to where they then are */
   const gliding = (change: () => void) => glide([...(box.current?.querySelectorAll<HTMLElement>('[data-drive-node]') ?? [])], change)
-  /** A new folder: in the list, its name to be written */
+  /** The same, `to` kept in sight as it goes to its place (arrange.ts) */
+  const arranging = (change: () => void, how?: { to?: string; comes?: boolean }) => { const el = area.current?.element; if (el) arrange(el, change, how); else flushSync(change) }
+  /** A new folder: the first one in sight, its name to be written */
   function begin() {
     if (draft) return
     const taken = new Set((nodes ?? []).filter((n) => !n.name_locked).map((n) => n.name.toLowerCase())), base = t('newFolder')
     let name = base
     for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base} (${i})`
     const id = `new-folder-${++drafts}`, s = Date.now() / 1000
+    const over = area.current ? firstInSight(area.current.element) : null
     pick.clear()
-    gliding(() => { setDraft({ id, kind: 'folder', name, name_locked: false, parent: null, space: 'files', made: s, changed: s, trashed: null, owner: 0, size: 0 }); setNaming(id) })
+    arranging(() => { setSpot({ over, index: Math.max(0, shown.findIndex((n) => n.id === over)) }); setDraft({ id, kind: 'folder', name, name_locked: false, parent: null, space: 'files', made: s, changed: s, trashed: null, owner: 0, size: 0 }); setNaming(id) }, { to: id, comes: true })
   }
-  const unwrite = () => gliding(() => { setDraft(null); setNaming(null); box.current?.querySelector<HTMLElement>('[data-list]')?.focus({ preventScroll: true }) })
+  const unwrite = () => arranging(() => { setDraft(null); setNaming(null); box.current?.querySelector<HTMLElement>('[data-list]')?.focus({ preventScroll: true }) })
   /** The name written for `n`: why it can't be that, or null: it's that now */
   async function written(n: Node, name: string, how: 'enter' | 'left'): Promise<string | null> {
     const was = named(n)
@@ -270,11 +281,11 @@ export function DriveView(p: DriveViewProps) {
         made = await files.mkdir(name, { parent: (await here()).id })
         const node = { size: 0, ...made }
         keyed.current.set(made.id, n.id)
-        gliding(() => { setNodes((all) => [...(all ?? []).filter((x) => x.id !== node.id), node]); setDraft(null); setNaming(null) })
+        arranging(() => { setNodes((all) => [...(all ?? []).filter((x) => x.id !== node.id), node]); setDraft(null); setNaming(null) }, { to: made!.id })
         pick.set([made.id], made.id)
       } else {
         const got = await files.byHand.rename(n.id, n.name_locked ? await p.sealName!(n, name) : name, n.name_locked)
-        gliding(() => { setNodes((all) => (all ?? []).map((x) => (x.id === n.id ? { ...x, ...got } : x))); setNaming(null) })
+        arranging(() => { setNodes((all) => (all ?? []).map((x) => (x.id === n.id ? { ...x, ...got } : x))); setNaming(null) }, { to: n.id })
       }
       if (how === 'enter') box.current?.querySelector<HTMLElement>('[data-list]')?.focus({ preventScroll: true })
       return null
@@ -353,7 +364,7 @@ export function DriveView(p: DriveViewProps) {
   const row = (n: Node) => (
     <div key={keyed.current.get(n.id) ?? n.id} {...list.item(n.id)} onDoubleClick={() => { if (!touch) open(n.id) }} data-drive-node={named(n)} data-kind={n.kind} title={naming === n.id ? undefined : named(n)}
       className={cn('hover:bg-accent/60 data-picked:bg-selected data-cursor:ring-primary/30 cursor-default rounded-md transition-colors duration-150 select-none data-cursor:ring-1', naming !== n.id && '[content-visibility:auto]',
-        look.grid ? 'flex flex-col gap-1 p-2 [contain-intrinsic-size:auto_132px]' : 'flex min-h-9 items-center gap-2.5 px-2 py-1 [contain-intrinsic-size:auto_36px] pointer-coarse:min-h-12')}>
+        look.grid ? 'flex flex-col gap-1 p-2 [contain-intrinsic-size:auto_100px]' : 'flex min-h-9 items-center gap-2.5 px-2 py-1 [contain-intrinsic-size:auto_28px] pointer-coarse:min-h-12 pointer-coarse:[contain-intrinsic-size:auto_40px]')}>
       {look.grid ? (
         <>
           <Picture files={files} n={n} name={named(n)} />
@@ -421,7 +432,7 @@ export function DriveView(p: DriveViewProps) {
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as globalThis.Node | null)) setOver(false) }}
         onDrop={(e) => { if (!upload || !inside || !e.dataTransfer.types.includes('Files')) return; e.preventDefault(); e.stopPropagation(); setOver(false); void send([...e.dataTransfer.files]) }}>
         {nodes === null ? <Loading /> : (
-          <ScrollArea className="min-h-0 flex-1">
+          <ScrollArea ref={area} className="min-h-0 flex-1">
             <motion.div key={`${place.node?.id} ${recent}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={transitions.base}>
               <div {...list.props} aria-multiselectable={!!several} aria-label={t('files')} className={cn('min-h-40 p-1.5 outline-none', look.grid && 'grid grid-cols-[repeat(auto-fill,minmax(116px,1fr))] content-start gap-1')}>
                 {shown.map((n) => ((p.menu || edits) && !touch ? <ActionMenu key={keyed.current.get(n.id) ?? n.id} groups={menuOf(n)}>{row(n)}</ActionMenu> : row(n)))}
