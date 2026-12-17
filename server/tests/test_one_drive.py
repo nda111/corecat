@@ -144,6 +144,7 @@ check(f['total'] == 1 and f['files'] == 1 and f['uses'][0]['name'] == 'A2XP.pdf'
 c.delete(f"/api/dbcat/store/{test['id']}")  # (its folder to the trash)
 mine = c.get('/api/bibcat/store/uses').json()['uses']
 check([(x['ref'], x['state']) for x in mine] == [('ref-1', 'trash')] and get(c, 'bibcat', mine_a2['id'])['in_trash'] is True, 'in the trash (its folder was): bibcat sees it so')
+check(mine[0]['file']['goes'] == get(c, 'bibcat', mine_a2['id'])['goes'] > time.time() + 29 * 86400, "...and is told when it goes for good, though only its folder was trashed")
 check(c.post(f"/api/bibcat/store/{mine_a2['id']}/restore").status_code == 200 and read(c, 'bibcat', mine_a2['id']).content == A2 and get(c, 'dbcat', test['id'])['in_trash'] is True,
       'restored from bibcat: it alone, the folder left in the trash')
 c.delete(f"/api/dbcat/store/{mine_a2['id']}"); c.delete(f"/api/dbcat/store/{mine_a2['id']}/forever")

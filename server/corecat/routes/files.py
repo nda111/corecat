@@ -282,6 +282,8 @@ def install(c):
             # another account's, from what's shared down)
             n = await run(store.need, w, node, 'look', True)
             out = store.marks(w, [store.info(n)])[0] | {'path': store.crumbs(n, w), 'in_trash': store.in_trash(n)}
+            if out['in_trash']:
+                out['goes'] = store.goes(n)
             if n['kind'] == 'folder' and not out['in_trash']:
                 out |= await run(listed, w, node)
             return out

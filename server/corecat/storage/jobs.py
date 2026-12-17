@@ -22,11 +22,14 @@ def expire_uploads(db) -> int:
 
 
 def purge_trash(store) -> int:
-    days = store.setting('store_trash_days')
-    old = store.db.q('select id, account from store_nodes where trashed is not null and trashed < ?', time.time() - days * 86400)
+    # (the same sum as `store.goes`, which says the time to the person)
+    old = store.db.q('select id, account from store_nodes where trashed is not null and trashed + ? <= ?', store.trash_keeps(), time.time())
+    n = 0
     for r in old:
-        store.purge(r['account'], r['id'])
-    return len(old)
+        if store.db.one('select 1 from store_nodes where id = ?', r['id']):  # (else it went with the folder it was in, just now)
+            store.purge(r['account'], r['id'])
+            n += 1
+    return n
 
 
 def prune_versions(store) -> int:

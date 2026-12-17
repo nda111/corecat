@@ -72,12 +72,13 @@ class Uses:
         return {'left': left, 'trashed': trashed}
 
     def uses(self, who) -> list:
-        """Every use this app has, and how its file is now: 'ok', 'trash' (it may be restored), 'gone' (let go of it: `unuse`)"""
+        """Every use this app has, and how its file is now: 'ok', 'trash' (it may be restored, till its `goes`), 'gone' (let go of it: `unuse`)"""
         out = []
         for r in self.db.q('select * from store_uses where account = ? and app = ? order by at', who.uid, who.app):
             n = None if r['gone'] else self.db.one('select * from store_nodes where id = ?', r['node'])
-            out.append({'node': r['node'], 'ref': r['ref'], 'label': r['label'], 'state': 'gone' if not n else 'trash' if self.in_trash(n) else 'ok',
-                        **({'file': self.info(n)} if n else {})})
+            goes = self.goes(n) if n else None
+            out.append({'node': r['node'], 'ref': r['ref'], 'label': r['label'], 'state': 'gone' if not n else 'trash' if goes is not None else 'ok',
+                        **({'file': self.info(n) | ({'goes': goes} if goes is not None else {})} if n else {})})
         return out
 
     def used_by(self, who, nid: str, most: int = 50) -> dict:

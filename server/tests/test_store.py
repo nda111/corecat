@@ -229,6 +229,44 @@ gone_blocks = json.loads(st.db.one('select blocks from store_objects where id = 
 st.trash(drive, gone_node['id'])
 db.run('update store_nodes set trashed = ? where id = ?', time.time() - 31 * 86400, gone_node['id'])
 check(jobs.purge_trash(st) >= 1 and raises(lambda: st.node(gone_node['id']), 404) is True, 'the trash past 30 days: emptied')
+# (when each goes, said: the same time the job goes by)
+DAY = 86400
+days = lambda n: db.run("update settings set value = ? where key = 'store_trash_days'", str(n))
+since = lambda n, at: db.run('update store_nodes set trashed = ? where id = ?', at, n['id'])
+said = lambda: {n['id']: n.get('goes') for n in st.trashed(drive)}
+here = lambda n: bool(db.one('select 1 from store_nodes where id = ?', n['id']))
+box = st.mkdir(drive, None, 'a box'); first = upload(drive, b'first out', 'first.txt', parent=box['id']); within = upload(drive, b'with it', 'within.txt', parent=box['id'])
+check('goes' not in st.info(st.node(box['id'])) and st.goes(st.node(within['id'])) is None, 'not in the trash: no time said')
+out = st.trash(drive, first['id'])
+check(out['goes'] == out['trashed'] + 30 * DAY, 'to the trash: gone 30 days on, said at once')
+st.trash(drive, box['id'])
+t0 = time.time() - 10 * DAY
+since(box, t0); since(first, t0 + 5 * DAY)
+check(said()[box['id']] == t0 + 30 * DAY and st.goes(st.node(within['id'])) == t0 + 30 * DAY, "what's in a trashed folder: the folder's time")
+check(said()[first['id']] == t0 + 30 * DAY, "trashed by itself, then its folder, which goes first: the folder's time")
+since(first, t0 - DAY)
+check(said()[first['id']] == t0 + 29 * DAY, 'trashed before its folder: its own time')
+since(first, t0 + 5 * DAY)
+days(12)
+check(said()[box['id']] == t0 + 12 * DAY, 'the setting changed: the new time, for what was there already too')
+real, clock = time.time, [t0 + 12 * DAY - 1]
+time.time = lambda: clock[0]
+try:
+    jobs.purge_trash(st)
+    check(here(box) and here(within) and here(first), 'a second before it: still there')
+    clock[0] = said()[box['id']]
+    jobs.purge_trash(st)
+    check(not here(box) and not here(within) and not here(first), 'at that time: gone, and what was in it')
+    # (both due, the folder found first: the one that went with it doesn't stop the rest)
+    box = st.mkdir(drive, None, 'a box'); first = upload(drive, b'first out', 'first.txt', parent=box['id']); after = upload(drive, b'after', 'after.txt')
+    for n in (first, box, after):
+        st.trash(drive, n['id'])
+    clock[0] += 13 * DAY
+    jobs.purge_trash(st)
+    check(not here(box) and not here(first) and not here(after), 'a folder and what was trashed from it before, both due: gone, and the rest after them')
+finally:
+    time.time = real
+    days(30)
 r = jobs.gc(st)
 check(blocks.has(ann['id'], gone_blocks[0][0]), f'GC: its block still there (younger than the backups reach) ({r})')
 r = jobs.gc(st, older_than=0)

@@ -25,6 +25,9 @@ export { blockLocker, openBlocks, LockedError } from './lock'
 export type Node = {
   id: string; kind: 'folder' | 'file'; name: string; name_locked: boolean; parent: string | null; space: string
   made: number; changed: number; trashed: number | null; owner: number
+  /** (in the trash) when it's gone for good, in seconds, by the server's setting as it is now: its folder's time, if that goes first.
+   *  Past: at the next tidying, within the hour. Not there: not in the trash, or an older server */
+  goes?: number
   /** AppData, or an app's folder in it: not renamed nor deleted in corecat's window */
   fixed?: boolean
   size?: number; type?: string; locked?: boolean; sha256?: string | null; object?: string; versions?: number

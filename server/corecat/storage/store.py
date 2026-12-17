@@ -229,6 +229,16 @@ class Store(Uses):
     def in_trash(self, n: dict) -> bool:
         return any(x['trashed'] is not None for x in self.path(n))
 
+    def trash_keeps(self) -> float:
+        """How long the trash keeps a thing, in seconds, by the setting as it is now. The tidy job goes by this, and so does `goes`"""
+        return self.setting('store_trash_days') * 86400
+
+    def goes(self, n: dict) -> float | None:
+        """When a thing in the trash is gone for good (the first tidying from then on takes it): with a folder around it that's in the
+        trash, if that goes first. None: it isn't in the trash"""
+        since = [x['trashed'] for x in self.path(n) if x['trashed'] is not None]
+        return min(since) + self.trash_keeps() if since else None
+
     # ---------- who may ----------
     def may(self, who: Who, n: dict, need: str = 'read') -> bool:
         # (need: 'read', 'write'; 'look', its name and small picture; 'put', something new in it. An app that picks its files from the
@@ -318,6 +328,8 @@ class Store(Uses):
     def info(self, n: dict) -> dict:
         out = {'id': n['id'], 'kind': n['kind'], 'name': n['name'], 'name_locked': bool(n['name_locked']), 'parent': n['parent'],
                'space': n['space'], 'made': n['made'], 'changed': n['changed'], 'trashed': n['trashed'], 'owner': n['account']}
+        if n['trashed'] is not None:  # (what's in a trashed folder isn't marked itself: `get` says its folder's)
+            out['goes'] = self.goes(n)
         if n['kind'] == 'file' and n['object']:
             o = self.db.one('select size, type, locked, sha256, about from store_objects where id = ?', n['object'])
             out |= {'size': o['size'], 'type': o['type'], 'locked': bool(o['locked']), 'sha256': o['sha256'], 'object': n['object'],

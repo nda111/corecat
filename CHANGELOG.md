@@ -26,7 +26,8 @@ Storage for files, on the server: any size, shared between the apps and with oth
 **corecat-server**
 - Storage, at `/api/<app>/store`:
   - Uploads in blocks of 1–8 MB, each kept once for an account, so one cut off goes on where it stopped. Earlier versions (the last
-    10, or 30 days' worth, whichever is more), the trash (30 days), stars, recent files, small pictures of images and PDFs, search by
+    10, or 30 days' worth, whichever is more), the trash (30 days; each thing in it says when
+    it goes for good, `goes`), stars, recent files, small pictures of images and PDFs, search by
     name, and each folder's size.
   - The person's files are in one place, My files. An app that picks from it (`App(picks=True)`) may see names and small pictures, and
     reads a file only once it's picked. It changes only what it made, or what was picked
