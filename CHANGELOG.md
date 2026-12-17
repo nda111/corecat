@@ -4,9 +4,11 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
-## 1.6.0 (not yet released)
+## 1.6.0 (2026-12-17)
 
 Storage for files, on the server: any size, shared between the apps and with other accounts. A new app, dbcat, is its files app.
+
+**Please update a server on 1.5.2 or older:** this release also fixes security problems those have (see "Security" below).
 
 **Before updating a server**
 - Its database goes to version 10 at the first start (1.3.0 to 1.5.2 have 5). A server older than 1.6 doesn't open it any more. To go
@@ -26,13 +28,12 @@ Storage for files, on the server: any size, shared between the apps and with oth
 **corecat-server**
 - Storage, at `/api/<app>/store`:
   - Uploads in blocks of 1–8 MB, each kept once for an account, so one cut off goes on where it stopped. Earlier versions (the last
-    10, or 30 days' worth, whichever is more), the trash (30 days; each thing in it says when
-    it goes for good, `goes`), stars, recent files, small pictures of images and PDFs, search by
-    name, and each folder's size.
+    10, or 30 days' worth, whichever is more), the trash (30 days, or what the admin sets; each thing
+    in it says when it goes for good, `goes`), stars, recent files, small pictures of images and PDFs, search by name, and each
+    folder's size.
   - The person's files are in one place, My files. An app that picks from it (`App(picks=True)`) may see names and small pictures, and
-    reads a file only once it's picked. It changes only what it made, or what was picked
-    to be changed, and says where it uses a file, so that's told before
-    the file goes to the trash. The files app (`App(drive=True)`) reaches everything.
+    reads a file only once it's picked. It changes only what it made, or what was picked to be changed, and says where it uses a
+    file, so that's told before the file goes to the trash. The files app (`App(drive=True)`) reaches everything.
   - Shares with other accounts, to look or to edit, with mail about it; links anyone can open, with a password and an end date if
     wanted. The one a folder is shared with isn't told the names of the folders above it.
   - Files may be locked in the browser with the vault, their names too: the server can't read them, make pictures of them or open
@@ -43,20 +44,22 @@ Storage for files, on the server: any size, shared between the apps and with oth
   disk while the server runs. With that disk not connected, files wait and nothing is taken for lost.
 - The admin page fits a phone, its apps are cards with their logos, and the server's pages cut no long name or address short.
 - A refusal by the server's guard (too many requests, say) can be read by the page that asked, rather than seem an unreachable server.
-- From a security review before this release:
-  - A person's file is never run as a page at the server's address: only pictures, sound, video, PDFs and texts are shown, all else is
-    a download, each with headers that let it load and run nothing.
-  - A file is got by its bytes, not by their hash: one that names a block is told it's there only if it can read it already.
-  - In a folder shared to edit, only the owner locks files, and an editor moves things only within it. Addresses of files end at once
-    when the share or the link is taken back. A suspended account's links open nothing.
-  - Wrong passwords are slowed for each account and each link too, not only for each address.
-  - Quotas hold for uploads sent together. A body that would take too much memory is refused before it's read, one that stops
-    coming is given up on, and nothing more is synced with under 256 MB of disk free. Synced data is sent back as it's kept, a
-    piece at a time, so a lot of it no longer takes the server's memory.
-  - The server's own site never sends anyone on to another site.
-- For a plugin: `store.ingest` refuses a file that would leave the disk under its floor (`DiskFull`, a 507; `store.fits` asks
-  before), and the admin page says whose files wait; `store.hold` (room for files it keeps itself) and `corecat.served.file_answer` (how to send a person's file);
-  the hook `store_ready`, `store.ingest` to put a file in, `App(color=...)` for the look of its links' page.
+- Files are served with care: only pictures, sound, video, PDFs and texts are shown at the server's address, all else is a download,
+  and none of them can run anything there. An address of a file ends at once when its share or link is taken back. In a folder shared
+  to edit, only the owner locks files, and an editor moves things only within it.
+- For a plugin: the hook `store_ready`; `store.ingest` to put a file in, refused if it would leave the disk under its floor
+  (`DiskFull`, a 507; `store.fits` asks before, and the admin page says whose files wait); `store.hold`, room for files it keeps
+  itself; `store.goes`, when a file in the trash goes for good; `corecat.served.file_answer`, how to send a person's file;
+  `App(color=...)` for the look of its links' page.
+
+**Security** (in corecat-server; 1.5.2 and older have these problems)
+- Wrong passwords are slowed for each account, not only for each address they come from.
+- The server's data, its database and its backups can be read by the server's own user only; other users of the same computer could.
+- The first account can be made only at an address that's really the server's, so no website can make it through the browser of
+  someone on that computer.
+- A request that would take too much memory is refused before it's read, and one that stops coming is given up on. A lot of synced
+  data no longer takes the server's memory as it's sent back, and nothing more is synced with under 256 MB of disk free.
+- A server's own site no longer sends anyone on to another site.
 
 **@corecat/client**
 - `@corecat/client/files`: the storage from an app's page. Uploads with progress, signed addresses (10 minutes) read straight from the
@@ -78,13 +81,13 @@ Storage for files, on the server: any size, shared between the apps and with oth
   - `pickFile()` and `pickFolder()` are its dialogs. One that saves says where on its button, shows the files there (faint; pressed,
     one gives its name) and opens where the app last saved. `DriveView` is the list by itself.
   - For an app: `onRenamed`, `onTrashed`, `onRestored` on `DriveView` and `DriveHost`.
-- Long lists (`LongList`, `NearList`): only what's near sight is in the page, so thousands of rows open and scroll as ten do. A row that comes is
-  painted whole while its room opens, its name too.
+- Long lists (`LongList`, `NearList`): only what's near sight is in the page, so thousands of rows open and scroll as ten do. A row that
+  comes is painted whole while its room opens, its name too.
 - One sidebar for every app (`components/app-sidebar`), `NodeShareDialog` for the storage's shares, and dbcat's theme.
 - The system's Back on a touch screen, of any width: closes one thing at a time, the latest first; lets go of what's picked; and
-  leaves the page only with nothing open. `useBack` takes a number for folders gone into, and what it's of
-  (`within`), so that in a dialog they go before it closes. A list whose picked row says what's
-  shown (a sidebar) gives `useList` `back: false`, or Back never leaves the page.
+  leaves the page only with nothing open. `useBack` takes a number for folders gone into, and what it's of (`within`), so
+  that in a dialog they go before it closes. A list whose picked row says what's shown (a sidebar) gives `useList` `back: false`, or
+  Back never leaves the page.
 - On a touch screen a dialog opens without the keyboard, a tap no longer presses what it just opened under the finger, and a swipe
   from the screen's edge is the system's, not the drawer's.
 - Arrow keys in a list inside a scroller move only the pick, without the whole list jumping.
