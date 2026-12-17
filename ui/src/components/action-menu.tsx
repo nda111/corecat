@@ -1,7 +1,8 @@
 import { outsideOf } from '../lib/swallow'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger } from './context-menu'
-import { Fragment, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from './context-menu'
+import { useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { isKey, type Key } from '../lib/keys'
+import { everyRow, MenuRows, shown, type MenuKit } from './menu-rows'
 
 export type MenuItem = {
   label: string
@@ -14,39 +15,58 @@ export type MenuItem = {
   focuses?: boolean
   /** without one it's off */
   run?: () => void
+  /** a submenu (1.7.0): its rows, one level only (theirs have none). With none left in it, the row isn't shown */
+  items?: MenuItem[]
 }
 
-/** The menu a right click (or a long press) opens, in groups. `groups` may be a function: made as it opens, not each time the row's
- *  drawn. With nothing in it, it doesn't open (nor the browser's own). */
+const KIT: MenuKit = {
+  Item: ({ destructive, ...p }: { destructive?: boolean }) => <ContextMenuItem variant={destructive ? 'destructive' : 'default'} {...p} />,
+  Separator: ContextMenuSeparator, Sub: ContextMenuSub,
+  SubTrigger: ({ destructive: _, ...p }: { destructive?: boolean }) => <ContextMenuSubTrigger className="gap-2" {...p} />,
+  SubContent: (p: object) => <ContextMenuSubContent className="min-w-44" {...p} />, Portal: ContextMenuPortal,
+}
+
+/** The menu a right click (or a long press) opens, in groups; a row with `items` opens a submenu (beside it, or in its place when a
+ *  finger opened the menu: see menu-rows.tsx). `groups` may be a function: made as it opens, not each time the row's drawn. With
+ *  nothing in it, it doesn't open (nor the browser's own). */
 export function ActionMenu({ groups, onOpenChange, children }: { groups: MenuItem[][] | (() => MenuItem[][]); onOpenChange?: (open: boolean) => void; children: ReactNode }) {
   const content = useRef<HTMLDivElement>(null)
   const after = useRef<() => void>(undefined)
   const [open, setOpen] = useState(false)
   const [list, setList] = useState<MenuItem[][]>([])
-  const made = () => (typeof groups === 'function' ? groups() : groups).filter((g) => g.length)
+  // (how it was opened: by a finger's long press, or a mouse's right click or the menu key)
+  const by = useRef('mouse'), [finger, setFinger] = useState(false)
+  const made = () => shown(typeof groups === 'function' ? groups() : groups)
+  const pick = (i: MenuItem) => { if (i.focuses) after.current = i.run; else i.run?.() }
   return (
     <ContextMenu open={open} onOpenChange={(o) => {
       if (o) {
         const g = made()
         if (!g.length) return // (an empty menu: not opened)
         setList(g)
+        setFinger(by.current === 'touch' || by.current === 'pen')
       }
       setOpen(o)
       onOpenChange?.(o)
     }}>
-      <ContextMenuTrigger asChild onContextMenu={(e) => { if (!made().length) e.preventDefault() }}>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild onPointerDown={(e) => { by.current = e.pointerType }} onKeyDown={() => { by.current = 'keys' }}
+        onContextMenu={(e) => { if (!made().length) e.preventDefault() }}>{children}</ContextMenuTrigger>
       <ContextMenuContent
           onPointerDownOutside={outsideOf(() => content.current)}
-        ref={content} className="min-w-52"
+        ref={content} className="min-w-52" data-by={finger ? 'finger' : 'mouse'}
         // (the button that opened it let go, over whichever item came up there: that's no choice)
         onPointerUpCapture={(e) => { if (e.button === 2) e.stopPropagation() }}
-        // (the keys shown work with the menu open too: as if the item were clicked)
+        // (the keys shown work with the menu open too: as if the item were clicked; one in a submenu not open, run as it is)
         onKeyDownCapture={(e) => {
-          const item = list.flat().find((i) => i.run && i.key && isKey(e.nativeEvent, i.key))
+          const item = everyRow(list).find((i) => i.run && i.key && isKey(e.nativeEvent, i.key))
           if (!item) return
           e.preventDefault()
           e.stopPropagation()
-          content.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(item.label)}"]`)?.click()
+          const row = content.current?.ownerDocument.querySelector<HTMLElement>(`[data-slot^="context-menu"] [data-item="${CSS.escape(item.label)}"]`)
+          if (row) return row.click()
+          pick(item)
+          setOpen(false)
+          onOpenChange?.(false)
         }}
         onCloseAutoFocus={(e) => {
           e.preventDefault()
@@ -54,16 +74,7 @@ export function ActionMenu({ groups, onOpenChange, children }: { groups: MenuIte
           after.current = undefined
         }}
       >
-        {list.map((items, i) => (
-          <Fragment key={items[0]!.label}>
-            {i > 0 && <ContextMenuSeparator />}
-            {items.map(({ label, icon: Icon, shortcut, destructive, focuses, run }) => (
-              <ContextMenuItem key={label} data-item={label} variant={destructive ? 'destructive' : 'default'} disabled={!run} onSelect={() => { if (focuses) after.current = run; else run?.() }}>
-                <Icon /> {label} {shortcut && <ContextMenuShortcut>{shortcut}</ContextMenuShortcut>}
-              </ContextMenuItem>
-            ))}
-          </Fragment>
-        ))}
+        <MenuRows groups={list} kit={KIT} finger={finger} pick={pick} />
       </ContextMenuContent>
     </ContextMenu>
   )

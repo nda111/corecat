@@ -13,7 +13,8 @@ import { Avatar, PALETTE } from '../src/components/avatar'
 import { Button } from '../src/components/button'
 import { Drawer } from '../src/components/drawer'
 import { SideFoot, SideHead, SideRow } from '../src/components/app-sidebar'
-import { Folder as FolderIcon, Languages as LanguagesIcon, Mail as MailIcon2, Star as StarIcon, Trash2 as TrashIcon, UserRound } from 'lucide-react'
+import { Bulb, NEWS_WORDS, NewsDialog, useNews, type News, type NewsItem } from '../src/components/whats-new'
+import { Search as SearchIcon, Folder as FolderIcon, Languages as LanguagesIcon, Mail as MailIcon2, Star as StarIcon, Trash2 as TrashIcon, UserRound } from 'lucide-react'
 import { useBack } from '../src/lib/back'
 import { useSettled } from '../src/lib/marquee'
 import { FirstConnectDialog } from '../src/first-connect'
@@ -34,12 +35,15 @@ import { Loading } from '../src/components/loading'
 import { Drive } from './drive-demo'
 import { CardsDemo, LongDemo } from './long-demo'
 import { LateField, NodeSharing, Sharing } from './share-demo'
-import { ActionMenu } from '../src/components/action-menu'
+import { ActionMenu, type MenuItem } from '../src/components/action-menu'
+import { ButtonMenu } from '../src/components/button-menu'
+import { Copy as CopyIcon, FileDown, FileImage, FileText, FolderOpen, MoreHorizontal as MoreIcon, Pencil as PencilIcon } from 'lucide-react'
 import { Trash2 as RemoveIcon } from 'lucide-react'
 import { AccountButton, AccountDialog, type AccountConn } from '../src/account'
 import { confirm, ConfirmHost } from '../src/components/confirm'
 import { AnimatePresence, motion } from 'motion/react'
 import { Toaster } from '../src/components/toaster'
+import { setMotion } from '../src/motion'
 import { Tooltips } from '../src/components/tooltips'
 import { setApp } from '../src/lib/app'
 import { createDrag } from '../src/lib/drag'
@@ -54,13 +58,17 @@ import { leave } from '../src/lib/leaving'
 import '../src/lib/arrive'
 
 const params = new URLSearchParams(location.search)
+// (?writes: the app keeps its settings and opens its database as soon as it loads, as an app does: a first visit stays one)
+if (params.has('writes')) { localStorage.setItem('demo:settings', '{}'); localStorage.setItem('corecat:device', 'd-new'); indexedDB.open('demo-app') }
 const app = params.get('app')
 if (app === 'pdfcat') await import('../src/themes/pdfcat.css')
 if (app === 'bibcat') await import('../src/themes/bibcat.css')
 if (app === 'dbcat') await import('../src/themes/dbcat.css')
 if (app === 'tabcat') await import('../src/themes/tabcat.css')
 if (params.get('mode')) document.documentElement.dataset.theme = params.get('mode')!
+if (params.get('motion')) setMotion(params.get('motion'))
 setApp(app || 'hub')
+if (params.get('seen')) localStorage.setItem(`corecat-news-seen:${app || 'hub'}`, params.get('seen')!)
 document.title = `@corecat/ui · ${app || 'hub'}`
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -534,7 +542,7 @@ function Demo() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode>{params.get('only') === 'drive' ? <div className="p-3"><Drive /></div> : params.has('cards') ? <CardsDemo count={+params.get('long')!} heavy={params.has('heavy')} /> : params.get('long') ? <LongDemo count={+params.get('long')!} grid={params.has('grid')} narrow={params.has('narrow')} /> : <Demo />}</StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode>{params.get('only') === 'drive' ? <div className="p-3"><Drive /></div> : params.get('only') === 'sidebar' ? <SidebarPage /> : params.get('only') === 'menus' ? <MenusPage /> : params.has('cards') ? <CardsDemo count={+params.get('long')!} heavy={params.has('heavy')} /> : params.get('long') ? <LongDemo count={+params.get('long')!} grid={params.has('grid')} narrow={params.has('narrow')} /> : <Demo />}</StrictMode>)
 
 // (a right-click menu whose choice takes away the row it was opened on: the menu goes with it, nothing of it left in the page)
 function RemovableRows() {
@@ -599,20 +607,89 @@ function PanelWithBack() {
   )
 }
 
+// (made-up news for "What's new": ?news=long for many releases, so its window scrolls)
+const SAID = (en: string, ko: string, text: string, kotext: string): NewsItem => ({ en: { title: en, text }, ko: { title: ko, text: kotext } })
+// (a made-up picture: folders in colours, as an app's news would show its own)
+const PICTURE = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500"><rect width="800" height="500" fill="#eef3fb"/>
+${['#e5484d', '#f5a524', '#30a46c', '#1d5fbf', '#8e4ec6', '#12a594'].map((c, i) => `<g transform="translate(${70 + (i % 3) * 230} ${70 + Math.floor(i / 3) * 190})"><path d="M0 22a14 14 0 0 1 14-14h52l18 18h96a14 14 0 0 1 14 14v82a14 14 0 0 1-14 14H14A14 14 0 0 1 0 122z" fill="${c}"/><rect y="146" width="${110 + (i * 17) % 60}" height="14" rx="7" fill="#c9d4e5"/></g>`).join('')}</svg>`)
+const NEWS: News[] = [
+  { version: '1.2.0', date: '2026-12-20', items: [
+    { ...SAID('Folders by colour', '폴더 색', 'Give a folder a colour, and find it at a glance among the others.', '폴더에 색을 입혀 여러 폴더 사이에서 한눈에 찾을 수 있어요.'), picture: PICTURE },
+    { ...SAID('Faster search', '더 빠른 검색', 'Thousands of files are searched as you type.', '파일이 수천 개여도 입력하는 대로 찾아요.'), icon: SearchIcon },
+    SAID('Tidier trash', '깔끔한 휴지통', 'Each thing in the trash says how long it stays.', '휴지통의 항목마다 언제까지 남는지 알려 줘요.'),
+  ] },
+  { version: '1.1.0', date: '2026-11-02', items: [SAID('Stars', '즐겨찾기', 'Star what you use most; it stays at hand in the sidebar.', '자주 쓰는 것에 별을 달면 사이드바에 늘 있어요.')] },
+]
+const LONG_NEWS: News[] = [...NEWS, ...Array.from({ length: 8 }, (_, i) => ({
+  version: `1.0.${8 - i}`, date: `2026-10-${String(28 - i * 3).padStart(2, '0')}`,
+  items: [SAID(`A small fix, ${8 - i}`, `작은 고침 ${8 - i}`, 'Something that sometimes went wrong now goes right.', '가끔 잘못되던 것이 이제 제대로 돼요.'),
+    SAID('A word made clearer', '더 분명한 말', 'A message says plainly what happened.', '알림이 무슨 일인지 분명히 말해요.')],
+}))]
+
+// (a right-click menu and a button's, with a submenu, ?only=menus: what was run is said in #menu-said)
+function MenusPage() {
+  const [said, say] = useState('')
+  const groups: MenuItem[][] = [
+    [{ label: 'Open', icon: FolderOpen, run: () => say('Open') }],
+    [{ label: 'Rename', icon: PencilIcon, shortcut: 'F2', key: { key: 'f2' }, run: () => say('Rename') }],
+    [{ label: 'Copy', icon: CopyIcon, run: () => say('Copy') },
+      { label: 'Export', icon: FileDown, items: [
+        { label: 'As PDF', icon: FileText, shortcut: 'Shift+P', key: { key: 'p', shift: true }, run: () => say('As PDF') },
+        { label: 'As PNG', icon: FileImage, run: () => say('As PNG') },
+      ] },
+      { label: 'Nothing in it', icon: FileDown, items: [] }],
+    [{ label: 'Delete', icon: TrashIcon, destructive: true, run: () => say('Delete') }],
+  ]
+  return (
+    <div className="flex flex-col items-start gap-4 p-6">
+      <ActionMenu groups={groups}><div id="menu-box" className="grid h-40 w-72 place-items-center rounded-lg border">Right-click or long-press here</div></ActionMenu>
+      <ButtonMenu label="More" items={groups}><Button variant="outline" id="menu-button"><MoreIcon /> More</Button></ButtonMenu>
+      <span id="menu-said">{said}</span>
+    </div>
+  )
+}
+
+// (the sidebar by itself, ?only=sidebar: in a Rail, ?folded; ?news=none|long|one (only the newest); ?known (the app has data here); "What's new" lit by ?seen=<an older version>)
+function SidebarPage() {
+  const [open, setOpen] = useState(!params.has('folded'))
+  return (
+    <div className="flex gap-4 p-4">
+      <div className="bg-sidebar h-[560px] overflow-hidden rounded-lg border">
+        <Rail open={open} width={240} label="Sidebar" className="h-full"><SidebarDemo bare /></Rail>
+      </div>
+      <Button variant="outline" id="fold" onClick={() => setOpen((o) => !o)}><PanelLeft /></Button>
+      <HeadNews />
+    </div>
+  )
+}
+
+// (the three parts by themselves, as a page with no sidebar has them: hubcat's site, in its header beside the language)
+function HeadNews() {
+  const [open, setOpen] = useState(false)
+  const { lit, seen } = useNews(NEWS, params.has('known') ? () => true : undefined)
+  return (
+    <>
+      <Button variant="ghost" id="head-news" aria-label={NEWS_WORDS.en.row} onClick={() => { setOpen(true); seen() }}><Bulb lit={lit} /></Button>
+      <NewsDialog open={open} onOpenChange={setOpen} lang="en" news={NEWS} releases="https://github.com/nda111/hubcat/releases" />
+    </>
+  )
+}
+
 // (the apps' one sidebar: its head, the app's own rows, its foot in the one order, as every app has it)
-function SidebarDemo() {
+function SidebarDemo({ bare }: { bare?: boolean }) {
   const [at, setAt] = useState('files')
   const lang = (params.get('lang') as 'ko') || 'en'
   const ko = lang === 'ko'
   return (
-    <aside id="demo-sidebar" className="bg-sidebar flex h-[520px] w-60 flex-col rounded-lg border p-2">
+    <aside id="demo-sidebar" className={bare ? 'flex h-full w-full flex-col p-2' : 'bg-sidebar flex h-[520px] w-60 flex-col rounded-lg border p-2'}>
       <SideHead logo={<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3" fill="currentColor" /></svg>} name="dbcat" />
       <div className="flex flex-1 flex-col gap-0.5">
         {[['files', <FolderIcon key="i" />, ko ? '내 파일' : 'My files'], ['stars', <StarIcon key="i" />, ko ? '즐겨찾기' : 'Favourites'], ['trash', <TrashIcon key="i" />, ko ? '휴지통' : 'Trash']].map(([k, icon, label]) => (
           <SideRow key={k as string} icon={icon} label={label} active={at === k} onClick={() => setAt(k as string)} />
         ))}
       </div>
-      <SideFoot lang={lang} install={() => toast('Install')} mail={<SideRow icon={<MailIcon2 />} label={ko ? '메일함' : 'Mailbox'} />}
+      <SideFoot lang={lang} install={() => toast('Install')} news={params.get('news') === 'none' ? null : params.get('news') === 'long' ? LONG_NEWS : params.get('news') === 'one' ? NEWS.slice(0, 1) : NEWS}
+        releases="https://github.com/nda111/dbcat/releases" known={params.has('known') ? () => true : undefined} mail={<SideRow icon={<MailIcon2 />} label={ko ? '메일함' : 'Mailbox'} />}
         account={<SideRow icon={<UserRound />} label="Ann Lee" />} language={<SideRow icon={<LanguagesIcon />} label={ko ? '한국어' : 'English'} />}
         settings={() => toast('Settings')} about={() => toast('About')} />
     </aside>

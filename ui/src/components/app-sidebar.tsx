@@ -2,6 +2,7 @@
 // its foot, always in the same order with the same words:
 //
 //   Install the app      (only while it can be installed)
+//   What's new           (an app that gives its news: lit while there's some not yet opened, see whats-new.tsx)
 //   Mailbox              (an app with a mailbox)
 //   Account
 //   Language
@@ -14,16 +15,17 @@
 //   <aside className="flex flex-col">
 //     <SideHead logo={<Logo />} name="dbcat" />
 //     …<SideRow icon={<Folder />} label="My files" active onClick={…} />…
-//     <SideFoot lang={lang} install={installable ? install : null} mail={<MailButton className={SIDE_ROW} />}
+//     <SideFoot lang={lang} install={installable ? install : null} news={NEWS} releases="https://github.com/nda111/<app>/releases" mail={<MailButton className={SIDE_ROW} />}
 //       account={<AccountButton className={SIDE_ROW} … />} language={<LanguageMenu>{(label) => <SideRow icon={<Languages />} label={label} />}</LanguageMenu>}
 //       settings={openSettings} about={openAbout} />
 //   </aside>
 //
 // In a folding sidebar (components/rail), a row's words are its data-rail-label: they fade as it folds to its icons.
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { cn } from 'cn'
 import { Button } from './button'
 import { Info, MonitorDown, Settings } from 'lucide-react'
+import { Bulb, NEWS_WORDS, NewsDialog, useNews, type News } from './whats-new'
 
 /** A row's look, for the parts an app draws with corecat's own buttons (MailButton, AccountButton: their `className`) */
 export const SIDE_ROW = 'text-muted-foreground hover:text-foreground h-9 w-full justify-start gap-2.5 rounded-md px-3! text-sm font-normal [&_svg]:size-4 [&_svg]:shrink-0'
@@ -68,11 +70,16 @@ export const SideRow = forwardRef<HTMLButtonElement, RowProps>(function SideRow(
 })
 
 /** The sidebar's foot, in the one order every app has. `install`, `settings`, `about`: what pressing it does (null or none: the row
- *  isn't there); `mail`, `account`, `language`: the app's own (corecat's MailButton and AccountButton with className={SIDE_ROW}; the
+ *  isn't there); `news`: the app's news, for "What's new" (none: no row), `releases` the address of all its releases, `known` whether
+ *  the app has something of its own kept in this browser that corecat can't see (anything in localStorage or IndexedDB it sees
+ *  itself): someone who's used it isn't on a first visit; `mail`, `account`, `language`: the app's own (corecat's MailButton and AccountButton with className={SIDE_ROW}; the
  *  language a menu around a SideRow whose label is the language's own name) */
-export function SideFoot({ lang, install, mail, account, language, settings, about, className }: {
+export function SideFoot({ lang, install, news, releases, known, mail, account, language, settings, about, className }: {
   lang: 'en' | 'ko'
   install?: (() => void) | null
+  news?: News[] | null
+  releases?: string
+  known?: () => boolean
   mail?: ReactNode
   account?: ReactNode
   language?: ReactNode
@@ -84,11 +91,26 @@ export function SideFoot({ lang, install, mail, account, language, settings, abo
   return (
     <div className={cn('flex shrink-0 flex-col gap-0.5', className)} data-side-foot="">
       {install && <SideRow id="side-install" icon={<MonitorDown />} label={w.install} onClick={install} />}
+      {!!news?.length && <NewsRow lang={lang} news={news} releases={releases} known={known} />}
       {mail}
       {account}
       {language}
       {settings && <SideRow id="side-settings" icon={<Settings />} label={w.settings} onClick={settings} />}
       {about && <SideRow id="side-about" icon={<Info />} label={w.about} onClick={about} />}
     </div>
+  )
+}
+
+/** "What's new": the bulb, lit while there's news not yet opened, and its window; opened, it goes out */
+function NewsRow({ lang, news, releases, known }: { lang: 'en' | 'ko'; news: News[]; releases?: string; known?: () => boolean }) {
+  const [open, setOpen] = useState(false)
+  const { lit, seen } = useNews(news, known)
+  const w = NEWS_WORDS[lang] ?? NEWS_WORDS.en
+  return (
+    <>
+      <SideRow id="side-news" icon={<Bulb lit={lit} />} data-news-lit={lit || undefined} onClick={() => { setOpen(true); seen() }}
+        label={<>{w.row}{lit && <span className="sr-only"> ({w.unseen})</span>}</>} />
+      <NewsDialog open={open} onOpenChange={setOpen} lang={lang} news={news} releases={releases} />
+    </>
   )
 }

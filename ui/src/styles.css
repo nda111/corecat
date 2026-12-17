@@ -110,6 +110,7 @@
   :root[data-motion="system"]::view-transition-group(*), :root[data-motion="system"]::view-transition-old(*), :root[data-motion="system"]::view-transition-new(*) { animation: none !important; }
   :root[data-motion="system"] .still-able { transition: none !important; animation: none !important; }
   :root[data-motion="system"] .corecat-arrive { animation: none; }
+  :root[data-motion="system"] .corecat-bulb-light::before { animation: none !important; }
   :root[data-motion="system"] #root > .corecat-loading { animation: none; }
   :root[data-motion="system"] { --motion-fast: 0s; --motion-base: 0s; }
 }
@@ -187,6 +188,49 @@
 .corecat-rail[data-rail] [data-rail-label] { display: none; }
 .corecat-rail[data-fold='anim']:not([data-rail]) [data-rail-label] { animation: corecat-rail-in calc(var(--motion-base) * .94) ease-out both; }
 @keyframes corecat-rail-in { from { opacity: 0; } }
+
+/* "What's new" (components/whats-new.tsx): a lightbulb that's lit while there's news not yet opened, as a light is: warm, a soft light
+   around it that breathes slowly (3.2s a breath), never a blink; opened, it dims to the row's own colour over .6s. Where less motion is
+   asked, the light is there, still. Its window is paged: it fades in and out without growing; every page as tall as the first. */
+.corecat-bulb { --bulb: light-dark(#d97706, #fbbf24); position: relative; display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; }
+.corecat-bulb > svg { position: relative; width: 16px; height: 16px; flex: none; transition: color .6s ease-out, filter .6s ease-out; }
+.corecat-bulb[data-lit] > svg { color: var(--bulb); filter: drop-shadow(0 0 2px color-mix(in srgb, var(--bulb) 70%, transparent)); }
+/* (on and off on the light, its breath on what's in it: a breath held where it was as the light dims) */
+.corecat-bulb-light { position: absolute; inset: -7px; pointer-events: none; opacity: 0; transition: opacity .6s ease-out; }
+.corecat-bulb-light::before { content: ''; position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--bulb) 42%, transparent), color-mix(in srgb, var(--bulb) 14%, transparent) 60%, transparent);
+  animation: corecat-bulb-breath 3.2s ease-in-out infinite alternate paused; }
+.corecat-bulb[data-lit] > .corecat-bulb-light { opacity: 1; }
+.corecat-bulb[data-lit] > .corecat-bulb-light::before { animation-play-state: running; }
+@keyframes corecat-bulb-breath { from { scale: .72; opacity: .55; } to { scale: 1.08; opacity: 1; } }
+.corecat-news-dialog { --tw-enter-scale: 1; --tw-exit-scale: 1; }
+.corecat-news-version { min-height: 1.25rem; }
+/* (the pages side by side on a track, each the stage's width; the tallest sets the height, "Earlier" adds none and scrolls within it.
+   pan-y: up and down is the browser's, sideways the track's) */
+.corecat-news-stage { overflow: hidden; touch-action: pan-y; margin: 0 -24px; }
+.corecat-news-track { display: flex; align-items: stretch; will-change: transform; }
+.corecat-news-page { flex: 0 0 100%; min-width: 0; padding: 0 24px; display: flex; flex-direction: column; gap: 12px; }
+.corecat-news-page:has(.corecat-news-earlier) { contain: size; }
+.corecat-news-feature { display: flex; flex-direction: column; gap: 14px; }
+/* (as wide as the window, but never so tall the window leaves the screen: then narrower, in the middle) */
+.corecat-news-picture { aspect-ratio: 16 / 10; width: min(100%, (100dvh - 21rem) * 1.6); margin-inline: auto; border-radius: 10px; overflow: hidden; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--primary) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--primary) 12%, var(--border)); }
+.corecat-news-picture > img, .corecat-news-picture > video { width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; }
+.corecat-news-icon { display: grid; place-items: center; width: 88px; height: 88px; border-radius: 50%; color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, var(--card)); }
+.corecat-news-icon > svg { width: 44px; height: 44px; stroke-width: 1.5; }
+.corecat-news-words { display: flex; flex-direction: column; gap: 4px; min-height: 4.75rem; }
+.corecat-news-earlier { flex: 1 1 0; }
+.corecat-news-releases { align-self: flex-start; }
+.corecat-news-item { display: flex; flex-direction: column; gap: 2px; padding-left: 12px; border-left: 2px solid color-mix(in srgb, var(--primary) 35%, transparent); }
+.corecat-news-nav { display: flex; align-items: center; justify-content: space-between; margin: -4px -8px -8px; }
+.corecat-news-dots { display: flex; gap: 2px; }
+.corecat-news-dots > button { width: 20px; transition: width var(--motion-base) var(--ease-out-soft); height: 20px; display: grid; place-items: center; border-radius: 50%; cursor: pointer; }
+.corecat-news-dots > button::before { content: ''; width: 7px; height: 7px; border-radius: 99px; background: color-mix(in srgb, var(--muted-foreground) 40%, transparent);
+  transition: width var(--motion-base) var(--ease-out-soft), background-color var(--motion-base) ease-out; }
+.corecat-news-dots > button[data-at] { width: 30px; }
+.corecat-news-dots > button[data-at]::before { width: 20px; background: var(--primary); }
+.corecat-news-dots > button:focus-visible { outline: 2px solid var(--ring); }
 
 /* Dragging (lib/drag.ts): the chip under the pointer (its count in the app's colour), the line where it'd go, what it'd go into lit;
    a copy flying to where it went; and a box drawn to pick (lib/marquee.ts) */

@@ -170,7 +170,7 @@ with sync_playwright() as p:
     # ---------- a phone
     pg = page('?only=drive', viewport={'width': 360, 'height': 740}, is_mobile=True, has_touch=True); d = pg.locator(P); pg.evaluate("document.querySelector('#drive-file').click()"); node(pg, 'Papers', P).wait_for(); pg.wait_for_timeout(500)
     check(d.locator(f'{V} > div').first.bounding_box()['height'] <= 40 and node(pg, 'Papers', P).bounding_box()['height'] == 48 and pg.evaluate('document.documentElement.scrollWidth') <= 360, 'a phone: one row of tools, rows of 48, nothing wider than the screen')
-    d.locator('[data-drive-tools]').tap(); pg.locator('[role=menuitem]').first.wait_for(); check([x.split(':')[0].strip() for x in pg.locator('[role=menuitem]').all_inner_texts()] == ['Recent', 'Upload', 'Icons'] + ['Sort by'] * 3, 'the others in its ⋯'); pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
+    d.locator('[data-drive-tools]').tap(); pg.locator('[role=menuitem]').first.wait_for(); check([x.split(':')[0].strip() for x in pg.locator('[role=menuitem]').all_inner_texts()] == ['Recent', 'Upload', 'Icons', 'Sort by'], 'the others in its ⋯ (the sorts in "Sort by ▸", csw-studio task 07)'); pg.keyboard.press('Escape'); pg.wait_for_timeout(300)
     check(not pg.errs, f'no errors ({pg.errs[:2]})'); pg.context.close()
 
     # ---------- less motion

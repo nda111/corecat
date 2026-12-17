@@ -10,6 +10,10 @@ export const useScroller = () => useContext(Scroller)
 
 export type ScrollAreaHandle = { element: HTMLElement; feel: ScrollFeel }
 
+const feels = new WeakMap<Element, ScrollFeel>()
+/** The feel of the ScrollArea whose scrolling element this is (its [data-scroller]): to bounce it at an end, say */
+export const feelOf = (scroller: Element | null | undefined) => (scroller ? feels.get(scroller) : undefined)
+
 type Props = {
   ref?: Ref<ScrollAreaHandle>
   className?: string
@@ -28,20 +32,23 @@ type Props = {
   under?: number
   /** its scrollbar is thinner, for a narrow list */
   slim?: boolean
+  /** its ends hold firm (1.7.0): a pull gives a little, stiffly; what runs into one stops there, with no bounce */
+  firm?: boolean
   children: ReactNode
 }
 
 /** A list that scrolls up and down (as high as its box, or with only a most given, as what's in it), with give at its ends and a slim scrollbar over it (see lib/scroll-feel.ts) */
-export function ScrollArea({ ref, className, label, sideways, settle, bar = true, under = 0, slim, children }: Props) {
+export function ScrollArea({ ref, className, label, sideways, settle, bar = true, under = 0, slim, firm, children }: Props) {
   const element = useRef<HTMLDivElement>(null)
   const thumb = useRef<HTMLDivElement>(null), across = useRef<HTMLDivElement>(null)
   const feel = useRef<ScrollFeel>(null)
   const keys = label !== undefined
 
   useEffect(() => {
-    feel.current = scrollFeel(element.current!, thumb.current!, { keys, under })
-    return () => feel.current?.destroy()
-  }, [keys, under])
+    feel.current = scrollFeel(element.current!, thumb.current!, { keys, under, firm })
+    feels.set(element.current!, feel.current)
+    return () => { feels.delete(element.current!); feel.current?.destroy() }
+  }, [keys, under, firm])
   useEffect(() => {
     if (!sideways) return
     const along = scrollFeel(element.current!, across.current!, { keys: false, axis: 'x', inline: true })

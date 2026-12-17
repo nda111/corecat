@@ -8,6 +8,9 @@ import { stillNow } from '../motion'
 const MAX = 110 // a pull never goes further than this (px)
 const GIVE = 0.55 // how readily it gives when pulled (of each px pulled, at first)
 const K = 160, C = 14 // the spring back: stiffness and damping (soft, a little overshoot)
+// (firm, 1.7.0: an edge that holds, as What's new's pages have it: the same give, stiffer: a pull or a push at the edge gives a little
+// and comes back quick; what runs into it (a fling, a scroll carried there) stops there, with no bounce)
+const FIRM = { max: 60, give: 0.3, k: 520, c: 30, soft: 1.2, vmax: 1000 }
 const SOFT = 1.35 // how hard a scroll that runs into an end throws it past (x its speed's share)
 const VMAX = 1500 // ...at most (px/s)
 
@@ -26,8 +29,10 @@ export type ScrollFeel = {
  *
  *  A touch is this one's only if it goes along its axis: the first few px tell which way it goes, and one going the other way (a
  *  page's up and down over a sideways row, a sideways swipe at a page's top) is left to whatever scrolls that way. */
-export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, under = 0, axis = 'y' as 'x' | 'y', inline = false } = {}): ScrollFeel {
+export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, under = 0, axis = 'y' as 'x' | 'y', inline = false, firm = false } = {}): ScrollFeel {
   const X = axis === 'x'
+  const max = firm ? FIRM.max : MAX, give = firm ? FIRM.give : GIVE, k = firm ? FIRM.k : K, c = firm ? FIRM.c : C
+  const soft = firm ? FIRM.soft : SOFT, vmax = firm ? FIRM.vmax : VMAX
   // (the axis it scrolls along: its position, its room, its size, moving to a place)
   const at = () => (X ? el.scrollLeft : el.scrollTop)
   const setAt = (v: number) => { if (X) el.scrollLeft = v; else el.scrollTop = v }
@@ -44,8 +49,8 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
   const atEnd = () => at() >= room() - 1
   const past = (dy: number) => (dy < 0 ? atTop() : atEnd())
   // how far it has been pulled, and how far that takes it: the further, the less it gives
-  const rub = (r: number) => Math.sign(r) * MAX * (1 - Math.exp((-Math.abs(r) * GIVE) / MAX))
-  const unrub = (p: number) => (Math.sign(p) * -Math.log(1 - Math.min(0.99, Math.abs(p) / MAX)) * MAX) / GIVE
+  const rub = (r: number) => Math.sign(r) * max * (1 - Math.exp((-Math.abs(r) * give) / max))
+  const unrub = (p: number) => (Math.sign(p) * -Math.log(1 - Math.min(0.99, Math.abs(p) / max)) * max) / give
 
   // What's stuck to its top (`data-stays`) stays there, while the rest is pulled: what's in the list is moved then, not the list (which would cut it off)
   let stuck: HTMLElement[] = [], moves = el
@@ -68,7 +73,7 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
     const step = (now: number) => {
       const dt = Math.min(0.032, (now - last) / 1000)
       last = now
-      vel += (-K * pull - C * vel) * dt
+      vel += (-k * pull - c * vel) * dt
       const y = pull + vel * dt
       if (Math.abs(y) < 0.3 && Math.abs(vel) < 10) {
         vel = 0
@@ -95,10 +100,10 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
   let wheelAt = 0, wheelSize = 0, fade = 0, stream = 0, speed = 0
   let after: number | null = null // (the way of the gesture that bounced: the rest of it is let go by)
 
-  // a bounce off an end at speed v (px/s, positive: content moving down)
-  function kick(v: number) {
-    if (pull || raf || touching || held || still.matches) return
-    vel = Math.max(-VMAX, Math.min(VMAX, v * SOFT))
+  // a bounce off an end at speed v (px/s, positive: content moving down). `arrived`: what scrolled there carries on into it (firm: not)
+  function kick(v: number, arrived = false) {
+    if ((firm && arrived) || pull || raf || touching || held || still.matches) return
+    vel = Math.max(-vmax, Math.min(vmax, v * soft))
     after = -Math.sign(v)
     spring()
   }
@@ -110,7 +115,7 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
     if (far < 24 || still.matches) {
       gliding = 0
       to(end)
-      return kick(v)
+      return kick(v, true)
     }
     const time = Math.min(160, far / 3), t0 = performance.now()
     const step = (now: number) => {
@@ -119,7 +124,7 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
       if (t < 1) gliding = requestAnimationFrame(step)
       else {
         gliding = 0
-        kick(v)
+        kick(v, true)
       }
     }
     gliding = requestAnimationFrame(step)
@@ -270,7 +275,7 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
     }
     lastTop = top
     lastAt = now
-    if (!gliding && run >= 2 && Math.abs(v) > 0.5 && past(v)) kick(-v * 380)
+    if (!gliding && run >= 2 && Math.abs(v) > 0.5 && past(v)) kick(-v * 380, true)
     wake()
     paint()
   }, { passive: true, signal })
@@ -319,10 +324,10 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
     const bottom = at() > range / 2
     // (a little, in proportion: a short one mustn't all but vanish)
     if (bottom && pull < 0) {
-      size *= 1 + (0.25 * pull) / MAX
+      size *= 1 + (0.25 * pull) / max
       y = height - size
     } else if (!bottom && pull > 0) {
-      size *= 1 - (0.25 * pull) / MAX
+      size *= 1 - (0.25 * pull) / max
       y = 0
     }
     if (X) {

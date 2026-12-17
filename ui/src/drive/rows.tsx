@@ -33,7 +33,7 @@ export type RowDoes = {
   written: (n: Node, name: string, how: 'enter' | 'left') => Promise<string | null>
   unwrite: () => void
   open: (id: string) => void
-  menu: (n: Node) => MenuItem[]
+  menu: (n: Node) => MenuItem[][]
   goWhere: (n: Node) => void
   beside: (n: Node) => void
 }
@@ -98,7 +98,7 @@ const Row = memo(function Row({ n, name, naming, slow, aside }: { n: Node; name:
 })
 /** What's in it is made as it's pressed */
 function RowMenu({ n, name }: { n: Node; name: string }) {
-  const { t, does } = useContext(Look)!, [items, setItems] = useState<MenuItem[]>([]), make = () => setItems(does.current.menu(n))
+  const { t, does } = useContext(Look)!, [items, setItems] = useState<MenuItem[][]>([]), make = () => setItems(does.current.menu(n))
   return (
     <span onPointerDownCapture={make} onKeyDownCapture={make}>
       <ButtonMenu label={name} items={items}>

@@ -6,7 +6,8 @@
 export const SHARED = ['react', 'react-dom', 'radix-ui', 'motion', 'sonner', 'lucide-react', '@corecat/client']
 
 // Each of the app's pages also gets ./src/lib/pages.ts, before the app's own script (first in the head, where the app's may be too): the loading circle as the page goes to another,
-// and its content fading in as it comes, with nothing for the app to do.
+// and its content fading in as it comes, with nothing for the app to do. And before it ./src/lib/before.ts (1.7.0): what the browser
+// had of the site before the app's code could keep anything, for "What's new".
 //
 // And FIRST, a style of its own at the top of the page's head, for its first circle (index.html's `.corecat-loading`, straight in
 // #root) before styles.css has come (in dev it comes with the script): in the middle of the screen, fading in as it's first drawn,
@@ -33,7 +34,7 @@ export default function corecatUi() {
       order: 'pre',
       handler: () => [
         { tag: 'style', attrs: { 'data-corecat': 'first' }, children: FIRST, injectTo: 'head-prepend' },
-        { tag: 'script', attrs: { type: 'module' }, children: "import '@corecat/ui/lib/pages'", injectTo: 'head-prepend' },
+        { tag: 'script', attrs: { type: 'module' }, children: "import '@corecat/ui/lib/before'; import '@corecat/ui/lib/pages'", injectTo: 'head-prepend' },
       ],
     },
   }

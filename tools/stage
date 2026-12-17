@@ -8,8 +8,8 @@
 # Nothing in the repository changes: package.json, the lock files and pyproject are as they are. Built the way release.yml builds.
 #
 # Each build's files are named by the commit they're made from (decided 2026-12-14): the version, as the repository has it, and the
-# commit after it: corecat-ui-1.6.0-dev.0.g<hash>.tgz, corecat_server-1.6.0.dev0+g<hash>-py3-none-any.whl (".dirty" after it: built
-# with changes not committed). A file of the same name is the same content, so npm's lock and uv never keep an older build's content
+# commit after it: corecat-ui-1.6.0-dev.0.g<hash>.tgz, corecat_server-1.6.0.dev0+g<hash>-py3-none-any.whl (".d<hash>" after it:
+# built with changes not committed, the hash of those changes). A file of the same name is the same content, so npm's lock and uv never keep an older build's content
 # under a name they've seen (hubcat's hub kept a week-old @corecat/ui that way). What takes the stage names the files it takes anew.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,7 +18,11 @@ out="${CORECAT_STAGE_ROOT:-$HOME/.cache/csw-studio/stage}/corecat/$branch"
 export PATH="$here/.venv/bin:$PATH"
 rm -rf "$out.tmp" && mkdir -p "$out.tmp"
 hash="g$(git -C "$here" rev-parse --short=7 HEAD)"
-[ -n "$(git -C "$here" status --porcelain)" ] && hash="$hash.dirty"
+# (changes not committed: ".d" and a hash of them, so each such build has a name of its own too)
+if [ -n "$(git -C "$here" status --porcelain)" ]; then
+  d="$( (git -C "$here" diff HEAD --binary; git -C "$here" ls-files -o --exclude-standard -z | (cd "$here" && xargs -0 -r sha256sum)) | sha256sum | cut -c1-7)"
+  hash="$hash.d$d"
+fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 # (a copy of each package, its version with the commit after it; the repository's own files untouched)

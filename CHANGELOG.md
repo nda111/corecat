@@ -4,6 +4,32 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.7.0 (2026-12-17)
+
+**@corecat/ui**
+- "What's new" in the sidebar's foot, right under "Install the app": a lightbulb that glows softly while there's news not yet
+  opened here, and goes out once it's opened. It never opens by itself, and opens at any time. It's lit for someone who used the app
+  before, and not on a browser's first visit, one with nothing of the app kept. An app gives `SideFoot` its `news`, `releases`, and
+  `known` if it keeps something corecat can't see (no news: no row). `News`, and `Bulb`, `useNews` and `NewsDialog` for a page with no
+  sidebar, are in `components/whats-new`. `corecatUi()` looks, in the first of each page's scripts, at what the browser had
+  before the app's own code ran.
+  - Its window, about 720 wide on a computer, shows the newest version's features a page each, with a picture or short video, or
+    a large icon. Dots, ‹ ›, ←/→ and a swipe move between them, sliding and fading. A finger moves the page 1:1: let go past a
+    third, or flicked, it goes on, else it springs back; past the first and the last it gives less the further it's pulled, and a
+    move up or down stays a scroll. The last page, "Earlier", lists the versions before, and the releases' link.
+  - The wheel turns its pages too, by whatever it comes from, on any screen: a notch a page; a trackpad's flick one page, never two.
+    On a page that scrolls, the edges hold: what scrolls into one stops there, and a fresh push past it gives a little, stiffly,
+    and goes on to the next page once pushed about three notches' worth. PageDown, PageUp and Space are as the wheel.
+- `ScrollArea`'s `firm`: the same give at its ends, stiffer; what's scrolled into one stops there, with no bounce. `feelOf(el)`
+  reaches a ScrollArea's feel from its scrolling element.
+- Menus: a row may open a submenu (`MenuItem.items`, one level), in `ActionMenu` and `ButtonMenu`. Opened by a mouse or the keys,
+  beside it (→, Enter; ← and Esc go back); opened by a finger, in its place, with a row back. `ButtonMenu` takes groups too.
+- My files' menus in the apps' one order: Rename, then Move to trash alone at the end (it was "Delete"); what can't be done here
+  isn't shown. On a narrow window, the sorts are in "Sort by".
+
+`corecat-server`, `@corecat/client` and `@corecat/extension` are as in 1.6.0 (only their version changed). A server's database stays
+at version 10.
+
 ## 1.6.0 (2026-12-17)
 
 Storage for files, on the server: any size, shared between the apps and with other accounts. A new app, dbcat, is its files app.

@@ -7,7 +7,7 @@
 import { hub } from '@corecat/client'
 import type { Node } from '@corecat/client/files'
 import { cn } from 'cn'
-import { ArrowDown, ArrowUp, Check, ChevronRight, Clock, FolderPlus, Grid2x2, List, MoreHorizontal, Pencil, Search, Trash2, Upload, X } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronRight, Clock, FolderPlus, Grid2x2, List, MoreHorizontal, Pencil, Search, Trash2, Upload, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { flushSync } from 'react-dom'
@@ -322,10 +322,11 @@ export function DriveView(p: DriveViewProps) {
   const pickedNow = () => [...pick.get()].flatMap((k) => byId.get(k) ?? [])
   const canRename = (n: Node) => edits && !n.fixed && !isDraft(n.id) && (!n.name_locked || !!p.sealName)
   const canTrash = (n: Node) => edits && !n.fixed && !isDraft(n.id)
-  const commands = (ns: Node[]): MenuItem[][] => (edits ? [[
-    { label: t('rename'), icon: Pencil, shortcut: 'F2', key: { key: 'f2' }, focuses: true, run: ns.length === 1 && canRename(ns[0]!) ? () => setNaming(ns[0]!.id) : undefined },
-    { label: t('remove'), icon: Trash2, shortcut: 'D', key: { key: 'd' }, destructive: true, focuses: true, run: ns.length && ns.every(canTrash) ? () => void trash(ns) : undefined },
-  ]] : [])
+  // (as every app's menus have it, csw-studio task 07: Rename with what changes a thing, then Remove last, alone, red. A row that can't
+  // be used here isn't shown)
+  const renameOf = (ns: Node[]): MenuItem => ({ label: t('rename'), icon: Pencil, shortcut: 'F2', key: { key: 'f2' }, focuses: true, run: ns.length === 1 && canRename(ns[0]!) ? () => setNaming(ns[0]!.id) : undefined })
+  const removeOf = (ns: Node[]): MenuItem => ({ label: t('remove'), icon: Trash2, shortcut: 'D', key: { key: 'd' }, destructive: true, focuses: true, run: ns.length && ns.every(canTrash) ? () => void trash(ns) : undefined })
+  const commands = (ns: Node[]): MenuItem[][] => (edits ? [[renameOf(ns)], [removeOf(ns)]].map((g) => g.filter((i) => i.run)) : [])
   const placeMenu = (): MenuItem[][] => (inside && edits ? [[{ label: t('newFolder'), icon: FolderPlus, shortcut: 'Shift+N', key: { key: 'n', shift: true }, focuses: true, run: begin }]] : [])
   // (a right click: on one, what's done with those picked, it among them; where there are none, with the place)
   const under = useRef<string | null>(null)
@@ -342,7 +343,7 @@ export function DriveView(p: DriveViewProps) {
     const ns = pickedNow(), is = (key: string, shift = false) => isKey(e.nativeEvent, { key, shift })
     const run = (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey) || (e.altKey && e.key === 'ArrowUp') ? goUp
       : e.altKey && e.key === 'ArrowLeft' ? (went.current.length || text || recent ? goBack : () => closes())
-      : is('f2') ? commands(ns)[0]?.[0]?.run : is('d') || is('delete') ? commands(ns)[0]?.[1]?.run : is('n', true) && inside ? begin : undefined
+      : is('f2') && edits ? renameOf(ns).run : (is('d') || is('delete')) && edits ? removeOf(ns).run : is('n', true) && inside ? begin : undefined
     if (!run && !is('f2') && !(e.altKey && e.key.startsWith('Arrow'))) return
     e.preventDefault(); e.stopPropagation()
     run?.()
@@ -541,7 +542,7 @@ export function DriveView(p: DriveViewProps) {
   const does = useRef<RowDoes>(null!)
   does.current = {
     written, unwrite, open,
-    menu: (n) => [...(p.menu?.([n]) ?? []), ...commands([n])].flat(),
+    menu: (n) => [...(p.menu?.([n]) ?? []), ...commands([n])],
     goWhere: (n) => { const to = n.path?.at(-1); if (to) goto(to.id, { pick: n.id }) },
     beside: (n) => p.onBeside?.(n),
   }
@@ -583,11 +584,14 @@ export function DriveView(p: DriveViewProps) {
   }
   const asItem = (label: string, icon: MenuItem['icon'], run?: () => void): MenuItem => ({ label, icon, run })
   const None = () => <span className="size-4" />
-  const tools: MenuItem[] = !narrow ? [] : [
-    ...(!foldersOnly ? [asItem(t('recent'), recent ? Check : Clock, () => toggleRecent())] : []),
-    ...(upload ? [asItem(t('upload'), Upload, inside ? choose : undefined)] : []),
-    ...(!foldersOnly ? [asItem(t(look.grid ? 'list' : 'grid'), look.grid ? List : Grid2x2, () => showAs(!look.grid))] : []),
-    ...(['name', 'changed', 'size'] as const).map((s) => asItem(`${t('sort')}: ${t(s)}`, look.sort === s ? (look.turned ? ArrowUp : ArrowDown) : None, () => sortBy(s))),
+  // (a narrow window's tools, in csw-studio task 07's groups: what's shown; what's made; how it's laid out, the sorts in "Sort by ▸")
+  const tools: MenuItem[][] = !narrow ? [] : [
+    !foldersOnly ? [asItem(t('recent'), recent ? Check : Clock, () => toggleRecent())] : [],
+    upload && inside ? [asItem(t('upload'), Upload, choose)] : [],
+    [
+      ...(!foldersOnly ? [asItem(t(look.grid ? 'list' : 'grid'), look.grid ? List : Grid2x2, () => showAs(!look.grid))] : []),
+      { label: t('sort'), icon: ArrowDownUp, items: (['name', 'changed', 'size'] as const).map((s) => asItem(t(s), look.sort === s ? (look.turned ? ArrowUp : ArrowDown) : None, () => sortBy(s))) },
+    ],
   ]
   const toggleRecent = () => { setQ(''); pick.clear(); setRecent((x) => !x) }
   const heads = !touch && !look.grid && loaded

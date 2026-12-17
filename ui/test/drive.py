@@ -145,13 +145,13 @@ with sync_playwright() as p:
     check(row.locator('[data-drive-name]').inner_text() == 'cat check.pdf' and row.locator('.inline-block').count() == 0 and shelf.locator('[data-drive-name-box]').count() == 0 and 'rename car check.pdf → cat check.pdf' in said(pg), '...then the new name, in one piece, the box gone')
     check('d' not in [x.split()[0] for x in said(pg)] and not any(x.startswith('trash') for x in said(pg)), "D typed in the box is a letter")
     pg.keyboard.press('F2'); box.wait_for(); pg.keyboard.press('Enter'); time.sleep(.3); check(box.count() == 0 and sum(x.startswith('rename') for x in said(pg)) == 1, 'Enter on the same name: nothing done')
-    secret = shelf.locator('[data-drive-node="A secret.pdf"]'); secret.click(button='right'); item = pg.locator('[role=menuitem]', has_text='Rename'); item.wait_for()
-    check(item.get_attribute('data-disabled') == '', 'a locked name, no key given: not renamed'); pg.keyboard.press('Escape'); time.sleep(.3)
+    secret = shelf.locator('[data-drive-node="A secret.pdf"]'); secret.click(button='right'); pg.locator('[role=menuitem]').first.wait_for(); time.sleep(.2)
+    check(pg.locator('[role=menuitem]', has_text='Rename').count() == 0, "a locked name, no key given: not renamed, its row not shown (csw-studio task 07: hidden, not greyed)"); pg.keyboard.press('Escape'); time.sleep(.3)
 
     # ---------- deleted
     row = shelf.locator('[data-drive-node="cat check.pdf"]'); row.click(button='right'); items = [x.split('\n')[0].strip() for x in pg.locator('[role=menuitem]').all_inner_texts()]
-    check([x.split()[0] for x in items] == ['Open', 'Rename', 'Delete'], f"a right click: the app's own, then Rename and Delete ({items})")
-    pg.locator('[role=menuitem]', has_text='Delete').click(); time.sleep(.9)
+    check(items == ['Open', 'Rename', 'Move to trash'], f"a right click: the app's own, then Rename and Move to trash ({items})")
+    pg.locator('[role=menuitem]', has_text='Move to trash').click(); time.sleep(.9)
     check('trash cat check.pdf' in said(pg) and row.count() == 0 and pg.get_by_text('is in the trash').count() >= 1, 'Delete: gone from the list, to the trash, said')
     pg.get_by_role('button', name='Undo', exact=True).click(); row.wait_for(); check('restore cat check.pdf' in said(pg), 'Undo: back')
     shelf.locator('[data-drive-node=AppData]').click(); pg.keyboard.press('Delete'); pg.keyboard.press('F2'); time.sleep(.3)
@@ -189,7 +189,7 @@ with sync_playwright() as p:
 
     # ---------- a finger: the row's ⋮
     pg = page(is_mobile=True, has_touch=True); shelf = pg.locator('[data-drive-view]').first; row = shelf.locator('[data-drive-node="car check.pdf"]'); row.scroll_into_view_if_needed(); row.get_by_role('button', name='More').tap(); pg.locator('[role=menuitem]').first.wait_for()
-    check([x.strip().split()[0] for x in pg.locator('[role=menuitem]').all_inner_texts()] == ['Open', 'Rename', 'Delete'], 'a finger: in the row\'s ⋮ the same')
+    check([x.split('\n')[0].strip() for x in pg.locator('[role=menuitem]').all_inner_texts()] == ['Open', 'Rename', 'Move to trash'], 'a finger: in the row\'s ⋮ the same')
     pg.locator('[role=menuitem]', has_text='Rename').tap(); box = shelf.locator('[data-drive-node]:not([data-leaving]) [data-drive-naming]'); box.wait_for(); time.sleep(.3); check(box.evaluate('(e) => e === document.activeElement'), '...its name to be written')
     box.fill('from a phone.pdf'); pg.keyboard.press('Enter'); shelf.locator('[data-drive-node="from a phone.pdf"]').wait_for(); check(not pg.errs, f'...and kept ({pg.errs[:2]})')
     b.close()
