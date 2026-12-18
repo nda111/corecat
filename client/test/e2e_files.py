@@ -208,6 +208,10 @@ try:
         check(f(X, f"f.files.find('b.bin')")[0]['name'] == 'b.bin', 'found by name')
         check(f(X, f"f.files.mkdir('Theses').then((d) => f.files.upload(new File(['pdf of mine'], 'mine.pdf', {{ type: 'application/pdf' }}), {{ parent: d.id }})).then((x) => f.files.get(x.id))")['path'][-1]['name'] == 'Theses', 'put in a folder the person picks')
         mine = f(X, "f.files.find('mine.pdf')")[0]['id']
+        again = [f(X, f"f.files.upload(new File(['pdf of mine'], 'found.pdf', {{ type: 'application/pdf' }}), {{ join: {j} }})") for j in ('true', 'false')]
+        check(again[0].get('joined') is True and (again[0]['id'], again[0]['name']) == (mine, 'mine.pdf') and 'joined' not in again[1] and again[1]['id'] != mine,
+              'the same content again, to join: the file there is the answer; not asked to, a new one')
+        f(X, f"f.files.remove('{again[1]['id']}')")
         f(X, f"f.files.use('{mine}', 'ref 1/2', 'My thesis')")
         u = f(X, "f.files.uses()")
         check([(x['ref'], x['state'], x['file']['name']) for x in u] == [('ref 1/2', 'ok', 'mine.pdf')], f'where it is used, said ({u})')

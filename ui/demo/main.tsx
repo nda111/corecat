@@ -5,7 +5,7 @@ import { startTransition, StrictMode, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from 'react-dom'
 import { press } from '../src/lib/press'
 import { createRoot } from 'react-dom/client'
-import { Bold, Italic, Underline, Folder, Inbox, Star, Settings, PanelLeft, Plus } from 'lucide-react'
+import { Bold, Italic, Underline, Folder, Inbox, Star, Settings, PanelLeft, Plus, Eye, Image as ImageIcon } from 'lucide-react'
 import { Rail, useRail } from '../src/components/rail'
 import { TreePicker, type TreeItem } from '../src/components/tree-picker'
 import { toast } from 'sonner'
@@ -56,6 +56,10 @@ import { createSelection } from '../src/lib/selection'
 import { scrollFeel } from '../src/lib/scroll-feel'
 import { leave } from '../src/lib/leaving'
 import '../src/lib/arrive'
+import { SortableTree } from '../src/components/sortable-tree'
+import { cn } from 'cn'
+import { moveIn as treeMoveIn } from '../src/lib/tree'
+import { ChevronRight, MessageSquare } from 'lucide-react'
 
 const params = new URLSearchParams(location.search)
 // (?writes: the app keeps its settings and opens its database as soon as it loads, as an app does: a first visit stays one)
@@ -436,7 +440,7 @@ function Demo() {
   const [style, setStyle] = useState<'b' | 'i' | 'u'>('b')
   const [n, setN] = useState(12)
   const [zoom, setZoom] = useState(100)
-  const [sort, setSort] = useState<'name' | 'date'>('date')
+  const [sort, setSort] = useState<'name' | 'date' | 'size'>('date')
   const [into, setInto] = useState('inbox')
   const [drawer, setDrawer] = useState(false)
   const [first, setFirst] = useState(false)
@@ -500,8 +504,8 @@ function Demo() {
           ]} /></span>
         </Row>
         <Row label="ChoiceMenu">
-          <ChoiceMenu label="Sort" value={sort} side="bottom" onChange={setSort} options={[{ value: 'name', label: 'By name' }, { value: 'date', label: 'By date' }]}>
-            <Button variant="outline">Sort: {sort}</Button>
+          <ChoiceMenu label="Sort" value={sort} side="bottom" onChange={setSort} options={[{ value: 'name', label: 'By name', marks: [null, { icon: ImageIcon, label: 'Makes pictures' }] }, { value: 'date', label: 'By date', marks: [{ icon: Eye, label: 'Sees pictures' }, { icon: ImageIcon, label: 'Makes pictures' }] }, { value: 'size', label: 'By size, a choice whose name is much too long', disabled: true, hint: 'Not here yet', marks: [{ icon: Eye, label: 'Sees pictures' }, null] }]}>
+            <Button id="choice-open" variant="outline">Sort: {sort}</Button>
           </ChoiceMenu>
         </Row>
         <Row label="Segmented">
@@ -542,7 +546,7 @@ function Demo() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode>{params.get('only') === 'drive' ? <div className="p-3"><Drive /></div> : params.get('only') === 'sidebar' ? <SidebarPage /> : params.get('only') === 'menus' ? <MenusPage /> : params.has('cards') ? <CardsDemo count={+params.get('long')!} heavy={params.has('heavy')} /> : params.get('long') ? <LongDemo count={+params.get('long')!} grid={params.has('grid')} narrow={params.has('narrow')} /> : <Demo />}</StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode>{params.get('only') === 'drive' ? <div className="p-3"><Drive /></div> : params.get('only') === 'sidebar' ? <SidebarPage /> : params.get('only') === 'menus' ? <MenusPage /> : params.get('only') === 'tree' ? <TreePage /> : params.has('cards') ? <CardsDemo count={+params.get('long')!} heavy={params.has('heavy')} /> : params.get('long') ? <LongDemo count={+params.get('long')!} grid={params.has('grid')} narrow={params.has('narrow')} /> : <Demo />}</StrictMode>)
 
 // (a right-click menu whose choice takes away the row it was opened on: the menu goes with it, nothing of it left in the page)
 function RemovableRows() {
@@ -628,6 +632,7 @@ const LONG_NEWS: News[] = [...NEWS, ...Array.from({ length: 8 }, (_, i) => ({
 
 // (a right-click menu and a button's, with a submenu, ?only=menus: what was run is said in #menu-said)
 function MenusPage() {
+  const [lang, setLang] = useState<'en' | 'ko'>('en')
   const [said, say] = useState('')
   const groups: MenuItem[][] = [
     [{ label: 'Open', icon: FolderOpen, run: () => say('Open') }],
@@ -644,6 +649,7 @@ function MenusPage() {
     <div className="flex flex-col items-start gap-4 p-6">
       <ActionMenu groups={groups}><div id="menu-box" className="grid h-40 w-72 place-items-center rounded-lg border">Right-click or long-press here</div></ActionMenu>
       <ButtonMenu label="More" items={groups}><Button variant="outline" id="menu-button"><MoreIcon /> More</Button></ButtonMenu>
+      <ChoiceMenu label="Language" value={lang} side="bottom" onChange={setLang} options={[{ value: 'en', label: 'English' }, { value: 'ko', label: '한국어' }]}><Button variant="outline" id="menu-choice">Language: {lang}</Button></ChoiceMenu>
       <span id="menu-said">{said}</span>
     </div>
   )
@@ -731,6 +737,40 @@ function GlideColumns() {
           {(it) => <div data-g={it.key} className="bg-muted size-full rounded text-xs">{it.key}</div>}
         </GlideList>
       </ScrollArea>
+    </div>
+  )
+}
+
+// (a sidebar's tree of chats in groups, ?only=tree, as askcat's: the order now in #tree-order ("id<parent" each), the one shown in
+// #tree-current)
+type Chat = { id: string; parent: string | null; name: string; group?: boolean }
+const CHATS: Chat[] = [
+  { id: 'work', parent: null, name: 'Work', group: true }, { id: 'a', parent: 'work', name: 'Plan' }, { id: 'b', parent: 'work', name: 'Budget' },
+  { id: 'old', parent: 'work', name: 'Old', group: true }, { id: 'c', parent: 'old', name: 'Notes' },
+  { id: 'ideas', parent: null, name: 'Ideas', group: true }, { id: 'd', parent: null, name: 'Hello' }, { id: 'e', parent: null, name: 'Recipes' },
+]
+type TreeCarried = { kind: 'chats'; ids: string[] }
+const treeDrag = createDrag<TreeCarried>({ kind: (p) => p.kind }), chatsPick = createSelection('chats')
+function TreePage() {
+  const [chats, setChats] = useState(CHATS), [open, setOpen] = useState<Set<string>>(new Set(['work'])), [current, setCurrent] = useState<string | null>('d')
+  return (
+    <div className="flex gap-6 p-4">
+      <div className="bg-sidebar flex h-[460px] w-64 flex-col rounded-lg border p-2">
+        <ScrollArea className="flex-1" label="Chats">
+        <SortableTree id="chats" aria-label="Chats" nodes={chats} group={(c) => !!c.group} open={open} drag={treeDrag} pick={chatsPick} current={current}
+          onOpenChange={(id, to) => setOpen((s) => { const n = new Set(s); if (to) n.add(id); else n.delete(id); return n })}
+          payload={(ids) => ({ kind: 'chats', ids })} carried={(p) => (p.kind === 'chats' ? p.ids : null)}
+          onMove={(ids, to) => setChats((all) => treeMoveIn(all, ids, to))} onActivate={(id) => setCurrent(id)} className="flex-1"
+          row={(c, s) => (
+            <div style={{ paddingLeft: 12 + s.inset }} className={cn('text-muted-foreground hover:bg-accent/70 flex h-9 items-center gap-2.5 rounded-md pr-2 text-sm', s.current && 'bg-selected text-foreground font-medium', s.picked && !s.current && 'bg-selected/60 ring-primary/30 ring-1 ring-inset')}>
+              {c.group ? <Folder className="size-4 shrink-0" /> : <MessageSquare className="size-4 shrink-0" />}
+              <span className="flex-1 truncate">{c.name}</span>
+              {s.hasChildren && <button type="button" tabIndex={-1} aria-label={s.open ? 'Close' : 'Open'} data-toggle={c.id} onClick={(e) => { e.stopPropagation(); s.toggle() }} className={cn('grid size-5 place-items-center transition-[rotate]', s.open && 'rotate-90')}><ChevronRight className="size-3.5" /></button>}
+            </div>
+          )} />
+        </ScrollArea>
+      </div>
+      <div className="flex flex-col gap-2 text-sm"><span id="tree-order">{chats.map((c) => `${c.id}<${c.parent ?? ''}`).join(' ')}</span><span id="tree-current">{current}</span></div>
     </div>
   )
 }

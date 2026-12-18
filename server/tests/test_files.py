@@ -391,5 +391,11 @@ check(r['nodes'] == [] and max(times) < 1500, f'20,000 files more: {times} ms fo
 b = boss.get('/api/core/admin/backup')
 check(b.status_code == 200 and b.content[:15] == b'SQLite format 3', 'the database backup still made')
 
+# (an upload that joins the same content in My files; the rest of it in test_store.py)
+once = put(boss, 'dbcat', b'kept once', 'once.txt').json()
+again = [put(boss, 'dbcat', b'kept once', 'again.txt', join=j).json() for j in (True, False, 'yes')]
+check(again[0].get('joined') is True and again[0]['id'] == once['id'] and all('joined' not in x and x['id'] != once['id'] for x in again[1:]),
+      'join: true, the file there is the answer; anything else, a new one')
+
 print('all passed' if not failed else f'{len(failed)} failed')
 sys.exit(1 if failed else 0)

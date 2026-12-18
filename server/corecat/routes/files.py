@@ -250,7 +250,7 @@ def install(c):
             return await run(store.begin, w, parent=d.get('parent'), replace=d.get('replace'), base=d.get('base'), name=d.get('name', ''),
                              size=d.get('size'), type=str(d.get('type') or ''), locked=bool(d.get('locked')), sha256=d.get('sha256'),
                              blocks=d.get('blocks'), name_locked=bool(d.get('name_locked')), conflict=d.get('conflict', 'rename'),
-                             about=d.get('about'))
+                             about=d.get('about'), join=d.get('join') is True)
 
         @app.get(base + '/uploads/{upload}')
         async def upload_status(upload: str, request: Request):

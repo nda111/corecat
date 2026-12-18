@@ -53,6 +53,11 @@ export function onlyClickOn(target: EventTarget | null | undefined) {
 }
 
 /** Call on pointerdown. Returns what calls it off. */
+// (a finger holding a press now (held still first, then carrying or about to show its menu): what scrolls with a give (./scroll-feel)
+// leaves its moves alone, as the browser does)
+let fingerHolding = false
+export const fingerHolds = () => fingerHolding
+
 export function press(down: Down, { scroller, slack = 6, click, start, move, drop, end }: Handlers): () => void {
   // (a second finger: the two are for scrolling or zooming, not for this)
   if (down.button !== 0 || (down.pointerType === 'touch' && touching.size > 1)) return () => {}
@@ -78,6 +83,7 @@ export function press(down: Down, { scroller, slack = 6, click, start, move, dro
   }
   const holding = free ? setTimeout(() => {
     held = true
+    fingerHolding = true
     navigator.vibrate?.(8)
     menuing = window.setTimeout(() => {
       if (dragging) return
@@ -96,6 +102,7 @@ export function press(down: Down, { scroller, slack = 6, click, start, move, dro
   function finish() {
     if (listening.signal.aborted) return
     listening.abort()
+    if (held) fingerHolding = false
     clearTimeout(holding)
     clearTimeout(menuing)
     cancelAnimationFrame(frame)
@@ -131,7 +138,8 @@ export function press(down: Down, { scroller, slack = 6, click, start, move, dro
     frame = requestAnimationFrame(tick)
   }, on)
   window.addEventListener('pointerup', (e) => {
-    follow(e)
+    // (a finger is let go where it last moved: its pointerup may carry no place of its own, 0,0 from the DevTools protocol's touchEnd)
+    if (e.pointerType !== 'touch') follow(e)
     if (!dragging && held) {
       // (let go before the menu came: it comes now)
       finish()

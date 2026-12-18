@@ -1,4 +1,4 @@
-import { still as dragsThere } from './press'
+import { fingerHolds, still as dragsThere } from './press'
 import { stillNow } from '../motion'
 // Scrolling with some give, from tabcat (web/js/scroll-feel.js; up and down, or side to side: `axis`): past an end, the wheel or a
 // finger pulls the list a little further (less the further it goes) and it springs back when let go; a fling, a turn
@@ -217,6 +217,8 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
   }, { passive: true, signal })
   el.addEventListener('touchmove', (e) => {
     if (touchY === null || e.touches.length !== 1 || still.matches) return
+    // (a finger holding a press (a row being carried): not a scroll, nor a pull, from then on)
+    if (fingerHolds()) { if (!owned) { touchY = null; touching = false } return }
     const t = e.touches[0]!
     if (!decided) {
       const way = (X ? t.clientX : t.clientY) - (X ? start[0] : start[1]), along = Math.abs(way), across = Math.abs((X ? t.clientY : t.clientX) - (X ? start[1] : start[0]))

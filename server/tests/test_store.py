@@ -387,6 +387,61 @@ got = st.sizes(drive, st.list(drive, many['id'])['nodes'])
 took = time.time() - t0
 check(set(got.values()) == {70000} and len(got) == 200 and took < 1, f'200 folders of 20,000 files: {took * 1000:.0f} ms')
 
+# ---------- an upload that joins the file of the same content (task 111) ----------
+picker = Who(ann, 'picker', picks=True)
+count = lambda: st.db.one("select count(*) n from store_nodes where kind = 'file'")['n']
+grants = lambda nid: {(r['app'], r['mode']) for r in st.db.q('select app, mode from store_grants where node = ?', nid)}
+row = lambda nid: dict(st.db.one('select * from store_nodes where id = ?', nid))
+box = st.mkdir(drive, None, 'Papers')
+paper = os.urandom(2 * 1024 * 1024 + 5)
+mine = upload(drive, paper, 'My name for it.pdf', box['id'])
+st.appdata(ann['id'], 'picker')
+was, n, feed = row(mine['id']), count(), st.changes(ann['id'], 0, 10 ** 6)['head']
+recent = [x['id'] for x in st.recent(drive)]
+u, bl, parts = upload(picker, paper, 'found.pdf', send=False, join=True)
+check(len(u['missing']) == len(bl) and set(u) == {'upload', 'missing'}, "join, begun: every block asked for, nothing said of the file that's there")
+check(raises(lambda: st.finish(picker, u['upload']), 409) is True and raises(lambda: st.put_block(picker, u['upload'], bl[0][0], b'x' * bl[0][1]), 400) is True
+      and raises(lambda: st.finish(picker, u['upload']), 409) is True and grants(mine['id']) == set() and raises(lambda: read(picker, mine['id']), 404) is True,
+      'only the hashes, or the wrong bytes for them: refused, no file nor grant')
+lie = os.urandom(5000)
+lb = [[hashlib.sha256(lie).hexdigest(), len(lie)]]
+u2 = st.begin(picker, name='lie', size=len(lie), sha256=hashlib.sha256(b'of something else').hexdigest(), blocks=lb, join=True)
+st.put_block(picker, u2['upload'], lb[0][0], lie)
+check(raises(lambda: st.finish(picker, u2['upload']), 400) is True and count() == n, "its own bytes under another file's hash: refused")
+for (h, _), p in zip(bl, parts):
+    st.put_block(picker, u['upload'], h, p)
+got = st.finish(picker, u['upload'])
+check(got.get('joined') is True and got['id'] == mine['id'] and got['name'] == 'My name for it.pdf' and got['sha256'] == hashlib.sha256(paper).hexdigest() and count() == n,
+      'joined: the file that was there is the answer, no second one')
+check(row(mine['id']) == was and st.versions(drive, mine['id']) == [] and st.changes(ann['id'], 0, 10 ** 6)['head'] == feed and [x['id'] for x in st.recent(drive)] == recent,
+      'nothing about it changed: name, folder, dates, versions, the change feed, Recent')
+check(grants(mine['id']) == {('picker', 'read')} and read(picker, mine['id']) == paper and st.use(picker, mine['id'], 'ref1')['id'] == mine['id']
+      and raises(lambda: st.rename(picker, mine['id'], 'x'), 404) is True and raises(lambda: upload(picker, b'v2', replace=mine['id']), 404) is True
+      and raises(lambda: st.trash(picker, mine['id']), StoreError) is True, 'the app reads and uses it; it may not write, rename or trash it')
+second = upload(picker, paper, 'found.pdf')
+check('joined' not in second and second['id'] != mine['id'] and count() == n + 1, 'without `join`: a new file, as ever')
+readable = Who(ann, 'picker2', picks=True)
+st.pick(readable, second['id'])
+check([upload(picker, paper, join=True)['id'], upload(readable, paper, join=True)['id'], upload(Who(ann, 'picker3', picks=True), paper, join=True)['id']] == [mine['id'], second['id'], mine['id']],
+      'several: one the app reads already first, then the oldest')
+plain = upload(Who(ann, 'plain'), paper, 'p.pdf', join=True)
+check('joined' not in plain and grants(mine['id']) & {('plain', 'read')} == set(), "an app that doesn't look through My files: none joined, nor learned of")
+# (what isn't joined to; each content of its own)
+def alone(data, who=picker):
+    r = upload(who, data, 'new.pdf', join=True)
+    return 'joined' not in r and r['name'].startswith('new')
+t1, t2 = upload(drive, b'binned itself', 'a'), upload(drive, b'in a binned folder', 'b', st.mkdir(drive, None, 'Old')['id'])
+st.trash(drive, t1['id']); st.trash(drive, t2['parent'])
+check(alone(b'binned itself') and alone(b'in a binned folder'), 'in the trash, itself or a folder over it: not joined')
+upload(drive, b'sealed bytes', 'c', locked=True)
+check(alone(b'sealed bytes'), 'a locked one: not joined')
+check('joined' not in upload(picker, paper, 'l', locked=True, join=True), 'a locked upload: not joined')
+upload(Who(ann, 'plain'), b"in an app's space", 'd')
+check(alone(b"in an app's space"), "in an app's own space: not joined")
+theirs = upload(ben_drive, b'shared by ben', 'e')
+st.share(ben_drive, theirs['id'], ann['id'], 'editor')
+check(alone(b'shared by ben') and alone(b'shared by ben', Who(ann, 'dbcat2', drive=True)) is False, "another's, shared with the account: not joined (its own copy, made then, is)")
+
 # ---------- its disk away: nothing written elsewhere, nothing taken for damaged ----------
 from corecat.storage.blocks import MARK, StoreAway  # noqa: E402
 check(blocks.marked and (blocks.root / MARK).is_file(), 'moved: its folder has its mark')

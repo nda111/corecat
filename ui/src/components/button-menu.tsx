@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { MenuItem } from './action-menu'
 import { MenuRows, shown, type MenuKit } from './menu-rows'
+import { useMenuPress } from '../lib/menu-press'
 import { useThemed } from '../lib/themed'
 
 const ROW = 'focus:bg-accent data-[state=open]:bg-accent transition-[background-color,color,padding] duration-150 ease-out focus:duration-75 [&_svg]:transition-transform [&_svg]:duration-200 focus:[&_svg]:scale-110 [&_svg]:text-muted-foreground flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none select-none data-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0'
@@ -22,11 +23,11 @@ const kit = (themed: string): MenuKit => ({
 export function ButtonMenu({ label, items, children }: { label: string; items: MenuItem[] | MenuItem[][]; /** the button */ children: ReactNode }) {
   const after = useRef<() => void>(undefined)
   const menu = useRef<HTMLDivElement>(null), themed = useThemed() ?? '', parts = useMemo(() => kit(themed), [themed])
-  const by = useRef('mouse'), [finger, setFinger] = useState(false)
+  const [finger, setFinger] = useState(false), press = useMenuPress((open, by) => { if (open) setFinger(by) })
   const groups = shown(items.length && Array.isArray(items[0]) ? (items as MenuItem[][]) : [items as MenuItem[]])
   return (
-    <DropdownMenu.Root onOpenChange={(o) => { if (o) setFinger(by.current === 'touch' || by.current === 'pen') }}>
-      <DropdownMenu.Trigger asChild onPointerDown={(e) => { by.current = e.pointerType }} onKeyDown={() => { by.current = 'keys' }}>{children}</DropdownMenu.Trigger>
+    <DropdownMenu.Root {...press.root}>
+      <DropdownMenu.Trigger asChild {...press.trigger}>{children}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           ref={menu} onPointerDownOutside={outsideOf(() => menu.current)} onFocusOutside={focusOutsideOf(() => menu.current)}

@@ -431,6 +431,7 @@ def make(app, config, db, plugins) -> SimpleNamespace:
     hits: dict[str, deque] = {}
     FILES_OPEN = re.compile(r'^/api/core/(files/blob/[^/]+|links/[^/]+(/content)?)$')
     FILES_BLOCK = re.compile(r'^/api/[^/]+/store/(uploads/[^/]+/blocks/[^/]+|[^/]+/thumb)$')  # (many at once by nature: blocks, a grid's pictures)
+    APP_HEADER = re.compile(r'^x-([a-z0-9]+)-[a-z0-9-]+$')  # (an app's own request header: X-<app>-…)
     OPEN_CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges, Content-Disposition, ETag'}
     held: dict[str, tuple] = {}  # (an address held off: how many since last kept in the record, and when)
 
@@ -456,8 +457,11 @@ def make(app, config, db, plugins) -> SimpleNamespace:
                                                       'Access-Control-Allow-Headers': 'Range, X-Link-Password', 'Access-Control-Max-Age': '600',
                                                       **({'Access-Control-Allow-Private-Network': 'true'} if request.headers.get('access-control-request-private-network') == 'true' else {})})
         if cors and request.method == 'OPTIONS' and request.headers.get('access-control-request-method'):
+            # (and an app's own headers, X-<app>-…, of the apps that run here (askcat's X-Askcat-Secret): those asked for, by name)
+            own = [n for n in (x.strip().lower() for x in request.headers.get('access-control-request-headers', '').split(','))
+                   if (m := APP_HEADER.match(n)) and m.group(1) in plugins.apps]
             h = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE',
-                 'Access-Control-Allow-Headers': 'Authorization, Content-Type, Content-Encoding, X-Corecat-Account', 'Access-Control-Max-Age': '600'}
+                 'Access-Control-Allow-Headers': ', '.join(['Authorization, Content-Type, Content-Encoding, X-Corecat-Account', *own]), 'Access-Control-Max-Age': '600'}
             if request.headers.get('access-control-request-private-network') == 'true':
                 h['Access-Control-Allow-Private-Network'] = 'true'
             return Response(status_code=204, headers=h)

@@ -109,6 +109,10 @@ await files.grant(node.id, 'pdfcat')                                   // "open 
   nonce from the block itself), or a resumed upload sends everything again. `sealedName` is the name, locked.
 - A name taken: `conflict: 'rename'` (the default for uploads: "name (2).pdf") or `'fail'`. A new version: `replace` and `base`
   (409 if a newer one came meanwhile).
+- `join: true` (1.8.0): if My files has a file of this content already, that one is the answer, with `joined: true`, and no second one
+  is made. It's one of the account's own, open and not in the trash: one the app reads already first, then the oldest. The app may read
+  it, as if the person had picked it; nothing about the file changes. The content is sent all the same unless the app can already read
+  it: the server never says that a file is there by its hash alone. A server before 1.8.0 makes a new file.
 
 ## The hub (hubcat's site)
 

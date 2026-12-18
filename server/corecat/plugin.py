@@ -358,7 +358,8 @@ def _endpoint(fn, core):
 
 
 # the family's colours, light and dark (as @corecat/ui's themes/*.css --primary): the server's pages showing an app as it looks
-COLORS = {'tabcat': ('#7c3aed', '#a78bfa'), 'pdfcat': ('#d31510', '#ff6f61'), 'bibcat': ('#17703a', '#6cc98f'), 'dbcat': ('#1d5fbf', '#7aa9ee')}
+COLORS = {'tabcat': ('#7c3aed', '#a78bfa'), 'pdfcat': ('#d31510', '#ff6f61'), 'bibcat': ('#17703a', '#6cc98f'), 'dbcat': ('#1d5fbf', '#7aa9ee'),
+          'askcat': ('#6495ed', '#8fb0f3')}
 
 
 def color_of(a):

@@ -3,6 +3,7 @@
   shut keeps its step; Back closes the latest open first (the drawer over the panel), then the other, then leaves the page.
 - A right-click menu whose choice takes away the row it was opened on (inside AnimatePresence, removed at once or a little later, as an
   answer from a server): nothing of the menu left in the page.
+- A choice's marks (ChoiceMenu): small signs at its end, in one column, each said and told; a disabled one keeps them.
 Run from corecat/: npm run test -w @corecat/ui"""
 import functools, http.server, os, pathlib, subprocess, sys, tempfile, threading, time
 from playwright.sync_api import sync_playwright
@@ -251,6 +252,25 @@ with sync_playwright() as p:
     pg.locator('#drive-file').tap(); d = pg.locator('#drive-pick'); d.locator('[data-drive-node="car check.pdf"]').tap(); time.sleep(.2)
     check(d.locator('[data-picked]').count() == 1 and d.locator('#drive-pick-ok').is_enabled(), '...in the dialog, a tap picks')
     ctx.close()
+    # ---------- a choice's marks ----------
+    pg = b.new_page(); pg.goto(HOME); pg.wait_for_selector('#choice-open')
+    pg.click('#choice-open'); pg.wait_for_selector('[role=menuitemradio]'); time.sleep(.3)
+    rows = pg.locator('[role=menuitemradio]')
+    said = rows.nth(1).locator('[data-mark]').evaluate_all("ms => ms.map(m => [m.getAttribute('role'), m.getAttribute('aria-label'), m.title])")
+    check(said == [['img', 'Sees pictures', 'Sees pictures'], ['img', 'Makes pictures', 'Makes pictures']], f"a choice's marks: in their order, each said and told ({said})")
+    ends = rows.evaluate_all("rs => rs.map(r => { const m = r.querySelector('[data-marks]').getBoundingClientRect(), b = r.getBoundingClientRect(); return [Math.round(m.left), Math.round(b.right - m.right)] })")
+    check(len({e[0] for e in ends}) == 1 and all(e[1] < 40 for e in ends), f'at the rows\' end, in one column, the chosen one too, an empty place kept ({ends})')
+    img = rows.evaluate_all("rs => rs.slice(0, 2).map(r => Math.round([...r.querySelectorAll('[data-mark]')].find(m => m.ariaLabel === 'Makes pictures').getBoundingClientRect().left))")
+    check(img[0] == img[1], f'the same sign in the same place in each ({img})')
+    off = rows.nth(2)
+    cut = off.locator('span').first.evaluate("e => e.scrollWidth > e.clientWidth")
+    check(off.get_attribute('data-disabled') == '' and off.locator('[data-mark]').count() == 1 and off.locator('[data-mark]').is_visible(), 'a disabled one: its marks shown')
+    off.click(force=True); time.sleep(.3)
+    check(pg.inner_text('#choice-open').strip().endswith('date'), 'a disabled one: not chosen by a click')
+    off.locator('[data-mark]').hover(); time.sleep(.6)
+    tip = pg.evaluate("[...document.querySelectorAll('[data-tooltip]')].filter(t => t.matches(':popover-open')).map(t => t.textContent).join('|')")
+    check('Sees pictures' in tip, f"a disabled one's mark: told as the pointer rests on it ({tip!r})")
+    pg.keyboard.press('Escape'); pg.close()
     b.close()
 print('all passed' if not failed else f'{len(failed)} failed')
 sys.exit(1 if failed else 0)

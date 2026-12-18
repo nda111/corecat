@@ -48,6 +48,8 @@ export type Node = {
   also?: { node: string; space: string }[]
   /** a locked file: what it was locked as (openLocked takes it from here) */
   about?: string
+  /** (`upload` with `join`) the file that was there already, not a new one */
+  joined?: boolean
 }
 /** Where this app uses a file (`ref`: its own place for it), and how the file is now: 'trash', it may be restored; 'gone', deleted for
  *  good: let go of it in the app, then `unuse` */
@@ -77,6 +79,10 @@ type UploadOptions = {
   type?: string
   /** a name taken: 'rename' (default: "name (2).pdf") or 'fail' */
   conflict?: 'rename' | 'fail'
+  /** a file of the same content in My files already (the account's own, open, not in the trash): that one is the answer, `joined`, and
+   *  no second one made. The app may read it from then on, as if the person had picked it; its name and folder stay its own. Not for a
+   *  new version (`replace`) nor a locked upload. A server before 1.8.0 makes a new file all the same */
+  join?: boolean
   /** locked in the browser with the account's vault: its key, and the app's words for what it is (`about`, as pdfcat's 'file:<id>':
    *  bound in, the same to open it). The name is locked too unless `sealedName` says otherwise */
   lock?: { key: VaultKey; about?: string }
@@ -132,6 +138,7 @@ export function createFiles(app: string, call: Call = (m, p, b) => hub.api(m, p,
       parent: o.parent, replace: o.replace, base: o.base, name, size, type: o.type ?? file.type ?? '', locked: !!o.seal,
       sha256: o.seal ? undefined : c.sha256, blocks: parts.map((b) => [b.hash, b.size]), name_locked: o.sealedName !== undefined,
       conflict: o.conflict ?? 'rename', about: o.lock ? o.lock.about ?? DRIVE : undefined,
+      join: (o.join && !o.seal && !o.replace) || undefined,
     })
     const missing = new Set(begun.missing)
     const todo = parts.filter((b, i, all) => missing.has(b.hash) && all.findIndex((x) => x.hash === b.hash) === i)

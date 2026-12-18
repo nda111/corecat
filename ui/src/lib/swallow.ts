@@ -9,10 +9,11 @@ export function swallowNextClick(menu?: Element | null) {
   swallow()
 }
 
-/** The button that opens a menu (Radix names it on the menu: aria-labelledby) */
+/** The button that opens a menu (Radix names it on the menu: aria-labelledby; one with an id of its own hasn't that one, and is known by
+ *  the menu it says it controls, while that's open) */
 const triggerOf = (menu: Element | null | undefined) => {
   const by = menu?.getAttribute('aria-labelledby')
-  return by ? document.getElementById(by) : null
+  return (by && document.getElementById(by)) || (menu?.id ? document.querySelector(`[aria-controls="${CSS.escape(menu.id)}"]`) : null)
 }
 const onTrigger = (menu: Element | null | undefined, e: Event) => {
   const t = triggerOf(menu), target = (e as CustomEvent<{ originalEvent?: Event }>).detail?.originalEvent?.target ?? e.target

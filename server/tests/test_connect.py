@@ -146,6 +146,11 @@ pre = TestClient(app, client=('192.0.2.20', 1)).options('/api/tabcat/sync/ops', 
 check(pre.status_code == 204 and pre.headers.get('access-control-allow-origin') == HUB and 'Authorization' in pre.headers.get('access-control-allow-headers', '')
       and pre.headers.get('access-control-allow-private-network') == 'true' and not pre.headers.get('access-control-allow-credentials'),
       f'asked first by the browser, from the hub: allowed (its headers, a private address too), no credentials ({dict(pre.headers)})')
+own = TestClient(app, client=('192.0.2.24', 1)).options('/api/tabcat/sync/ops', headers={'Origin': HUB, 'Access-Control-Request-Method': 'GET',
+                                                                                           'Access-Control-Request-Headers': 'authorization, x-tabcat-secret, x-nocat-secret, x-other'})
+allowed = [x.strip().lower() for x in own.headers.get('access-control-allow-headers', '').split(',')]
+check('x-tabcat-secret' in allowed and 'x-nocat-secret' not in allowed and 'x-other' not in allowed and 'authorization' in allowed,
+      f"an app's own header (X-<app>-…, an app that runs here) allowed; another's, or any other, not ({allowed})")
 bad = TestClient(app, client=('192.0.2.21', 1)).options('/api/tabcat/sync/ops', headers={'Origin': EVIL, 'Access-Control-Request-Method': 'POST'})
 check('access-control-allow-origin' not in bad.headers, 'from another site: not allowed')
 check('access-control-allow-origin' not in TestClient(app, client=('192.0.2.22', 1)).get('/api/core/server', headers={'Origin': EVIL}).headers, '(its answers not readable there either)')

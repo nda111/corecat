@@ -593,9 +593,11 @@ class Store(Uses):
 
     # ---------- uploads ----------
     def begin(self, who: Who, *, parent=None, replace=None, base=None, name='', size=0, type='', locked=False, sha256=None, blocks=None,
-              name_locked=False, conflict='rename', about=None) -> dict:
+              name_locked=False, conflict='rename', about=None, join=False) -> dict:
         """An upload, begun: which of its blocks the server still needs. `replace`: a new version of that file (`base`: the object
-        it was made from; a newer one there meanwhile: 409, a conflict). `blocks`: [[hash, size], ...] as the client cut it."""
+        it was made from; a newer one there meanwhile: 409, a conflict). `blocks`: [[hash, size], ...] as the client cut it.
+        `join`: once it's all here, a file of My files with this content already is the answer, no second one made (see _joined).
+        Whether there's one isn't looked at, nor said, before that"""
         if not isinstance(size, int) or size < 0:
             raise StoreError(400, 'size: bytes')
         if not isinstance(blocks, list) or not all(isinstance(b, list) and len(b) == 2 and isinstance(b[0], str) and isinstance(b[1], int)
@@ -636,7 +638,8 @@ class Store(Uses):
             self._room(account, self._promised(account) + coming)
             self._going[uid] = [account, coming, now]
         self.db.run('insert into store_uploads (id, account, app, parent, replace, base, name, size, type, locked, sha256, blocks, at, expires) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                    uid, account, who.app, parent, replace, base, json.dumps({'name': name, 'name_locked': bool(name_locked), 'conflict': conflict, 'relabel': bool(replace) and relabel, 'about': str(about)[:300] if about and locked else None}),
+                    uid, account, who.app, parent, replace, base, json.dumps({'name': name, 'name_locked': bool(name_locked), 'conflict': conflict, 'relabel': bool(replace) and relabel, 'about': str(about)[:300] if about and locked else None,
+                                                                              'join': join is True and not replace}),
                     size, served.kind(type) if type else '', int(bool(locked)), None if locked else sha256, json.dumps(blocks), now, now + UPLOAD_HOURS * 3600)
         return {'upload': uid, 'missing': missing}
 
@@ -749,6 +752,9 @@ class Store(Uses):
         self._owners_lock(who, u['account'], u['locked'], meta['name_locked'] and not u['replace'])
         with self.db.lock:
             u = self._upload(who, upload_id)  # (asked twice at once: the other has made it)
+            if meta.get('join') and (n := self._joined(who, u)):
+                self._drop(u['id'])
+                return self.info(n) | {'joined': True}
             now = time.time()
             oid = self._object(u['account'], u['size'], u['type'], u['sha256'], bool(u['locked']), u['blocks'], now, meta.get('about'))
             if u['replace']:
@@ -774,6 +780,22 @@ class Store(Uses):
         if self.made:
             self.made(oid, self.node(nid)['name'])
         return self.info(self.node(nid))
+
+    def _joined(self, who: Who, u: dict) -> dict | None:
+        """The file of My files an upload asked to join (`join`) is joined to: the account's own, of this very content, open, not in
+        the trash, and one the app might have picked (`look`: an app that doesn't look through My files learns of none). One it reads
+        already first, then the oldest. It may read it from then on, as if the person had picked it; the file itself isn't touched.
+        Only from `finish`, where the app is known to have the content (its blocks sent by it or readable to it, the whole hash
+        checked): a hash named by one that hasn't must not find a file. Under the database's lock"""
+        if u['locked'] or not u['sha256'] or u['account'] != who.uid:
+            return None
+        fits = [n for n in self.db.q('''select n.* from store_objects o join store_nodes n on n.object = o.id where o.account = ? and o.sha256 = ? and o.size = ?
+                                        and o.locked = 0 and n.account = o.account and n.space = 'files' and n.kind = 'file' and n.name_locked = 0 order by n.made, n.id''',
+                                     who.uid, u['sha256'], u['size']) if not self.in_trash(n) and self.may(who, n, 'look')]
+        n = next((n for n in fits if self.may(who, n)), fits[0] if fits else None)
+        if n and not self.may(who, n):
+            self._grant(n['id'], who.app, 'read', picked=1)
+        return n
 
     def _object(self, account: int, size: int, type: str, sha256: str | None, locked: bool, blocks: str, now: float, about: str | None = None) -> str:
         """The object for this content: one the account has already, the same content (the same size and whole hash; locked, the
@@ -1175,11 +1197,11 @@ class Store(Uses):
         return self.db.one('select * from store_objects where id = ?', oid), n
 
 
-# (made or changed by an account: in its Recent. Wrapped here, once, rather than a line in each: each gives back the node it left)
+# (made or changed by an account (a file only joined by an upload is neither): in its Recent. Wrapped here, once, rather than a line in each: each gives back the node it left)
 def _recent(fn):
     def wrapped(self, who, *a, **kw):
         out = fn(self, who, *a, **kw)
-        if isinstance(out, dict) and out.get('id') and out.get('kind') == 'file':
+        if isinstance(out, dict) and out.get('id') and out.get('kind') == 'file' and not out.get('joined'):
             self.touched(who.uid, out['id'])
         return out
     wrapped.__name__, wrapped.__doc__ = fn.__name__, fn.__doc__

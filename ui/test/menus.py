@@ -4,7 +4,8 @@
 - by the mouse: a submenu opens on hover beside its row, a row in it runs;
 - by the keys: → opens it, ← and Esc go back to its row (the menu still open), Enter runs; a submenu row's own key runs it, the
   submenu shut;
-- by a finger (a long press, a tap on the button): the submenu opens in place, a Back row at its top, which goes back.
+- by a finger (a long press, a tap on the button): the submenu opens in place, a Back row at its top, which goes back;
+- a button's menu (ButtonMenu, ChoiceMenu) opens as a short, still touch is let go of, not as it goes down, nor held or moved.
 Run from corecat/: uv run python ui/test/menus.py [folder for pictures]"""
 import functools, http.server, pathlib, subprocess, sys, tempfile, threading, time
 from playwright.sync_api import sync_playwright
@@ -93,6 +94,23 @@ with sync_playwright() as p:
     pg.click(f'{MENU} >> nth=1 >> text=As PDF'); time.sleep(.3)
     check(said(pg) == 'As PDF', "the button's menu: its submenu too")
     pg.close()
+    # (a mouse opens them as it goes down, as ever)
+    pg = b.new_page(viewport={'width': 900, 'height': 700}); pg.goto(HOME); got = []
+    for sel in ('#menu-button', '#menu-choice'):
+        pg.hover(sel); pg.mouse.down(); time.sleep(.3); got.append(pg.locator(MENU).count()); pg.mouse.up(); time.sleep(.3); got.append(pg.locator(MENU).count())
+        pg.keyboard.press('Escape'); pg.wait_for_selector(MENU, state='detached')
+    check(got == [1, 1, 1, 1], f'the mouse on either button: open as it goes down, and still once it is let go ({got})')
+    # (pressed again while the menu fades out after a choice: it opens, and stays. These buttons have ids of their own)
+    for sel, row in (('#menu-button', '[role=menuitem] >> nth=0'), ('#menu-choice', '[role=menuitemradio] >> nth=1')):
+        got = []
+        for gap in (0, .05, .1):
+            bx = pg.locator(sel).bounding_box(); pg.click(sel); pg.wait_for_selector(MENU); time.sleep(.3)
+            pg.click(row); time.sleep(gap)
+            pg.mouse.move(bx['x'] + 20, bx['y'] + bx['height'] / 2); pg.mouse.down(); pg.mouse.up(); time.sleep(.5)
+            got.append((pg.get_attribute(sel, 'data-state'), pg.locator(MENU).count()))
+            pg.keyboard.press('Escape'); pg.wait_for_selector(MENU, state='detached')
+        check(got == [('open', 1)] * 3, f'{sel} pressed again right after a choice: open, and stays so ({got})')
+    pg.close()
     # ---------- a finger ----------
     ctx = b.new_context(viewport={'width': 400, 'height': 760}, has_touch=True, is_mobile=True, device_scale_factor=2)
     tp = ctx.new_page(); tp.goto(HOME); tp.wait_for_selector('#menu-box')
@@ -113,6 +131,30 @@ with sync_playwright() as p:
     tp.locator('#menu-button').tap(); tp.wait_for_selector(MENU); time.sleep(.3)
     tp.locator('[data-sub="Export"]').tap(); time.sleep(.5)
     check(rows(tp)[0] == 'Export', "the button's menu tapped open: its submenu in place too")
+    # ---------- a finger on a button that opens a menu: as it's let go of, not as it goes down ----------
+    send = lambda kind, *at: cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': at[0], 'y': at[1]}] if at else []})
+    for sel, what in (('#menu-button', 'ButtonMenu'), ('#menu-choice', 'ChoiceMenu')):
+        tp.goto(HOME); tp.wait_for_selector(sel); time.sleep(.3)
+        bx = tp.locator(sel).bounding_box(); x, y = bx['x'] + bx['width'] / 2, bx['y'] + bx['height'] / 2
+        count = lambda: tp.locator(MENU).count()
+        send('touchStart', x, y); time.sleep(.15); down = count()
+        send('touchEnd'); time.sleep(.5)
+        check(down == 0 and count() == 1, f'{what}, a short touch: nothing as it goes down ({down}), open as it is let go, and stays ({count()})')
+        check(tp.inner_text('#menu-said') == '' and tp.inner_text('#menu-choice').endswith('en'), f'{what}: that touch chooses nothing in it')
+        send('touchStart', x, y); time.sleep(.05); send('touchEnd'); time.sleep(.6)
+        check(count() == 0, f'{what}, its button touched again: closed, and stays so')
+        send('touchStart', x, y); time.sleep(.05); send('touchEnd'); time.sleep(.5)
+        check(count() == 1, f'{what}, and again: open')
+        tp.keyboard.press('Escape'); tp.wait_for_selector(MENU, state='detached')
+        send('touchStart', x, y); time.sleep(.7); held = count(); send('touchEnd'); time.sleep(.5)
+        check(held == 0 and count() == 0, f'{what}, held long: not opened, nor as it is let go')
+        send('touchStart', x, y)
+        for i in range(1, 7): send('touchMove', x, y + i * 5); time.sleep(.02)
+        send('touchEnd'); time.sleep(.5)
+        check(count() == 0, f'{what}, a touch that moved: not opened')
+        tp.focus(sel); tp.keyboard.press('Enter'); time.sleep(.4)
+        check(count() == 1 and tp.get_attribute(MENU, 'data-by') != 'finger', f'{what}, the keys after a finger: open, not as by a finger')
+        tp.keyboard.press('Escape'); tp.wait_for_selector(MENU, state='detached')
     ctx.close()
     b.close()
 

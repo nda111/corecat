@@ -4,6 +4,38 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.8.0 (2026-12-18)
+
+**@corecat/ui**
+- `SortableTree` (`components/sortable-tree`): things in groups, and groups in groups, as a sidebar may have them.
+  Each row is the app's own. They're picked as in any corecat list (a click, Ctrl and Shift, a box drawn,
+  the keys, Back on a touch screen first lets go), and carried as the page's drag carries things. A drop goes into a group (the
+  middle of its row, lit; held there a moment, a closed one opens), before or after a row, or, after the last in a group, as far
+  out as the pointer is. Never into itself or what's in it. While one is carried, the others close up over it (and over what's in
+  it, not seen meanwhile) and make room where it would go, as in any corecat list; a line in that room says how far out, after
+  the last in a group. Rows that change places, by a drop or otherwise, glide there. → opens a group and goes into it; ← closes it
+  and goes to its group.
+  `lib/tree` keeps such a tree as a flat array: `treeOf` (children, what's shown, what's in what) and `moveIn` (a move done to it).
+- `ChoiceMenu`: a choice may have `marks`, small signs at its end (a model that sees pictures, or makes them), muted, each said
+  to a screen reader and told as the pointer rests on it. They're in one column down the menu (an empty place, null, keeps a sign
+  in the same place in each). A choice may be `disabled`: shown, muted, not to be chosen, its marks and hint still told.
+- `ButtonMenu` and `ChoiceMenu`: a finger (or a pen) opens them as a short touch is let go of, as any other button, not as it
+  goes down. A touch held or moved opens nothing. The mouse and the keys open them as before.
+- A menu's button pressed again while the menu fades out opens it, also when the button has an `id` of its own (it opened and shut
+  at once).
+- A finger lets go of what it carries where it last moved, even when the browser's pointerup carries no place of its own.
+- A list with a give at its ends (`ScrollArea`) no longer pulls while a finger carries something held in it.
+
+**@corecat/client**
+- `files.upload(file, { join: true })`: if My files has a file of this content already, that one is the answer (`joined: true`) and no
+  second one is made. Off by default.
+
+**corecat-server**
+- An upload may ask to join a file of the same content in My files (`join`): the account's own, open, not in the trash. Decided only
+  once the whole content is there and checked, so naming a hash tells an app nothing; the app may then read that file, no more.
+- A hub's page may send an app's own request headers, named `X-<app>-…` for an app that runs on the server: the
+  server lets the browser send them across sites, as it does its own.
+
 ## 1.7.0 (2026-12-17)
 
 **@corecat/ui**
