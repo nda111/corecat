@@ -158,7 +158,7 @@ function Feature({ item, lang }: { item: NewsItem; lang: 'en' | 'ko' }) {
 function Earlier({ news, lang, releases }: { news: News[]; lang: 'en' | 'ko'; releases?: string }) {
   const w = NEWS_WORDS[lang] ?? NEWS_WORDS.en
   return (
-    <ScrollArea className="corecat-news-earlier" label={w.earlier} firm>
+    <ScrollArea className="corecat-news-earlier" label={w.earlier}>
       <div className="flex flex-col gap-5 pr-3 pb-1">
         {news.map((n) => (
           <section key={n.version} className="flex flex-col gap-2" data-news-version={n.version}>
@@ -327,7 +327,7 @@ export function NewsDialog({ open, onOpenChange, lang, news, releases }: {
 // a page; a trackpad's deltas add up to about a notch's worth, then one page, and nothing more till the gesture and its momentum have
 // stopped: one flick, one page. A page that scrolls ("Earlier"): the wheel is its ScrollArea's, as anywhere, every delta at once
 // (dev.5 took them all here, and a smooth scroll begun at each notch cut the one before short: half of it was lost). At its edge too
-// the give is the ScrollArea's own (`firm`: the page's, stiffer), moving what's in it and not its bar (dev.7 moved the whole page,
+// the give is the ScrollArea's own (soft, as everywhere since 1.13.0), moving what's in it and not its bar (dev.7 moved the whole page,
 // the bar with it, a jump at each notch). Here only: what ran into the edge in this gesture is held there (a trackpad's momentum, a
 // wheel spun on, so none carries on); a fresh push past it, about three notches' worth, turns the page that way. The first page's top
 // and the last's bottom give and come back, with the same spring. Less motion asked: no give; it turns on the push at once.

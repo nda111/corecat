@@ -22,8 +22,15 @@ export const FIRST = [
   '.corecat-circle circle{opacity:.18}',
   '.corecat-loading-logo{width:42px;height:42px;background:currentColor;mask:var(--app-logo,linear-gradient(transparent,transparent)) center/contain no-repeat}',
   '@keyframes corecat-turn{to{rotate:360deg}}',
+  // (the progress version: see styles.css)
+  '#root>.corecat-loading-progress{flex-direction:column;gap:14px}',
+  '.corecat-ring{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;rotate:-90deg}',
+  '.corecat-ring-track{opacity:.18}',
+  '.corecat-ring-bar{stroke-dasharray:100;stroke-dashoffset:calc(100 - 100 * var(--progress,0));opacity:clamp(0,calc(var(--progress,0) * 1000),1);transition:stroke-dashoffset .5s cubic-bezier(.22,1,.36,1)}',
+  '.corecat-loading-name{display:flex;align-items:baseline;gap:6px;font-size:13px;font-weight:500}',
+  '.corecat-loading-percent{display:inline-flex;opacity:.65;font-variant-numeric:tabular-nums}',
   '@keyframes corecat-first-in{from{opacity:0}}',
-  '@media (prefers-reduced-motion:reduce){:root[data-motion="system"] #root>.corecat-loading{animation:none}}',
+  '@media (prefers-reduced-motion:reduce){:root[data-motion="system"] #root>.corecat-loading{animation:none}:root[data-motion="system"] .corecat-ring-bar{transition:none}}',
 ].join('')
 
 export default function corecatUi() {

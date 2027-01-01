@@ -55,7 +55,7 @@ The CSW Studio apps' shared components and look (React 19, Tailwind 4, Radix, mo
 
 ## What's in it
 
-- `components/`: button, input, password-input, number-input (typed with arrows, or − number +; stepped, it rolls), rolling-number, checkbox, radio, select, choice-menu, tree-picker (one place out of many in a tree, searched: `TreePicker` a button opening it, `TreeList` the search and list alone; headings, set in by `trail`, symbols, keys), button-menu, action-menu, context-menu, segmented, slider, color-picker, copy-box, editable-text, dialog, side-panel, rail (a sidebar folding to its rail of icons as tabcat 1.x's: its words fade, then the app's own rail layout (`useRail().shut`), what's marked `data-rail-glide` gliding there; `lib/fold` for a panel the app draws itself), shelf, scroll-area, glide-list, sortable-list, sortable-tree (things in groups, groups in groups, as a sidebar has them: picked as any list, dragged into a group, before or after a row, or a level out by the pointer's place, never into itself; ← → open and close; `lib/tree` for the app's flat array: `treeOf`, `moveIn`), selection-frame, zoom-control, toaster (short messages as tabcat 1.x's: up to three, newest at the bottom, 6s, a click puts one away; call `toast()` from sonner), tooltips, spinner (inline, in a button or beside a word), loading (a page or a part of one on its way: a turning circle with the app's logo in it, set by `--app-logo` on :root, a whole address, see below; the same by `.corecat-loading` in index.html), vault-dialog (the account's vault password, asked from anywhere by `askVault()`, made the first time; `useVaultField` and `VaultField` for a form that locks as it saves; always "vault password", never a bare "password"; see `@corecat/client/vault`), fading, and the sizing helpers (grows, resizes, sizes, widest, cross-fade, changing-text)
+- `components/`: button, input, password-input, number-input (typed with arrows, or − number +; stepped, it rolls), rolling-number, checkbox, radio, select, choice-menu, tree-picker (one place out of many in a tree, searched: `TreePicker` a button opening it, `TreeList` the search and list alone; headings, set in by `trail`, symbols, keys), button-menu, action-menu, context-menu, segmented, slider, color-picker, copy-box, editable-text, dialog, side-panel, rail (a sidebar folding to its rail of icons as tabcat 1.x's: its words fade, then the app's own rail layout (`useRail().shut`), what's marked `data-rail-glide` gliding there; `lib/fold` for a panel the app draws itself), shelf, scroll-area, glide-list, sortable-list, sortable-tree (things in groups, groups in groups, as a sidebar has them: picked as any list, dragged into a group, before or after a row, or a level out by the pointer's place, never into itself; ← → open and close; `lib/tree` for the app's flat array: `treeOf`, `moveIn`), selection-frame, zoom-control, toaster (short messages as tabcat 1.x's: up to three, newest at the bottom, 6s, a click puts one away; call `toast()` from sonner; kept above an element marked `data-corecat-toasts-above`, such as a chat's field, or `bottom` px up), tooltips, spinner (inline, in a button or beside a word), loading (a page or a part of one on its way: a turning circle with the app's logo in it, set by `--app-logo` on :root, a whole address, see below; the same by `.corecat-loading` in index.html), vault-dialog (the account's vault password, asked from anywhere by `askVault()`, made the first time; `useVaultField` and `VaultField` for a form that locks as it saves; always "vault password", never a bare "password"; see `@corecat/client/vault`), fading, and the sizing helpers (grows, resizes, sizes, widest, cross-fade, changing-text: in pieces only while it changes, then its plain text again)
 - `lib/`: app (the app's name), press (taps, long presses, drags), swallow (the click after a menu closes from outside; a menu already fading out takes no press, so it can be opened again at once), scroll-feel (scrolling with give, and a thin bar of its own), thumb (that bar for a page without React), wheel-zoom and pinch-layout (zooming with the wheel and two fingers), smoothly (another language, fading in), folding, drop-line, keys, pixels, color
 - `motion.ts`: the shared transitions, and whether things move: on by default whatever the system says, or as the system says (`setMotion('on' | 'system')`, from the app's settings); every part asks `stillNow()`, motion's own animations `<MotionConfig reducedMotion={useReducedMotion()}>`
 - `components/app-sidebar.tsx` (`SideHead`, `SideRow`, `SideFoot`, `SIDE_ROW`): the apps' one sidebar (decided 2026-12-14). The head: the
@@ -77,6 +77,39 @@ The CSW Studio apps' shared components and look (React 19, Tailwind 4, Radix, mo
 - `share/` (`@corecat/ui/share`: the sharing dialogs, mailbox, badge, chips; `ShareUiConfig.Content`: the dialogs' box, for an app that scrolls its dialogs its own way; `nouns`: what's shared in the app's words, "collection", with Korean particles fitted; `appMail`: how the app's own mail reads and what its button does; `MailButton`/`MailIcon`: the mailbox's icon with its badge on its corner, the same in every app; `ShareButton` and `RoleChip` look and move the same wherever they're put: beside a root's name, in a row with it (`display: flex; align-items: center`); keep `ShareDialog` and `MailboxDialog` mounted and set `open={false}`, or they close without their animation) and `first-connect/` (`@corecat/ui/first-connect`: this browser's data and the account's, put together (`askFirst()`, `FirstConnectHost` once in the page); what was kept aside)
 - `account/` (`@corecat/ui/account`: the account's button and dialog, the same in every app: who, which server, the sync, why the server can't be reached, the vault password, switching account, disconnecting. The app gives its words for what connecting gives, its logo, its view of the hub (`conn`) and what it keeps aside (children). Its icon, and the mailbox's, are as big as the app's other sidebar icons: `--side-icon`, 16px by default. `AccountButton` and `MailButton` take a row's attributes (`data-tip-at`, say), `labelProps`, and `unstyled` for an app that draws its rows itself; their names are `data-rail-label` for `<Rail>`. `onSwitch` is called before switching account, what it gives back if the hub couldn't) and `components/confirm.tsx` (`confirm()` asked from anywhere, in `<ConfirmHost />` once in the page: the sharing dialogs, KeptAside and the account's disconnect use it unless the app gives its own)
 - `components/avatar.tsx`: someone's photo, else their letter in their own colour, soft; `components/tooltips.tsx`: every `title` in one styled tooltip (an icon, beside a side panel, by the pointer, a cut name in full: see its comment)
+- `ask/` (`@corecat/ui/ask`, 1.11.0: `AskBox`, asking askcat from an app's page, with `@corecat/client`'s `createAsk`; 1.12.0:
+  cards with views, a model's questions and `AskView` (`view.tsx`), `placement="panel"`, `chat`, `quick`, `prepare`, `refs`, a run's steps with Undo and Redo).
+  `<AskBox app="pdfcat" context={parts} lang placement="inline" | "popover" anchor={rect} onClose />`. It is askcat's wherever it
+  is: askcat's cornflower (`--ask-surface` #6495ed, `--ask-ink` #4a72d8; lighter in the dark) and its mark, not the app's colour.
+  The context as chips (× takes one out); Enter asks, Shift+Enter a new line, nothing while a Korean word is composed; Esc stops an
+  answer being written, else closes it. A change askcat wants to make shows as a card (Allow, Don't allow), every time: the box never
+  lets one be done by itself, nor "for this chat". No askcat on the server, or turned off: nothing drawn. `ui/test/ask_box.py`.
+  1.13.0: `CommandWindow` (`command.tsx`), askcat in every app, one design (as the user picked of the drafts: a small chat, the cat's
+  face at its head, the question a bubble and the answer beside the face, the scope's chips over one large field with Attach, the
+  model (`ask.models()`, kept per app and `account`; one: its name; none: no chip) and Send; a card in it with a switch per row; the
+  system's Back on a touch screen closes its menu, the window, a card (tucked into the bubble) in turn, and opening it there puts no
+  keyboard up): askcat's cat (`AskCat`, `cat.tsx`, always askcat's
+  colours, holding the app's thing: `item={{ at: 'paws' | 'head', svg, paws? }}` in its 120×140 box) sitting at the bottom right;
+  a click or ⌘K / Ctrl+K (not in a field, nor when the page took the key, nor over a dialog; a plain K is the page's) opens a box in
+  the upper third (a sheet on a phone) with `scope()`'s chips (called each time it opens; a scope's context is by default a
+  `scope` part, a reference, not the contents), `suggestions(scope)` and the commands asked before (the person's words only, per
+  app and `account`; `forgetRecentCommands()` on signing out). Asked, the box flies into the cat, its face and bubble following
+  `doing` (`kind`: think, read, search, write, change); a card grows out of the bubble, `preview(card, answer)` marking in the page
+  what it would change (card: app, tool, args, marks, view; called again as the ticks change; returns the function clearing the
+  marks). Done: an answer in words opens the box with it; a step, Done and its Undo in the bubble. `openCommand({ scope, prompt })`
+  from the page's own code. `pinned` (pdfcat's reader): open at the right, no dimming, `--corecat-ask-pinned-width` on the root and
+  `onPlace`. Where the cat sits: `--corecat-cat-right`, `--corecat-cat-bottom` (or `place`). Questions are asked `keep: false`;
+  "Continue in askcat" keeps one first. `useAskRun` is the box's machinery, shared by both. AskView's `changes` block: many things ×
+  their fields, was → now, a tick for each and for a row, or a row's own choice (merge, keep…). Also: `closeCommand()`, `onOpen`,
+  `said` and a chat's earlier turns, `keep` (pdfcat's reader keeps its chat per PDF), a suggestion's `shown` (the words shown as
+  asked; `prompt` what's sent), suggestions after an answer when pinned, Attach (`attach`: from My files where the page has a
+  DriveHost, else from the computer, put in the app's own place first), a run's `files` with Download, a card's `lasting` line,
+  `shortcutIn="fields"` (⌘K from the page's own fields too: else a field calls `openCommand()` from its own key handler),
+  `onContinue(chat)` (askcat's own page goes to the chat itself).
+  `ui/test/command.py`.
+- `markdown/` (`@corecat/ui/markdown`, 1.11.0: `Markdown`, an answer drawn: GitHub's Markdown, maths by KaTeX (its fonts with the
+  page), Korean emphasis; `writing` lets it out at a steady pace). No raw HTML, no pictures (shown as their words), links only http(s)
+  and mailto, opened apart. AskBox loads it once the box is ready to be asked (a chunk of its own), so an app with no box carries none.
 - `themes/`: each app's colour
 - `icons/make.py`: an app's icons from one drawing, all the apps' the same size (see its docstring)
 
@@ -102,6 +135,27 @@ address; a page in a folder gives it from the root, `'/logo.svg'`):
 ```html
 <script>document.documentElement.style.setProperty('--app-logo', 'url("' + new URL('icons/logo.svg', document.baseURI) + '")')</script>
 ```
+
+## Loading with progress
+
+`Loading` comes in two versions; an app picks one each time. Without `progress` it's the turning circle. With `progress` (0 to 1) a ring
+fills from the top, clockwise, easing to each new value over a see-through track, and below it the app's name and the per cent, each digit
+turning as a dial's: `<Loading progress={got / size} name="pdfcat" />`. `name` falls back to `<meta name="application-name">`. It's a
+`progressbar` for a screen reader (`aria-valuenow`, the per cent). It counts down as well as up, but it's meant to go one way: an app with
+several steps makes them one progress (downloading 0 to .6, reading .6 to .9...). The 0.2s before it shows, and the fades, are as ever.
+
+In `index.html`, for the first screen (a script updates `--progress` and the per cent until the app takes over):
+
+```html
+<div id="root"><div class="corecat-loading corecat-loading-progress" role="progressbar" aria-label="Loading" style="--progress: 0">
+  <span class="corecat-loading-mark"><svg viewBox="0 0 24 24" class="corecat-ring"><circle cx="12" cy="12" r="11" class="corecat-ring-track"/>
+    <circle cx="12" cy="12" r="11" pathLength="100" class="corecat-ring-bar"/></svg><i class="corecat-loading-logo"></i></span>
+  <span class="corecat-loading-name"><span>pdfcat</span><span class="corecat-loading-percent">0%</span></span></div></div>
+```
+
+`RollingNumber` has `by="digit"` for that per cent: each digit its own wheel.
+A test reads how far it is from `aria-valuenow`, never the per cent's text: each wheel holds the digits it's turning between, so
+its `textContent` is several numbers run together.
 
 ## Focus
 

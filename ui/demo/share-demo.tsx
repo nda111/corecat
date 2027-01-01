@@ -13,7 +13,7 @@ function fakeServer(): Call {
   let info: ShareInfo | null = null, mailId = 100
   const mail: Mail[] = [{
     id: 99, kind: 'app', from: PEOPLE[0]!, share: null, root: { name: '', symbol: '' }, workspace: { name: '', symbol: '' }, role: null, answer: null,
-    at: Date.now() / 1000 - 60, answered_at: null, seen: null, body: { works: [{ title: 'Cats and their ways' }, { title: 'On dogs' }] }, note: 'The two papers I mentioned.',
+    at: Date.now() / 1000 - 60, answered_at: null, seen: null, body: { works: [{ title: 'Cats and their ways' }, { title: 'On dogs' }] }, note: 'The two papers I mentioned.', via: 'askcat',
   }, ...Array.from({ length: 14 }, (_, i): Mail => ({
     id: i + 1, kind: i % 3 ? 'reply' : 'invite', from: PEOPLE[i % 4]!, share: 's1', workspace: { name: `Plans ${i + 1}`, symbol: '📁' },
     role: 'editor', answer: i % 3 ? 'accepted' : null, at: Date.now() / 1000 - i * 3600, answered_at: null, seen: null,

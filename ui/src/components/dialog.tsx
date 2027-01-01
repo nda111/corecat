@@ -6,6 +6,7 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 import { Button } from "./button"
 import { stillNow } from '../motion'
 import { useThemed } from '../lib/themed'
+import { setRef } from '../lib/refs'
 
 function Dialog({
   ...props
@@ -103,16 +104,22 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  closeLabel,
+  ref,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  /** the close button's name for screen readers (1.13.0); by default in the page's language (<html lang>): "Close", "닫기" */
+  closeLabel?: string
 }) {
   const themed = useThemed(), size = useGlidingSize(), content = React.useRef<HTMLDivElement>(null)
+  // (the caller's own ref too: in React 19 it's a prop, and spread after ours it took our place: askcat's finding, 1.13.0)
   const both = React.useCallback((element: HTMLDivElement | null) => {
     content.current = element
     if (element) keyboardDown(element)
-    return size(element)
-  }, [size])
+    const theirs = setRef(ref, element), ours = size(element)
+    return () => { theirs?.(); ours?.() }
+  }, [size, ref])
   // (opened again while the one before is still closing, what's behind it may be put there anew, and would be over it)
   const behind = React.useCallback((element: HTMLDivElement | null) => {
     if (element && content.current && content.current.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) content.current.before(element)
@@ -149,12 +156,17 @@ function DialogContent({
             className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
           >
             <XIcon />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">{closeLabel ?? closeWord()}</span>
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Content>
     </DialogPortal>
   )
+}
+
+/** "Close" in the page's language (its <html lang>; the dialog itself is put at the end of the body) */
+function closeWord() {
+  return typeof document !== 'undefined' && document.documentElement.lang.toLowerCase().startsWith('ko') ? '닫기' : 'Close'
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {

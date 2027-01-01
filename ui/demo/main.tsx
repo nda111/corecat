@@ -33,6 +33,7 @@ import { Slider } from '../src/components/slider'
 import { Spinner } from '../src/components/spinner'
 import { Loading } from '../src/components/loading'
 import { Drive } from './drive-demo'
+import { AskPage, CatTurnPage, CommandPage } from './ask-demo'
 import { CardsDemo, LongDemo } from './long-demo'
 import { LateField, NodeSharing, Sharing } from './share-demo'
 import { ActionMenu, type MenuItem } from '../src/components/action-menu'
@@ -43,6 +44,7 @@ import { AccountButton, AccountDialog, type AccountConn } from '../src/account'
 import { confirm, ConfirmHost } from '../src/components/confirm'
 import { AnimatePresence, motion } from 'motion/react'
 import { Toaster } from '../src/components/toaster'
+import { ChangingText } from '../src/components/changing-text'
 import { setMotion } from '../src/motion'
 import { Tooltips } from '../src/components/tooltips'
 import { setApp } from '../src/lib/app'
@@ -292,7 +294,8 @@ function ListInDialog() {
   return (
     <Dialog>
       <DialogTrigger asChild><Button variant="outline" id="list-dialog-open">A list in a dialog</Button></DialogTrigger>
-      <DialogContent>
+      {/* (a ref of the caller's own: kept beside the dialog's, askcat's finding, 1.13.0) */}
+      <DialogContent ref={(e) => { (window as unknown as { __dialogRef?: Element | null }).__dialogRef = e }}>
         <DialogHeader><DialogTitle>Pick by a box</DialogTitle><DialogDescription>Draw a box on the list's empty space.</DialogDescription></DialogHeader>
         <ul {...list.props} id="list-in-dialog" className="min-h-48 rounded-md border p-1 pb-24 text-sm">
           {keys.map((k) => <li key={k} {...list.item(k)} className="cursor-default rounded px-2 py-1 select-none data-picked:bg-accent">{k}</li>)}
@@ -394,6 +397,21 @@ function Loadings() {
   )
 }
 
+// (the progress version: a value said by the buttons, or by window.__progress(p) for the tests)
+function ProgressLoading() {
+  const [p, setP] = useState(0)
+  useEffect(() => { (window as unknown as { __progress: (to: number) => void }).__progress = setP }, [])
+  return (
+    <div className="flex items-start gap-3">
+      <div id="progress-box" className="relative flex h-64 w-64 rounded-md border"><Loading progress={p} name="corecat" label="Opening the document" /></div>
+      <div className="flex flex-col gap-2">
+        {[0, 0.07, 0.42, 0.99, 1].map((to) => <Button key={to} variant="outline" onClick={() => setP(to)}>{Math.round(to * 100)}%</Button>)}
+        <Button variant="outline" onClick={() => setP((x) => Math.min(1, x + 0.03))}>+3%</Button>
+      </div>
+    </div>
+  )
+}
+
 // (a row of tabs that scrolls sideways, with give)
 // (a sideways row inside a page that scrolls up and down: each takes only its own way, the wheel's up and down the page's)
 function InlineRow() {
@@ -483,7 +501,7 @@ function Demo() {
           <Button variant="outline" id="tip-icon" title={'Mia Kim\tmia\nShared with you'} data-tip-icon="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%238b5cf6'/%3E%3C/svg%3E">Icon</Button>
           <span id="tip-cut" data-tip-cut className="inline-block w-28 truncate text-sm">A name far too long to be shown whole here</span>
         </Row>
-        <Row label="Input"><Input placeholder="Name" className="w-48" /><PasswordInput placeholder="Password" className="w-48" text={{ show: 'Show', hide: 'Hide' }} /></Row>
+        <Row label="Input"><Input placeholder="Name" className="w-48" /><PasswordInput placeholder="Password" className="w-48" ref={(e) => { (window as unknown as { __passwordRef?: Element | null }).__passwordRef = e }} text={{ show: 'Show', hide: 'Hide' }} /></Row>
         <Row label="NumberInput"><NumberInput label="Pages" value={n} min={1} max={99} onChange={setN} className="w-28" /><NumberInput look="stepper" label="Columns" less="Fewer columns" more="More columns" value={n} min={1} max={99} onChange={setN} /></Row>
         <Row label="Checkbox, Radio">
           <label className="flex items-center gap-2 text-sm"><Checkbox defaultChecked /> Remember me</label>
@@ -514,6 +532,7 @@ function Demo() {
         <Row label="Slider"><Slider label="Zoom" value={zoom} min={25} max={400} onChange={setZoom} className="w-56" /><span className="text-sm tabular-nums">{zoom}%</span></Row>
         <Row label="Spinner"><Spinner /></Row>
         <Row label="Loading"><Loadings /></Row>
+        <Row label="Loading with progress"><ProgressLoading /></Row>
         <Row label="Sharing"><Sharing /></Row>
         <Row label="Sharing a file"><NodeSharing /></Row>
         <Row label="My files"><Drive /></Row>
@@ -525,7 +544,7 @@ function Demo() {
         <Row label="Account"><AccountDemo /></Row>
         <Row label="Confirm"><Button variant="outline" id="confirm-open" onClick={async () => toast((await confirm({ title: 'Delete this?', text: 'It can’t be brought back.', ok: 'Delete', danger: true })) ? 'Deleted' : 'Kept')}>Ask</Button></Row>
         <Row label="CopyBox"><CopyBox text="https://hubcat.ghyeok.com/connect" label="Copy" done="Copied" className="w-80" /></Row>
-        <Row label="Fading"><div className="w-48 rounded border border-border px-2 py-1"><Fading>A rather long document name that does not fit.pdf</Fading></div></Row>
+        <Row label="Fading"><div className="w-48 rounded border border-border px-2 py-1"><Fading ref={(e) => { (window as unknown as { __fadingRef?: Element | null }).__fadingRef = e }}>A rather long document name that does not fit.pdf</Fading></div></Row>
         <Row label="Dialog, toast">
           <Dialog>
             <DialogTrigger asChild><Button variant="outline">Open dialog</Button></DialogTrigger>
@@ -538,6 +557,7 @@ function Demo() {
           <Button variant="outline" id="toast-undo" onClick={() => toast('Closed 3 tabs.', { action: { label: 'Undo', onClick: () => toast('Opened them again.') } })}>With Undo</Button>
           <Button variant="outline" id="toast-long" onClick={() => toast('“A rather long document name that does not fit anywhere at all.pdf” was moved to another folder.')}>Long</Button>
         </Row>
+        <Row label="Changing text"><ChangingDemo /></Row>
       </section>
       <Toaster />
       <Tooltips />
@@ -546,7 +566,7 @@ function Demo() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode>{params.get('only') === 'drive' ? <div className="p-3"><Drive /></div> : params.get('only') === 'sidebar' ? <SidebarPage /> : params.get('only') === 'menus' ? <MenusPage /> : params.get('only') === 'tree' ? <TreePage /> : params.has('cards') ? <CardsDemo count={+params.get('long')!} heavy={params.has('heavy')} /> : params.get('long') ? <LongDemo count={+params.get('long')!} grid={params.has('grid')} narrow={params.has('narrow')} /> : <Demo />}</StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode>{params.get('only') === 'ask' ? <AskPage /> : params.get('only') === 'command' ? <CommandPage /> : params.get('only') === 'catturn' ? <CatTurnPage /> : params.get('only') === 'drive' ? <div className="p-3"><Drive /></div> : params.get('only') === 'sidebar' ? <SidebarPage /> : params.get('only') === 'menus' ? <MenusPage /> : params.get('only') === 'tree' ? <TreePage /> : params.has('cards') ? <CardsDemo count={+params.get('long')!} heavy={params.has('heavy')} /> : params.get('long') ? <LongDemo count={+params.get('long')!} grid={params.has('grid')} narrow={params.has('narrow')} /> : <Demo />}</StrictMode>)
 
 // (a right-click menu whose choice takes away the row it was opened on: the menu goes with it, nothing of it left in the page)
 function RemovableRows() {
@@ -651,6 +671,11 @@ function MenusPage() {
       <ButtonMenu label="More" items={groups}><Button variant="outline" id="menu-button"><MoreIcon /> More</Button></ButtonMenu>
       <ChoiceMenu label="Language" value={lang} side="bottom" onChange={setLang} options={[{ value: 'en', label: 'English' }, { value: 'ko', label: '한국어' }]}><Button variant="outline" id="menu-choice">Language: {lang}</Button></ChoiceMenu>
       <span id="menu-said">{said}</span>
+      <div className="flex gap-2">
+        <ButtonMenu label="Focuses" items={[{ label: 'Name it', icon: PencilIcon, focuses: true, run: () => document.getElementById('menu-field')?.focus() }]}><Button variant="outline" id="menu-focuses">Focuses</Button></ButtonMenu>
+        <ChoiceMenu label="Keeps" returnFocus={false} value={lang} side="bottom" onChange={setLang} options={[{ value: 'en', label: 'English' }, { value: 'ko', label: '한국어' }]}><Button variant="outline" id="menu-keeps">Gives no focus back</Button></ChoiceMenu>
+        <input id="menu-field" aria-label="A field" className="rounded-md border px-2" />
+      </div>
     </div>
   )
 }
@@ -773,4 +798,13 @@ function TreePage() {
       <div className="flex flex-col gap-2 text-sm"><span id="tree-order">{chats.map((c) => `${c.id}<${c.parent ?? ''}`).join(' ')}</span><span id="tree-current">{current}</span></div>
     </div>
   )
+}
+
+/** A title that changes letter by letter (askcat's chat titles), then is its plain text again */
+function ChangingDemo() {
+  const [t, setT] = useState('New chat')
+  return (<>
+    <span id="changing" className="text-sm"><ChangingText keeps="letters" text={t} /></span>
+    <Button variant="outline" id="changing-go" onClick={() => setT((x) => (x === 'New chat' ? 'Notes on attention' : 'New chat'))}>Change</Button>
+  </>)
 }

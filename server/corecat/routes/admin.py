@@ -54,8 +54,7 @@ def install(c):
             raise HTTPException(400, 'bad username or password')
         if db.one('select 1 from users where username = ?', name):
             raise HTTPException(409, 'that username is taken')
-        uid = db.run('insert into users (username, password, admin, created_at, name) values (?, ?, ?, ?, ?)',
-                     name, auth.hash_password(pw), 1 if data.get('admin') else 0, time.time(), clean_name(data.get('name')))
+        uid = db.add_user(username=name, password=auth.hash_password(pw), admin=1 if data.get('admin') else 0, created_at=time.time(), name=clean_name(data.get('name')))
         made = db.one('select * from users where id = ?', uid)
         log('user_added', request, user=made, actor=me_, detail='admin' if made['admin'] else '')
         return public(made)
@@ -349,7 +348,8 @@ def install(c):
         """Newest first: `limit` of them, after `offset` (a page of them); `total`: how many there are. `here`: from
         this browser, as far as can be told (its address and its browser the same)."""
         u = need_user(request)
-        total = db.one('select count(*) n from events where user_id = ?', u['id'])['n']
-        rows = db.q('select * from events where user_id = ? order by id desc limit ? offset ?', u['id'], min(max(limit, 1), 100), max(offset, 0))
+        # (its own time only: before 1.8.1 a deleted account's number could be given again, and the record is kept by the number)
+        total = db.one('select count(*) n from events where user_id = ? and at >= ?', u['id'], u['created_at'])['n']
+        rows = db.q('select * from events where user_id = ? and at >= ? order by id desc limit ? offset ?', u['id'], u['created_at'], min(max(limit, 1), 100), max(offset, 0))
         ip, agent = client(request), request.headers.get('user-agent', '')[:200]
         return {'events': [{**event(r), 'here': r['ip'] == ip and (r['agent'] or '') == agent} for r in rows], 'total': total}

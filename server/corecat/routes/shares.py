@@ -21,7 +21,8 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
-from .. import __version__, auth, hangul, streamed, tailscale, totp, updates  # noqa: F401
+from ..tools import current_call
+from .. import __version__, auth, hangul, streamed, strict_json, tailscale, totp, updates  # noqa: F401
 from ..limits import *  # noqa: F401,F403
 
 
@@ -195,20 +196,335 @@ def install(c):
                'answer': r['answer'], 'at': r['at'], 'answered_at': r['answered_at'], 'seen': r['seen']}
         if r['kind'] == 'app':
             out |= {'body': json.loads(r['body']) if r['body'] else None, 'note': r['note'] or ''}
+            v = db.one('select via from mail_via where mail_id = ?', r['id'])
+            if v:
+                out['via'] = v['via']
         return out
 
     def send_mail(app_name, to_id, frm, body, note=''):
         """Mail an app carries (kind 'app'), from an account (`frm`, a users row) to another: what it says is the app's (`body`, JSON),
         shown and answered by the app's page (corecat's MailboxDialog asks the app how). Its id. (A plugin may send it too: core.send_mail.)"""
         mid = db.run('insert into mail (app, to_id, from_id, from_name, kind, body, note, at) values (?, ?, ?, ?, ?, ?, ?, ?)',
-                     app_name, to_id, frm['id'], frm['username'], 'app', json.dumps(body, separators=(',', ':'), ensure_ascii=False),
+                     app_name, to_id, frm['id'], frm['username'], 'app', strict_json.dumps(body, ensure_ascii=False),
                      str(note or '')[:MAX_MAIL_NOTE], time.time())
         notify([to_id], 'mail')
         return mid
 
     c.send_mail = send_mail
 
+    def user_of(uid) -> dict:
+        u = db.one('select * from users where id = ? and disabled = 0', uid)
+        if not u:
+            raise HTTPException(404, 'no such account')
+        return u
+
+    def mailbox_of(app_name):
+        a = c.plugins.apps.get(app_name)
+        if a is None or not (a.sync or getattr(a, 'drive', False)):
+            raise HTTPException(404, f'{app_name} has no mailbox')
+
+    def mail_from(u, app_name, to, body, note='', via=''):
+        """The app's own mail from `u` to another account, by username: the checks the page's sending has, for the page and for the
+        app's plugin alike (core.mail_send). `via`: who wrote it on the sender's word ('askcat'), shown with it."""
+        if body is None:
+            raise HTTPException(400, 'body: what the mail carries')
+        if not isinstance(note, str):
+            raise HTTPException(400, 'note: text')
+        if not isinstance(via, str) or len(via) > 32:
+            raise HTTPException(400, 'via: an app\'s name')
+        try:
+            size = len(json.dumps(body, separators=(',', ':'), ensure_ascii=False).encode())
+        except (TypeError, ValueError):
+            raise HTTPException(400, 'body: JSON') from None
+        if size > MAX_MAIL_BODY:
+            raise HTTPException(413, f'mail of {MAX_MAIL_BODY // (1024 * 1024)} MB at most')
+        to = db.one('select * from users where username = ? and disabled = 0', str(to or '').strip())
+        if not to:
+            raise HTTPException(404, 'no such account')
+        if to['id'] == u['id']:
+            raise HTTPException(409, 'that is you')
+        with db.lock:
+            if db.one("select count(*) n from mail where from_id = ? and kind = 'app' and deleted is null", u['id'])['n'] >= MAX_MAIL_WAITING:
+                raise HTTPException(429, 'too much mail waiting')
+            mid = send_mail(app_name, to['id'], u, body, note)
+            if via:
+                db.run('insert into mail_via (mail_id, via) values (?, ?)', mid, via)
+        return {'ok': True, 'id': mid, 'to': person(to)}
+
+    def mail_send(uid, app_name, to, body, note='', via=''):
+        """The app's plugin (a tool): mail from the account, as its page sends it, every check the same. {id, to} back; or
+        HTTPException (no such account: 404, oneself: 409, too much waiting: 429, too big: 413). Sent by a tool another app ran
+        for that account (askcat), it is marked with that app whatever `via` says: the reader is told, and a tool can't say otherwise."""
+        mailbox_of(app_name)
+        call = current_call()
+        if call is not None and call.by and call.user['id'] == uid:
+            via = call.by
+        return mail_from(user_of(uid), app_name, to, body, note, via)
+
+    c.mail_send = mail_send
+
+    def share_start(u, app_name, data) -> dict:
+        root = str(data.get('root') or '')[:64]
+        doc = data.get('body')
+        if not root or doc is None or isinstance(doc, (str, int, float, bool)):
+            raise HTTPException(400, 'bad share: root, and its data (an object or a list)')
+        if isinstance(doc, dict) and 'workspaces' in doc and not legacy_root(doc, root):
+            raise HTTPException(400, "bad share: tabcat's form, its one root not the one named")
+        for k in ('name', 'symbol'):
+            if data.get(k) is not None and not isinstance(data.get(k), str):
+                raise HTTPException(400, f'{k}: text')
+        with db.lock:
+            had = db.one('select s.id from shares s join share_members m on m.share_id = s.id where s.root = ? and s.app = ? and m.user_id = ?', root, app_name, u['id'])
+            if had:
+                return {'id': had['id'], 'created': False}
+            if db.one("select count(*) n from share_members where user_id = ? and role = 'owner'", u['id'])['n'] >= MAX_SHARES:
+                raise HTTPException(429, 'too many shares')
+            sid = secrets.token_hex(12)
+            now = time.time()
+            w = legacy_root(doc, root) or {}
+            said = lambda k: data[k] if isinstance(data.get(k), str) else w.get(k) if isinstance(w.get(k), str) else ''
+            db.run('insert into shares (id, app, root, created_at, name, symbol) values (?, ?, ?, ?, ?, ?)', sid, app_name, root, now, said('name')[:100], said('symbol')[:40])
+            db.run("insert into share_members (share_id, user_id, role, at) values (?, ?, 'owner', ?)", sid, u['id'], now)
+            db.run('insert into share_snapshots (share_id, seq, at, body) values (?, 0, ?, ?)', sid, now, strict_json.dumps(doc))
+        notify([u['id']], 'shares', about(sid))
+        return {'id': sid, 'created': True}
+
+    def share_invite_of(u, app_name, sid, data) -> dict:
+        need_share(None, sid, ('owner',), user=u, app=app_name)
+        role = data.get('role')
+        if role not in ('manager', 'editor', 'viewer'):
+            raise HTTPException(400, 'as what?')
+        to = db.one('select * from users where username = ? and disabled = 0', str(data.get('username') or '').strip())
+        if not to:
+            raise HTTPException(404, 'no such account')
+        if to['id'] == u['id']:
+            raise HTTPException(409, 'that is you')
+        with db.lock:
+            if share_role(sid, to['id']):
+                raise HTTPException(409, 'already in it')
+            if db.one("select 1 from mail where share_id = ? and to_id = ? and kind = 'invite' and answer is null", sid, to['id']):
+                raise HTTPException(409, 'already asked')
+            # (so many waiting for an answer at once at most, from one account: no one's mailbox flooded)
+            if db.one("select count(*) n from mail where from_id = ? and kind = 'invite' and answer is null", u['id'])['n'] >= MAX_INVITES_WAITING:
+                raise HTTPException(429, 'too many invites waiting')
+            # (named as the share is, not as asked: an invite can't call a workspace something it isn't)
+            sh = db.one('select name, symbol from shares where id = ?', sid)
+            ws_name, symbol = (sh['name'], sh['symbol']) if sh and sh['name'] else (str(data.get('name') or '')[:100], str(data.get('symbol') or '')[:40])
+            db.run("insert into mail (app, to_id, from_id, from_name, kind, share_id, ws_name, ws_symbol, role, at) values (?, ?, ?, ?, 'invite', ?, ?, ?, ?, ?)",
+                   app_name, to['id'], u['id'], u['username'], sid, ws_name, symbol, role, time.time())
+        notify([to['id']], 'mail')
+        notify(share_users(sid), 'shares', about(sid))
+        return share_info(sid, u['id'])
+
+    def share_ops_put(u, app_name, sid, device, ops) -> dict:
+        """Changes to a share from an owner, a manager or an editor (a viewer: 403), each made once by its id; its members told."""
+        need_share(None, sid, EDITS, user=u, app=app_name)
+        acked = []
+        with db.lock:
+            seq = share_head(sid)
+            for o in ops:
+                oid = str(o.get('id', ''))[:64]
+                if not oid or 'body' not in o:
+                    continue
+                had = db.one('select seq from share_ops where share_id = ? and op_id = ?', sid, oid)
+                if had:
+                    acked.append({'id': oid, 'seq': had['seq']})
+                    continue
+                seq += 1
+                db.run('insert into share_ops (share_id, seq, op_id, user_id, device, at, body) values (?, ?, ?, ?, ?, ?, ?)',
+                       sid, seq, oid, u['id'], device, time.time(), strict_json.dumps(o['body']))
+                acked.append({'id': oid, 'seq': seq})
+                track_name(sid, o['body'])
+        notify(share_users(sid), 'shares', about(sid))
+        return {'acked': acked, 'head': share_head(sid)}
+
+    # (the same, for the app's plugin: its tools, as the account)
+    def core_share_start(uid, app_name, root, body, name='', symbol='') -> dict:
+        """One of the account's roots shared: from now on data of its own, a copy of `body` as it is, the account its owner; the
+        same root again: the same share. {id, created}. Taking it out of the account's own data is the app's (core.sync_put)."""
+        mailbox_of(app_name)
+        return share_start(user_of(uid), app_name, {'root': root, 'body': body, 'name': name, 'symbol': symbol})
+
+    def core_share_invite(uid, app_name, share, username, role) -> dict:
+        """The owner asks someone (by username) to join, as a manager, an editor or a viewer: mailed to them, as from its page"""
+        mailbox_of(app_name)
+        return share_invite_of(user_of(uid), app_name, share, {'username': username, 'role': role})
+
+    def share_read(uid, app_name, share=None):
+        """The shares of an app the account is in, as sync_read reads its own data: each {id, root, role, name, symbol, copy, ops}
+        (copy {seq, at, body} or None; ops {seq, id, user, device, at, body} after it). `share`: that one only (not in it: 404)."""
+        with db.lock:
+            if share is not None:
+                need_share(None, share, user=user_of(uid), app=app_name)
+            rows = db.q('select s.id, s.root, s.name, s.symbol, m.role from share_members m join shares s on s.id = m.share_id '
+                        'where m.user_id = ? and s.app = ?' + (' and s.id = ?' if share is not None else '') + ' order by m.at',
+                        uid, app_name, *([share] if share is not None else []))
+            out = []
+            for r in rows:
+                snap = db.one('select seq, at, body from share_snapshots where share_id = ?', r['id'])
+                ops = db.q('select seq, op_id, user_id, device, at, body from share_ops where share_id = ? and seq > ? order by seq', r['id'], snap['seq'] if snap else 0)
+                out.append({'id': r['id'], 'root': r['root'], 'role': r['role'], 'name': r['name'] or '', 'symbol': r['symbol'] or '',
+                            'copy': {'seq': snap['seq'], 'at': snap['at'], 'body': json.loads(snap['body'])} if snap else None,
+                            'ops': [{'seq': o['seq'], 'id': o['op_id'], 'user': o['user_id'], 'device': o['device'], 'at': o['at'],
+                                     'body': json.loads(o['body'])} for o in ops]})
+        return out[0] if share is not None else out
+
+    def share_put(uid, app_name, share, body, id=None, device=None) -> int:
+        """A change to a share made by the server (the app's plugin), as an owner's, a manager's or an editor's browser makes one
+        (a viewer: 403; not in it: 404); made once by `id`. Its number back."""
+        if not isinstance(body, dict):
+            raise HTTPException(400, 'a change is a dict')
+        if len(json.dumps(body, separators=(',', ':'))) > MAX_SYNC_OPS:
+            raise HTTPException(413, 'a change bigger than a browser may send')
+        if shutil.disk_usage(Path(db.path).parent).free < SYNC_FLOOR:
+            raise HTTPException(507, 'the server is low on disk space')
+        oid = str(id or secrets.token_hex(12))[:64]
+        done = share_ops_put(user_of(uid), app_name, share, str(device or f'{app_name}-server')[:64], [{'id': oid, 'body': body}])
+        return done['acked'][0]['seq']
+
+    c.share_start, c.share_invite, c.share_read, c.share_put = core_share_start, core_share_invite, share_read, share_put
+
     # (each app with sync=True: its own copy of these, under /api/<app>/: its shares and its mailbox apart from the others')
+    # (what the routes below do, as the account `u` in app `name`: for the routes, and for an app's plugin's tools (core.share_role…,
+    # 1.13.0), the same checks of who may)
+    def do_cancel_invite(u, name, sid, mid):
+        need_share(None, sid, ('owner',), user=u, app=name)
+        r = db.one("select to_id from mail where id = ? and share_id = ? and kind = 'invite' and answer is null", mid, sid)
+        if not r:
+            raise HTTPException(404, 'no such invite')
+        db.run('delete from mail where id = ?', mid)
+        notify([r['to_id']], 'mail')
+        notify(share_users(sid), 'shares', about(sid))
+        return share_info(sid, u['id'])
+
+    def do_set_role(u, name, sid, uid, role):
+        """-> (the share as the account now sees it, the role it replaced)"""
+        if role not in ROLES:
+            raise HTTPException(400, 'as what?')
+        # (who may, and to whom, looked at and done as one: two at once (the ownership handed to two, or someone made
+        # the owner as they're made a viewer) can't leave two owners, or none)
+        with db.lock:
+            _, mine = need_share(None, sid, ('owner', 'manager'), user=u, app=name)
+            theirs = share_role(sid, uid)
+            if not theirs:
+                raise HTTPException(404, 'not in it')
+            if mine == 'owner' and uid == u['id']:
+                raise HTTPException(409, 'hand it on to someone else')
+            if mine == 'manager' and (role == 'owner' or theirs == 'owner'):
+                raise HTTPException(403, 'owners only')
+            if role == 'owner':
+                db.run("update share_members set role = 'manager' where share_id = ? and user_id = ?", sid, u['id'])
+            db.run('update share_members set role = ? where share_id = ? and user_id = ?', role, sid, uid)
+        notify(share_users(sid), 'shares', about(sid))
+        return share_info(sid, u['id']), theirs
+
+    def do_remove(u, name, sid, uid):
+        with db.lock:  # (as do_set_role: looked at and done as one)
+            _, role = need_share(None, sid, user=u, app=name)
+            if uid == u['id']:
+                if role == 'owner':
+                    raise HTTPException(409, 'hand it on first')
+            elif role != 'owner':
+                raise HTTPException(403, 'owners only')
+            theirs = share_role(sid, uid)
+            if not theirs or theirs == 'owner' and uid != u['id']:
+                raise HTTPException(404, 'not in it')
+            others = share_users(sid)
+            db.run('delete from share_members where share_id = ? and user_id = ?', sid, uid)
+        notify(others, 'shares', about(sid))
+        if uid == u['id']:
+            owner_left_mail(sid, u)
+            return {'ok': True}
+        tell(uid, u, 'removed', sid)
+        return share_info(sid, u['id'])
+
+    def do_end(u, name, sid):
+        need_share(None, sid, ('owner',), user=u, app=name)
+        others = [x for x in share_users(sid) if x != u['id']]
+        invited = [r['to_id'] for r in db.q("select to_id from mail where share_id = ? and kind = 'invite' and answer is null", sid)]
+        with db.lock:
+            db.run("delete from mail where share_id = ? and kind = 'invite' and answer is null", sid)
+            db.run('delete from share_members where share_id = ? and user_id != ?', sid, u['id'])
+        for x in others:
+            tell(x, u, 'removed', sid)
+        notify(others + invited + [u['id']], 'shares', about(sid))
+        notify(invited, 'mail')
+        return share_info(sid, u['id'])
+
+    def do_answer(u, name, mid, said):
+        accept = said.get('accept') is True
+        app_mail = db.one("select * from mail where id = ? and to_id = ? and app = ? and kind = 'app' and deleted is null", mid, u['id'], name)
+        if app_mail:
+            word = said.get('answer')
+            if not isinstance(word, str) or not 0 < len(word) <= 32:
+                raise HTTPException(400, "answer: the app's word for what was done")
+            now = time.time()
+            db.run('update mail set answer = ?, answered_at = ?, seen = coalesce(seen, ?) where id = ?', word, now, now, mid)
+            notify([u['id']], 'mail')
+            return mail_item(db.one('select * from mail where id = ?', mid))
+        with db.lock:
+            r = db.one("select * from mail where id = ? and to_id = ? and app = ? and kind = 'invite' and deleted is null", mid, u['id'], name)
+            if not r:
+                raise HTTPException(404, 'no such invite')
+            if r['answer']:
+                raise HTTPException(409, 'answered already')
+            alive = r['share_id'] and db.one('select 1 from shares where id = ?', r['share_id'])
+            if accept and not alive:
+                raise HTTPException(410, 'the share is gone')
+            now = time.time()
+            db.run('update mail set answer = ?, answered_at = ? where id = ?', 'accepted' if accept else 'declined', now, mid)
+            if accept and not share_role(r['share_id'], u['id']):
+                db.run('insert into share_members (share_id, user_id, role, at) values (?, ?, ?, ?)', r['share_id'], u['id'], r['role'] or 'viewer', now)
+            if r['from_id']:
+                db.run("insert into mail (app, to_id, from_id, from_name, kind, share_id, ws_name, ws_symbol, role, answer, invite_id, at) values (?, ?, ?, ?, 'reply', ?, ?, ?, ?, ?, ?, ?)",
+                       name, r['from_id'], u['id'], u['username'], r['share_id'], r['ws_name'], r['ws_symbol'], r['role'], 'accepted' if accept else 'declined', mid, now)
+        notify([u['id']] + ([r['from_id']] if r['from_id'] else []), 'mail')
+        if alive:
+            notify(share_users(r['share_id']) + [u['id']], 'shares', about(r['share_id']))
+        return mail_item(db.one('select * from mail where id = ?', mid))
+
+    # (the same, for an app's plugin: its tools, as the account. HTTPException as the routes': a tool's ToolError by its status)
+    def core_share_role(uid, app_name, share, member, role) -> dict:
+        """What someone in a share may do, changed (or the ownership handed on): {role, was}, the role it replaced (for an undo)"""
+        _, was = do_set_role(user_of(uid), app_name, share, int(member), role)
+        return {'role': role, 'was': was}
+
+    def core_share_remove(uid, app_name, share, member) -> dict:
+        """Someone let go of a share by its owner, or the account itself leaving it (member: its own id)"""
+        return do_remove(user_of(uid), app_name, share, int(member))
+
+    def core_share_cancel_invite(uid, app_name, share, invite) -> dict:
+        """An invite taken back by the share's owner, unanswered"""
+        return do_cancel_invite(user_of(uid), app_name, share, int(invite))
+
+    def core_share_end(uid, app_name, share) -> dict:
+        """The owner stops sharing it with everyone"""
+        return do_end(user_of(uid), app_name, share)
+
+    def core_mail_answer(uid, app_name, mail, accept=None, answer=None) -> dict:
+        """An invite in the account's mailbox accepted (accept=True) or declined (False); or the app's own mail answered in its word"""
+        return do_answer(user_of(uid), app_name, int(mail), {'accept': accept, **({'answer': answer} if answer is not None else {})})
+
+    def core_share_people(uid, app_name, share) -> dict:
+        """Who is in a share and who's asked (as its page has it): {members: [{id, username, name, role}], invites: [...], ...};
+        only for one in it (404 else)"""
+        u = user_of(uid)
+        need_share(None, share, user=u, app=app_name)
+        return share_info(share, u['id'])
+
+    def core_mail_read(uid, app_name, unanswered_invites=False) -> list:
+        """The account's mail in an app, newest first, as its mailbox has it (each mail_item); unanswered_invites: only the invites
+        still waiting for an answer"""
+        u = user_of(uid)
+        rows = db.q('select * from mail where to_id = ? and app = ? and deleted is null'
+                    + (" and kind = 'invite' and answer is null" if unanswered_invites else '') + ' order by at desc, id desc limit 500', u['id'], app_name)
+        senders = people(r['from_id'] for r in rows)
+        return [mail_item(r, senders) for r in rows]
+
+    c.share_people, c.mail_read = core_share_people, core_mail_read
+    c.share_role, c.share_remove, c.share_cancel_invite, c.share_end, c.mail_answer = (
+        core_share_role, core_share_remove, core_share_cancel_invite, core_share_end, core_mail_answer)
+
     def mount(name):
         # (the browsers' side: which shares, and each one's data, as sync does an account's)
         @app.get(f'/api/{name}/sync/shares')
@@ -222,29 +538,7 @@ def install(c):
             """One of the account's roots, to share: from now on data of its own, a copy of it as it is (`body`: the app's, any
             JSON but null), its owner the account; `root`: its id, `name` and `symbol`: what mail about it calls it. Asked again for
             the same root (an answer lost): the same."""
-            u = sync_user(request)
-            data = await body(request)
-            root = str(data.get('root') or '')[:64]
-            doc = data.get('body')
-            if not root or doc is None or isinstance(doc, (str, int, float, bool)):
-                raise HTTPException(400, 'bad share: root, and its data (an object or a list)')
-            if isinstance(doc, dict) and 'workspaces' in doc and not legacy_root(doc, root):
-                raise HTTPException(400, "bad share: tabcat's form, its one root not the one named")
-            with db.lock:
-                had = db.one('select s.id from shares s join share_members m on m.share_id = s.id where s.root = ? and s.app = ? and m.user_id = ?', root, name, u['id'])
-                if had:
-                    return {'id': had['id'], 'created': False}
-                if db.one("select count(*) n from share_members where user_id = ? and role = 'owner'", u['id'])['n'] >= MAX_SHARES:
-                    raise HTTPException(429, 'too many shares')
-                sid = secrets.token_hex(12)
-                now = time.time()
-                w = legacy_root(doc, root) or {}
-                said = lambda k: data[k] if isinstance(data.get(k), str) else w.get(k) if isinstance(w.get(k), str) else ''
-                db.run('insert into shares (id, app, root, created_at, name, symbol) values (?, ?, ?, ?, ?, ?)', sid, name, root, now, said('name')[:100], said('symbol')[:40])
-                db.run("insert into share_members (share_id, user_id, role, at) values (?, ?, 'owner', ?)", sid, u['id'], now)
-                db.run('insert into share_snapshots (share_id, seq, at, body) values (?, 0, ?, ?)', sid, now, json.dumps(doc, separators=(',', ':')))
-            notify([u['id']], 'shares', about(sid))
-            return {'id': sid, 'created': True}
+            return share_start(sync_user(request), name, await body(request))
 
         @app.get(f'/api/{name}/sync/shares/{{sid}}/state')
         async def share_state(sid: str, request: Request):
@@ -270,26 +564,7 @@ def install(c):
             u = sync_user(request)
             need_share(request, sid, EDITS, user=u, app=name)
             data = await body(request)
-            device = str(data.get('device', ''))[:64]
-            ops = ops_of(data)
-            acked = []
-            with db.lock:
-                seq = share_head(sid)
-                for o in ops:
-                    oid = str(o.get('id', ''))[:64]
-                    if not oid or 'body' not in o:
-                        continue
-                    had = db.one('select seq from share_ops where share_id = ? and op_id = ?', sid, oid)
-                    if had:
-                        acked.append({'id': oid, 'seq': had['seq']})
-                        continue
-                    seq += 1
-                    db.run('insert into share_ops (share_id, seq, op_id, user_id, device, at, body) values (?, ?, ?, ?, ?, ?, ?)',
-                           sid, seq, oid, u['id'], device, time.time(), json.dumps(o['body'], separators=(',', ':')))
-                    acked.append({'id': oid, 'seq': seq})
-                    track_name(sid, o['body'])
-            notify(share_users(sid), 'shares', about(sid))
-            return {'acked': acked, 'head': share_head(sid)}
+            return share_ops_put(u, name, sid, str(data.get('device', ''))[:64], ops_of(data))
 
         @app.put(f'/api/{name}/sync/shares/{{sid}}/snapshot')
         async def share_snapshot(sid: str, request: Request):
@@ -308,7 +583,7 @@ def install(c):
                 if have and seq < have['seq']:
                     raise HTTPException(409, 'an older copy than kept')
                 db.run('insert into share_snapshots (share_id, seq, at, body) values (?, ?, ?, ?) on conflict(share_id) do update set seq = excluded.seq, at = excluded.at, body = excluded.body',
-                       sid, seq, time.time(), json.dumps(data['body'], separators=(',', ':')))
+                       sid, seq, time.time(), strict_json.dumps(data['body']))
                 db.run('delete from share_ops where share_id = ? and seq <= ?', sid, seq - SYNC_KEEP_OPS)
             return {'ok': True, 'seq': seq}
 
@@ -361,42 +636,12 @@ def install(c):
         async def invite(sid: str, request: Request):
             """The owner asks someone (by username) to join, as a manager, an editor or a viewer: mailed to them."""
             u, _ = need_share(request, sid, ('owner',), app=name)
-            data = await body(request)
-            role = data.get('role')
-            if role not in ('manager', 'editor', 'viewer'):
-                raise HTTPException(400, 'as what?')
-            to = db.one('select * from users where username = ? and disabled = 0', str(data.get('username') or '').strip())
-            if not to:
-                raise HTTPException(404, 'no such account')
-            if to['id'] == u['id']:
-                raise HTTPException(409, 'that is you')
-            if share_role(sid, to['id']):
-                raise HTTPException(409, 'already in it')
-            if db.one("select 1 from mail where share_id = ? and to_id = ? and kind = 'invite' and answer is null", sid, to['id']):
-                raise HTTPException(409, 'already asked')
-            # (so many waiting for an answer at once at most, from one account: no one's mailbox flooded)
-            if db.one("select count(*) n from mail where from_id = ? and kind = 'invite' and answer is null", u['id'])['n'] >= MAX_INVITES_WAITING:
-                raise HTTPException(429, 'too many invites waiting')
-            # (named as the share is, not as asked: an invite can't call a workspace something it isn't)
-            sh = db.one('select name, symbol from shares where id = ?', sid)
-            ws_name, symbol = (sh['name'], sh['symbol']) if sh and sh['name'] else (str(data.get('name') or '')[:100], str(data.get('symbol') or '')[:40])
-            db.run("insert into mail (app, to_id, from_id, from_name, kind, share_id, ws_name, ws_symbol, role, at) values (?, ?, ?, ?, 'invite', ?, ?, ?, ?, ?)",
-                   name, to['id'], u['id'], u['username'], sid, ws_name, symbol, role, time.time())
-            notify([to['id']], 'mail')
-            notify(share_users(sid), 'shares', about(sid))
-            return share_info(sid, u['id'])
+            return share_invite_of(u, name, sid, await body(request))
 
         @app.delete(f'/api/{name}/shares/{{sid}}/invites/{{mid}}')
         def cancel_invite(sid: str, mid: int, request: Request):
             """The owner takes an invite back, unanswered: gone from their mailbox too."""
-            u, _ = need_share(request, sid, ('owner',), app=name)
-            r = db.one("select to_id from mail where id = ? and share_id = ? and kind = 'invite' and answer is null", mid, sid)
-            if not r:
-                raise HTTPException(404, 'no such invite')
-            db.run('delete from mail where id = ?', mid)
-            notify([r['to_id']], 'mail')
-            notify(share_users(sid), 'shares', about(sid))
-            return share_info(sid, u['id'])
+            return do_cancel_invite(need_user(request), name, sid, mid)
 
         @app.put(f'/api/{name}/shares/{{sid}}/members/{{uid}}')
         async def set_role(sid: str, uid: int, request: Request):
@@ -404,63 +649,18 @@ def install(c):
             manager changes what anyone but the owner may do (their own too, down to an editor or a viewer), never making
             anyone the owner."""
             u = need_user(request)
-            role = (await body(request)).get('role')
-            if role not in ROLES:
-                raise HTTPException(400, 'as what?')
-            # (who may, and to whom, looked at and done as one: two at once (the ownership handed to two, or someone made
-            # the owner as they're made a viewer) can't leave two owners, or none)
-            with db.lock:
-                _, mine = need_share(request, sid, ('owner', 'manager'), user=u, app=name)
-                theirs = share_role(sid, uid)
-                if not theirs:
-                    raise HTTPException(404, 'not in it')
-                if mine == 'owner' and uid == u['id']:
-                    raise HTTPException(409, 'hand it on to someone else')
-                if mine == 'manager' and (role == 'owner' or theirs == 'owner'):
-                    raise HTTPException(403, 'owners only')
-                if role == 'owner':
-                    db.run("update share_members set role = 'manager' where share_id = ? and user_id = ?", sid, u['id'])
-                db.run('update share_members set role = ? where share_id = ? and user_id = ?', role, sid, uid)
-            notify(share_users(sid), 'shares', about(sid))
-            return share_info(sid, u['id'])
+            return do_set_role(u, name, sid, uid, (await body(request)).get('role'))[0]
 
         @app.delete(f'/api/{name}/shares/{{sid}}/members/{{uid}}')
         def remove_member(sid: str, uid: int, request: Request):
             """The owner lets someone go (or anyone else leaves: themselves)."""
-            with db.lock:  # (as set_role: looked at and done as one)
-                u, role = need_share(request, sid, app=name)
-                if uid == u['id']:
-                    if role == 'owner':
-                        raise HTTPException(409, 'hand it on first')
-                elif role != 'owner':
-                    raise HTTPException(403, 'owners only')
-                theirs = share_role(sid, uid)
-                if not theirs or theirs == 'owner' and uid != u['id']:
-                    raise HTTPException(404, 'not in it')
-                others = share_users(sid)
-                db.run('delete from share_members where share_id = ? and user_id = ?', sid, uid)
-            notify(others, 'shares', about(sid))
-            if uid == u['id']:
-                owner_left_mail(sid, u)
-                return {'ok': True}
-            tell(uid, u, 'removed', sid)
-            return share_info(sid, u['id'])
+            return do_remove(need_user(request), name, sid, uid)
 
         @app.post(f'/api/{name}/shares/{{sid}}/end')
         def stop_sharing(sid: str, request: Request):
             """The owner stops sharing it with everyone: all let go (each told by mail), invites taken back; the owner's
             workspace stays as it is, theirs alone."""
-            u, _ = need_share(request, sid, ('owner',), app=name)
-            others = [x for x in share_users(sid) if x != u['id']]
-            invited = [r['to_id'] for r in db.q("select to_id from mail where share_id = ? and kind = 'invite' and answer is null", sid)]
-            with db.lock:
-                db.run("delete from mail where share_id = ? and kind = 'invite' and answer is null", sid)
-                db.run('delete from share_members where share_id = ? and user_id != ?', sid, u['id'])
-            for x in others:
-                tell(x, u, 'removed', sid)
-            notify(others + invited + [u['id']], 'shares', about(sid))
-            notify(invited, 'mail')
-            return share_info(sid, u['id'])
+            return do_end(need_user(request), name, sid)
 
         @app.get(f'/api/{name}/mail')
         def mailbox(request: Request):
@@ -492,57 +692,13 @@ def install(c):
             `note` from the sender. In their mailbox, told at once."""
             u = need_user(request)
             data = await body(request)
-            if data.get('body') is None:
-                raise HTTPException(400, 'body: what the mail carries')
-            if not isinstance(data.get('note', ''), str):
-                raise HTTPException(400, 'note: text')
-            to = db.one('select * from users where username = ? and disabled = 0', str(data.get('to') or '').strip())
-            if not to:
-                raise HTTPException(404, 'no such account')
-            if to['id'] == u['id']:
-                raise HTTPException(409, 'that is you')
-            with db.lock:
-                if db.one("select count(*) n from mail where from_id = ? and kind = 'app' and deleted is null", u['id'])['n'] >= MAX_MAIL_WAITING:
-                    raise HTTPException(429, 'too much mail waiting')
-                mid = send_mail(name, to['id'], u, data['body'], data.get('note', ''))
-            return {'ok': True, 'id': mid, 'to': person(to)}
+            return mail_from(u, name, data.get('to'), data.get('body'), data.get('note', ''))
 
         @app.post(f'/api/{name}/mail/{{mid}}/answer')
         async def answer(mid: int, request: Request):
             """An invite, accepted (in the share from now on, as asked) or declined: either way the answer's mailed back. The app's own
             mail: what was done with it, in the app's word (`answer`: 'added', say), kept to show; nothing is mailed back."""
-            u = need_user(request)
-            said = await body(request)
-            accept = said.get('accept') is True
-            app_mail = db.one("select * from mail where id = ? and to_id = ? and app = ? and kind = 'app' and deleted is null", mid, u['id'], name)
-            if app_mail:
-                word = said.get('answer')
-                if not isinstance(word, str) or not 0 < len(word) <= 32:
-                    raise HTTPException(400, "answer: the app's word for what was done")
-                now = time.time()
-                db.run('update mail set answer = ?, answered_at = ?, seen = coalesce(seen, ?) where id = ?', word, now, now, mid)
-                notify([u['id']], 'mail')
-                return mail_item(db.one('select * from mail where id = ?', mid))
-            with db.lock:
-                r = db.one("select * from mail where id = ? and to_id = ? and app = ? and kind = 'invite' and deleted is null", mid, u['id'], name)
-                if not r:
-                    raise HTTPException(404, 'no such invite')
-                if r['answer']:
-                    raise HTTPException(409, 'answered already')
-                alive = r['share_id'] and db.one('select 1 from shares where id = ?', r['share_id'])
-                if accept and not alive:
-                    raise HTTPException(410, 'the share is gone')
-                now = time.time()
-                db.run('update mail set answer = ?, answered_at = ? where id = ?', 'accepted' if accept else 'declined', now, mid)
-                if accept and not share_role(r['share_id'], u['id']):
-                    db.run('insert into share_members (share_id, user_id, role, at) values (?, ?, ?, ?)', r['share_id'], u['id'], r['role'] or 'viewer', now)
-                if r['from_id']:
-                    db.run("insert into mail (app, to_id, from_id, from_name, kind, share_id, ws_name, ws_symbol, role, answer, invite_id, at) values (?, ?, ?, ?, 'reply', ?, ?, ?, ?, ?, ?, ?)",
-                           name, r['from_id'], u['id'], u['username'], r['share_id'], r['ws_name'], r['ws_symbol'], r['role'], 'accepted' if accept else 'declined', mid, now)
-            notify([u['id']] + ([r['from_id']] if r['from_id'] else []), 'mail')
-            if alive:
-                notify(share_users(r['share_id']) + [u['id']], 'shares', about(r['share_id']))
-            return mail_item(db.one('select * from mail where id = ?', mid))
+            return do_answer(need_user(request), name, mid, await body(request))
 
         @app.post(f'/api/{name}/mail/delete')
         async def delete_mail(request: Request):

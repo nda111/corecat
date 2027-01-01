@@ -577,6 +577,26 @@ class Store(Uses):
         self.changed(n['account'], 'changed', n['id'])
         return self.info(self.node(n['id']))
 
+    def delete_versions(self, who: Who, nid: str, objects=None) -> dict:
+        """A file's earlier versions deleted (1.13.0): those named (their objects, as versions() gives them), or all of them; never
+        what it is now. Their content goes at the next tidy (GC), once nothing else uses it. -> {deleted, versions: those left}"""
+        n = self.need(who, nid, 'write')
+        if objects is not None:
+            objects = [str(o) for o in objects]
+            if not objects or len(objects) > 1000:
+                raise StoreError(400, 'objects: one version at least, 1000 at most')
+        with self.db.lock:
+            have = {r['object'] for r in self.db.q('select object from store_versions where node = ?', n['id'])}
+            if objects is not None and not set(objects) <= have:
+                raise StoreError(404, 'no such version')
+            going = have if objects is None else set(objects)
+            for o in going:
+                self.db.run('delete from store_versions where node = ? and object = ?', n['id'], o)
+            gone = len(going)
+        if gone:
+            self.changed(n['account'], 'changed', n['id'])
+        return {'deleted': gone, 'versions': self.versions(who, nid)}
+
     def _new_version(self, n: dict, object_id: str):
         now = time.time()
         locked = lambda oid: bool(oid) and bool(self.db.one('select locked from store_objects where id = ?', oid)['locked'])
@@ -733,6 +753,25 @@ class Store(Uses):
         u = self._upload(who, upload_id)
         wanted = {b[0] for b in json.loads(u['blocks'])}
         return {'upload': u['id'], 'missing': sorted(wanted - self._known(who, u['account'], wanted)), 'expires': u['expires']}
+
+    def put_file(self, who: Who, name: str, data: bytes, type: str = '', folder=None, conflict: str = 'rename') -> dict:
+        """A file made from these bytes, in one call (1.13.0): an export an app's tool gives the person (bibcat's BibTeX), in the
+        app's own place, or `folder`. A name taken there: as an upload's (`conflict`: 'rename', a number added). -> the file's info.
+        StoreError 507 when there's no room (the account's quota, or the disk)"""
+        if isinstance(data, (bytearray, memoryview)):
+            data = bytes(data)
+        if not isinstance(data, bytes):
+            raise StoreError(400, 'data: bytes')
+        parts = [data[i:i + MAX_BLOCK] for i in range(0, len(data), MAX_BLOCK)] or [b'']
+        blocks = [[hashlib.sha256(p).hexdigest(), len(p)] for p in parts]
+        u = self.begin(who, parent=folder, name=name, size=len(data), type=type or 'application/octet-stream',
+                       sha256=hashlib.sha256(data).hexdigest(), blocks=blocks, conflict=conflict)
+        need = set(u.get('missing') or u.get('need') or [b[0] for b in blocks])
+        for (h, _), p in zip(blocks, parts):
+            if h in need:
+                self.put_block(who, u['upload'], h, p)
+                need.discard(h)
+        return self.finish(who, u['upload'])
 
     def finish(self, who: Who, upload_id: str) -> dict:
         """The upload, made a file (or a new version of one): every block there, and an open file's whole hash as said"""

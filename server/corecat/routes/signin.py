@@ -71,7 +71,7 @@ def install(c):
         name, pw = data.get('username', ''), data.get('password', '')
         if not auth.valid_username(name) or not auth.valid_password(pw):
             raise HTTPException(400, 'bad username or password')
-        uid = db.run('insert into users (username, password, admin, created_at, name) values (?, ?, 1, ?, ?)', name, auth.hash_password(pw), time.time(), clean_name(data.get('name')))
+        uid = db.add_user(username=name, password=auth.hash_password(pw), admin=1, created_at=time.time(), name=clean_name(data.get('name')))
         log('setup', request, user=db.one('select * from users where id = ?', uid))
         return sign_in(request, uid)
 
@@ -170,7 +170,7 @@ def install(c):
             raise HTTPException(400, 'bad username or password')
         if db.one('select 1 from users where username = ?', name):
             raise HTTPException(409, 'that username is taken')
-        uid = db.run('insert into users (username, password, created_at, name) values (?, ?, ?, ?)', name, auth.hash_password(pw), time.time(), clean_name(data.get('name')))
+        uid = db.add_user(username=name, password=auth.hash_password(pw), created_at=time.time(), name=clean_name(data.get('name')))
         if invite:
             db.run('update invites set used_by = ?, used_at = ? where code = ?', uid, time.time(), code)
         log('signup', request, user=db.one('select * from users where id = ?', uid), detail='invite' if invite else '')

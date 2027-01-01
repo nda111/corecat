@@ -95,6 +95,12 @@ with sync_playwright() as p:
             got = [ev(STATE)]
             while len(got) < len(want) and got[-1] != 'left': got.append(back())
             check(got == want, f'{w}x{h}: {name}, then Back each time ({" > ".join(x or "nothing open" for x in got)})')
+        # (a dialog given a ref of the caller's own (React 19: a prop): the dialog's own kept too, so on a touch screen it has the focus as it
+        # opens, and the caller's ref has it; Back closes it. askcat's finding, 1.13.0)
+        fresh(); dialog()
+        got = [ev("(() => { const d = document.querySelector('[role=dialog][data-state=open]'); return !!d && window.__dialogRef === d && d.contains(document.activeElement) })()"), back(), back()]
+        check(got == [True, '', 'left'], f"{w}x{h}: a dialog with a ref of the caller's: that ref has it, the focus is in it, Back closes it, the next leaves ({got})")
+        check(ev("!!window.__passwordRef?.matches('input') && !!window.__fadingRef?.matches('span[data-overflows]')"), f"{w}x{h}: PasswordInput's and Fading's refs of the caller's: theirs, and Fading still works")
         # (the window on My files: a folder gone into in it at a time, then the window)
         fresh(); ev("history.replaceState(history.state, '', '?here')"); touch('#drive-file', rest=1.2); PATH = "[...document.querySelectorAll('#drive-pick [data-drive-path] button')].at(-1)?.textContent ?? (location.search.includes('here') ? 'closed' : 'left')"
         touch('#drive-pick [data-drive-place=here] [data-drive-node=Papers]', rest=1); touch('#drive-pick [data-drive-place=here] [data-drive-node^="A rather"]', rest=1); got = [ev(PATH)]

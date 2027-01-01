@@ -271,6 +271,39 @@ with sync_playwright() as p:
     tip = pg.evaluate("[...document.querySelectorAll('[data-tooltip]')].filter(t => t.matches(':popover-open')).map(t => t.textContent).join('|')")
     check('Sees pictures' in tip, f"a disabled one's mark: told as the pointer rests on it ({tip!r})")
     pg.keyboard.press('Escape'); pg.close()
+
+    # ---------- changing text: in pieces while it changes, then the text itself (1.12.0) ----------
+    pg = b.new_page(); pg.goto(HOME); pg.wait_for_selector('#changing-go')
+    look = "(() => { const e = document.querySelector('#changing'); return { pieces: e.querySelectorAll('[aria-hidden] span').length, text: e.textContent } })()"
+    still = pg.evaluate(look)
+    pg.click('#changing-go'); time.sleep(.12)
+    mid = pg.evaluate(look)
+    time.sleep(1.2)
+    after = pg.evaluate(look)
+    found = pg.get_by_text('Notes on attention', exact=True).count()
+    check(still == {'pieces': 0, 'text': 'New chat'} and mid['pieces'] > 0 and after == {'pieces': 0, 'text': 'Notes on attention'} and found == 1,
+          f"changing text: one piece of text when still, letters gliding as it changes, then found by its text ({still}, {mid}, {after}, {found})")
+    pg.close()
+
+    # ---------- toasts clear of the app's own at the bottom (1.12.0: data-corecat-toasts-above) ----------
+    pg = b.new_page(viewport={'width': 1400, 'height': 860})
+    pg.goto(HOME); pg.wait_for_selector('#toast-undo')
+    def toast_foot():
+        pg.locator('button', has_text='Show a toast').click()
+        pg.wait_for_selector('[data-sonner-toast]'); time.sleep(.6)
+        return pg.evaluate("Math.round(Math.max(...[...document.querySelectorAll('[data-sonner-toast]')].map(t => t.getBoundingClientRect().bottom)))")
+    plain = toast_foot()
+    pg.evaluate("(() => { const d = document.createElement('div'); d.id = 'composer'; d.setAttribute('data-corecat-toasts-above', ''); "
+                "Object.assign(d.style, { position: 'fixed', left: '0', right: '0', bottom: '0', height: '140px', pointerEvents: 'none' }); document.body.append(d) })()")
+    time.sleep(.3)
+    over = toast_foot()
+    pg.evaluate("document.getElementById('composer').style.height = '220px'"); time.sleep(.4)
+    grown = toast_foot()
+    pg.evaluate("document.getElementById('composer').remove()"); time.sleep(.4)
+    back = toast_foot()
+    check(plain == 860 - 52 and over <= 860 - 140 - 8 and grown <= 860 - 220 - 8 and back == 860 - 52,
+          f"toasts: 52px from the foot; above a field marked data-corecat-toasts-above, as it grows; back down once it's gone ({plain}, {over}, {grown}, {back})")
+    pg.close()
     b.close()
 print('all passed' if not failed else f'{len(failed)} failed')
 sys.exit(1 if failed else 0)

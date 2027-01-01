@@ -87,6 +87,7 @@ export function runHub(options: HubOptions = {}) {
         if (c && f.apps) keep({ ...c, apps: f.apps as Record<string, string[]> }) // (the server's apps, as they are now)
         this.set('open')
         changed()
+        if (document.visibilityState === 'visible') this.used()
       } else if (f.op === 'pong') clearTimeout(this.probe)
       else if (f.op === 'reset') { this.seq = 0; emit({ event: 'reset' }) }
       else if (f.op === 'msg') {
@@ -124,6 +125,9 @@ export function runHub(options: HubOptions = {}) {
       })
     }
     send(m: Message) { if (this.ws && this.state === 'open') this.ws.send(JSON.stringify({ op: 'send', msg: m })) }
+    /** (1.13.0) this page is being used (on the screen, or asking askcat): the server asks the page used last for a page tool, so a
+     *  run's go to the page it came from (an older server says "no such op", which is nothing) */
+    used() { if (this.ws && this.state === 'open') this.ws.send(JSON.stringify({ op: 'used' })) }
     until(ms: number) { return new Promise<void>((r) => { const t0 = Date.now(); const look = () => (this.state === 'open' || Date.now() - t0 > ms ? r() : setTimeout(look, 50)); look() }) }
 
     /** Back on the screen (or the network): a socket that looks open may be dead after the phone slept; asked, and opened anew if mute */
@@ -136,7 +140,7 @@ export function runHub(options: HubOptions = {}) {
       this.probe = window.setTimeout(() => this.open(), 3000)
     }
   })()
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') bus.wake() })
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { bus.wake(); bus.used() } })
   addEventListener('online', () => bus.wake())
   addEventListener('pageshow', (e) => { if (e.persisted) bus.wake() })
   document.addEventListener('resume', () => bus.wake())
@@ -171,6 +175,8 @@ export function runHub(options: HubOptions = {}) {
       if (!allowed(app!, method, path)) throw new Refused('refused', `${app} may not ask ${method} ${path}`)
       // (a file up or down: through XMLHttpRequest, which tells how far it's got (fetch doesn't, going up), told to the page)
       if (raw !== undefined || blob) return transfer(c, id, method, path, body, headers, raw, !!blob)
+      // (asking askcat from this page: its tools that a page answers come here)
+      if (method === 'POST' && /^\/api\/[^/]+\/_ask(\/|$)/.test(path)) bus.used()
       let r: Response
       try {
         // (a file, as it came from the page (a Blob crosses postMessage without being copied): sent as it is; else JSON)

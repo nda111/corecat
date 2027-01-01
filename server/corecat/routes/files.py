@@ -371,6 +371,15 @@ def install(c):
         async def versions(node: str, request: Request):
             return {'versions': await run(store.versions, who(request), node)}
 
+        # (1.13.0: a file's earlier versions deleted, all of them or one; what it is now stays)
+        @app.delete(base + '/{node}/versions')
+        async def delete_versions(node: str, request: Request):
+            return await run(store.delete_versions, who(request), node)
+
+        @app.delete(base + '/{node}/versions/{obj}')
+        async def delete_version(node: str, obj: str, request: Request):
+            return await run(store.delete_versions, who(request), node, [obj])
+
         @app.post(base + '/{node}/versions/{obj}/restore')
         async def restore_version(node: str, obj: str, request: Request):
             return await run(store.restore_version, who(request), node, obj)

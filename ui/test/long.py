@@ -41,10 +41,12 @@ with sync_playwright() as p:
     top = lambda pg, k: pg.evaluate("(q) => document.querySelector(q).getBoundingClientRect().top", KEY(k))
     picked = lambda pg: pg.evaluate('__picked()')
     inside = lambda pg, k: pg.evaluate("(q) => { const r = document.querySelector(q).getBoundingClientRect(), s = document.querySelector('#long [data-scroller]').getBoundingClientRect(); return r.top >= s.top - 1 && r.bottom <= s.bottom + 1 }", KEY(k))
-    # (in sight and empty, as it's drawn: none, ever)
+    # (in sight and empty, as it's drawn: none, ever. Looked at in each frame's own callback, after that frame's scroll events, which
+    # fill what's come into sight, and before it's painted: not in a task between a jump of the scroll and the next frame, a moment
+    # never drawn, which once in a while counted a row the list was about to fill)
     EMPTY = """() => { const s = document.querySelector('#long [data-scroller]').getBoundingClientRect(); window.__empty = 0; window.__frames = 0
-      const look = () => { __frames++; for (const r of document.querySelectorAll('[data-long-row=far]')) { const b = r.getBoundingClientRect(); if (b.bottom > s.top && b.top < s.bottom) { __empty++; break } } requestAnimationFrame(() => setTimeout(look, 0)) }
-      requestAnimationFrame(() => setTimeout(look, 0)) }"""
+      const look = () => { __frames++; for (const r of document.querySelectorAll('[data-long-row=far]')) { const b = r.getBoundingClientRect(); if (b.bottom > s.top && b.top < s.bottom) { __empty++; break } } requestAnimationFrame(look) }
+      requestAnimationFrame(look) }"""
 
     for query, name in (('?long=2000', 'a list'), ('?long=2000&narrow', 'rows of one line or two'), ('?long=2000&grid', 'a grid')):
         grid, narrow = 'grid' in query, 'narrow' in query

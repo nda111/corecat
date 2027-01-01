@@ -6,8 +6,10 @@ import contextlib
 import ipaddress
 import json
 import re
+import secrets
 import shutil
 import time
+import traceback
 from collections import deque
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,8 +20,10 @@ from fastapi import HTTPException, Request
 from fastapi.concurrency import iterate_in_threadpool, run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from . import auth, tailscale
+from . import auth, strict_json, tailscale
+from . import fetch as fetching
 from .limits import *  # noqa: F401,F403
+from .steps import KEEP_DAYS as STEPS_KEEP_DAYS
 from .storage.blocks import MAX_BLOCK
 
 
@@ -45,6 +49,7 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         db.purge_invites()
         db.run('delete from mail where deleted is not null and deleted < ?', time.time() - MAIL_KEEP_DAYS * 86400)
         db.run('delete from sync_saved where at < ?', time.time() - SYNC_SAVED_DAYS * 86400)
+        db.run('delete from core_steps where at < ?', time.time() - STEPS_KEEP_DAYS * 86400)  # (steps.py's)
         fire('tidy')  # (the apps' own: see plugin.App.on; one failing, the rest go on)
 
     tickets: dict[str, tuple] = {}  # (two-step sign-ins half done: ticket -> (user id, until when, kept signed in, wrong codes); see login)
@@ -72,6 +77,11 @@ def make(app, config, db, plugins) -> SimpleNamespace:
     # for a cookie.
     TOKEN_CORE = (('GET', '/api/core/me'), ('DELETE', '/api/core/token'), ('GET', '/api/core/users/search'),
                   ('GET', '/api/core/vault'), ('PUT', '/api/core/vault'), ('POST', '/api/core/vault/reset'))  # (and the bus: routes/bus.py)
+    # (the vault's: a hub's token only, one for every app (no app list). A token for some apps only (an extension's, an agent's) never
+    # opens the vault, and its salt, check and locked key would let a stolen one guess the vault's password away from here: 1.12.0)
+    # (corecat's own routes under an app's path, /api/<app>/<part>/...: what an app's token_allows decides on for its tokens)
+    APP_PARTS = {'store', 'sync', 'shares', 'mail', '_ask', '_steps'}
+    TOKEN_VAULT = {('GET', '/api/core/vault'), ('PUT', '/api/core/vault'), ('POST', '/api/core/vault/reset')}
     AVATAR_PATH = re.compile(r'^/api/core/users/\d+/avatar$')
 
     def bearer(request) -> str | None:
@@ -87,9 +97,33 @@ def make(app, config, db, plugins) -> SimpleNamespace:
             return False
         if m.group(1) == 'core':
             method = 'GET' if request.method == 'HEAD' else request.method
+            if (method, path) in TOKEN_VAULT and u['session_apps']:
+                return False
             return (method, path) in TOKEN_CORE or (method == 'GET' and bool(AVATAR_PATH.match(path)))
         apps = json.loads(u['session_apps']) if u['session_apps'] else None
-        return m.group(1) in plugins.apps and (apps is None or m.group(1) in apps)
+        name = m.group(1)
+        if not (name in plugins.apps and (apps is None or name in apps)):
+            return False
+        # (corecat's own routes under the app's path (1.13.0): the app may limit what its tokens do there)
+        part = path[len(name) + 6:].split('/', 1)[0]
+        if part not in APP_PARTS:
+            return True
+        a = plugins.apps[name]
+        if apps is None:  # (a hub's token, for every app: as a browser's sign-in)
+            return True
+        if part == '_ask' and not a.ask_tokens:
+            return False
+        if a.token_fn is None:
+            return True
+        route = request.scope.get('route')
+        action = {'part': part, 'method': 'GET' if request.method == 'HEAD' else request.method, 'path': path,
+                  'route': getattr(route, 'path', path), 'read': request.method in ('GET', 'HEAD'),
+                  'params': dict(request.path_params or {}), 'headers': {k: request.headers.get(k) for k in request.headers.keys() if k not in ('authorization', 'cookie')}}
+        try:
+            return a.token_fn(u, action) is True
+        except Exception:
+            print(f'{name}: its token_allows failed on {request.method} {path}:\n{traceback.format_exc()}', flush=True)
+            return False
 
     def session_of(request) -> str:
         """The request's sign-in (a browser's cookie, or a token) by its short id, as sessions are listed: the first
@@ -383,7 +417,7 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         if len(raw) > LARGE and weight(raw) > MAX_JSON:
             raise HTTPException(413, 'too many things in it')
         try:
-            data = json.loads(raw or b'{}')
+            data = strict_json.loads(raw or b'{}')
         except Exception:
             raise HTTPException(400, 'bad JSON')
         request.state.body = data if isinstance(data, dict) else {}
@@ -576,6 +610,40 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         snap = db.one('select seq from sync_snapshots where user_id = ? and app = ?', uid, app)
         return max(r['n'] or 0, snap['seq'] if snap else 0)
 
+    def sync_read(uid, app) -> tuple:
+        """An account's synced data in an app, as the server has it (for the app's own plugin, its tools say): (the latest whole copy,
+        or None; the changes after it, in order). Each a dict: the copy {seq, at, body}, a change {seq, id, device, at, body}, the
+        bodies as the app's pages wrote them (what they sealed with the vault, still sealed). The app folds them as its pages do."""
+        with db.lock:
+            snap = db.one('select seq, at, body from sync_snapshots where user_id = ? and app = ?', uid, app)
+            after = snap['seq'] if snap else 0
+            ops = db.q('select seq, op_id, device, at, body from sync_ops where user_id = ? and app = ? and seq > ? order by seq', uid, app, after)
+        copy = {'seq': snap['seq'], 'at': snap['at'], 'body': json.loads(snap['body'])} if snap else None
+        return copy, [{'seq': o['seq'], 'id': o['op_id'], 'device': o['device'], 'at': o['at'], 'body': json.loads(o['body'])} for o in ops]
+
+    def sync_put(uid, app, body, id=None, device=None) -> int:
+        """A change to an account's synced data in an app, made by the server (its plugin: a tool, an answer), numbered after the rest as
+        a browser's is, and the account's pages told. `id`: the change's own, to make it once only (a change with that id kept before:
+        its number then); `device`: whose it is, '<app>-server' if not said. Its number back."""
+        if not isinstance(body, dict):
+            raise ValueError('a change is a dict')
+        text = strict_json.dumps(body)
+        if len(text) > MAX_SYNC_OPS:
+            raise ValueError('a change bigger than a browser may send')
+        if shutil.disk_usage(Path(db.path).parent).free < SYNC_FLOOR:
+            raise HTTPException(507, 'the server is low on disk space')
+        oid = str(id or secrets.token_hex(12))[:64]
+        with db.all_or_nothing():
+            had = db.one('select seq from sync_ops where user_id = ? and app = ? and op_id = ?', uid, app, oid)
+            if had:
+                return had['seq']
+            seq = sync_head(uid, app) + 1
+            db.run('insert into sync_ops (user_id, app, seq, op_id, device, at, body) values (?, ?, ?, ?, ?, ?, ?)',
+                   uid, app, seq, oid, str(device or f'{app}-server')[:64], time.time(), text)
+        with contextlib.suppress(Exception):
+            notify([uid], 'head', {'app': app, 'head': sync_head(uid, app)})
+        return seq
+
     def sync_user(request: Request):
         """The account signed in, which must be the one the browser keeps the data for (X-Corecat-Account: its
         key): another signed in meanwhile (in the server's pages), and nothing of one goes into the other."""
@@ -613,5 +681,9 @@ def make(app, config, db, plugins) -> SimpleNamespace:
         if not isinstance(ops, list) or not all(isinstance(o, dict) for o in ops):
             raise HTTPException(400, 'ops: a list of {id, body}')
         return ops[:2000]
+
+    # (fetching from the web for an app's server side, safely: see fetch.py (1.13.0). A plain attribute, for a test to replace)
+    fetch = fetching.fetch
+    FetchError = fetching.FetchError
 
     return SimpleNamespace(**{k: v for k, v in locals().items() if not k.startswith('_')})

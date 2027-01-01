@@ -480,19 +480,33 @@ class DB:
         if have > SCHEMA_VERSION:
             raise TooNew(f'{self.path} is from a newer server (database version {have}; this one knows up to '
                          f'{SCHEMA_VERSION}). Update the server, or use a copy made before.')
-        if have == SCHEMA_VERSION:
-            return
-        if have > 0:
-            self.backup_to(self.path.with_name(f'{self.path.name}.v{have}.bak'))  # (not for a new, empty file)
-        for n in range(have, SCHEMA_VERSION):
-            self.conn.execute('begin immediate')
-            try:
-                MIGRATIONS[n](self.conn)
-                self.conn.execute(f'pragma user_version = {n + 1}')
-                self.conn.execute('commit')
-            except BaseException:
-                self.conn.execute('rollback')
-                raise
+        if have < SCHEMA_VERSION:
+            if have > 0:
+                self.backup_to(self.path.with_name(f'{self.path.name}.v{have}.bak'))  # (not for a new, empty file)
+            for n in range(have, SCHEMA_VERSION):
+                self.conn.execute('begin immediate')
+                try:
+                    MIGRATIONS[n](self.conn)
+                    self.conn.execute(f'pragma user_version = {n + 1}')
+                    self.conn.execute('commit')
+                except BaseException:
+                    self.conn.execute('rollback')
+                    raise
+        self._besides()
+
+    # Tables beside the numbered versions: ones an older server finds and leaves be, so adding them doesn't make the database too
+    # new for it (a server put back a version still opens it). Made at every open, and after a backup is put back.
+    #   mail_via    corecat 1.11.0: who wrote mail on its sender's word ('askcat', for mail a model wrote)
+    #   core_steps  corecat 1.12.0: an app's tool's changes as one step, to undo and redo at once (steps.py), kept 7 days
+    def _besides(self):
+        self.conn.execute('create table if not exists mail_via (mail_id integer primary key references mail(id) on delete cascade, via text not null)')
+        self.conn.execute('''create table if not exists core_steps (
+            id text primary key, user_id integer not null references users(id) on delete cascade, app text not null,
+            label text not null, at real not null, state text not null, moved real, changes text not null, undone text)''')
+        self.conn.execute('create index if not exists core_steps_user on core_steps (user_id, at)')
+        # (1.13.0: which of a part-way step's changes are undone, as JSON; added to a 1.12.0 dev server's table as it is)
+        if 'undone' not in {r[1] for r in self.conn.execute('pragma table_info(core_steps)')}:
+            self.conn.execute('alter table core_steps add column undone text')
 
     # An app's tables (plugin.App.schema): its steps not yet run, each in a transaction of its own, a copy of the
     # file kept first (<name>.<app>.v<n>.bak) unless it's the app's first. One from a newer version of the app: TooNew.
@@ -557,6 +571,33 @@ class DB:
     def set_setting(self, key, value):
         self.run('insert into settings (key, value) values (?, ?) on conflict(key) do update set value = excluded.value', key, str(value))
 
+    # ---------- accounts, each with a number of its own for good ----------
+    # SQLite gives the highest number again once that account is deleted, and what's kept by the number (a plugin's table not linked to
+    # `users`, a folder on the disk, the security record) would then be the next account's. So the highest ever given is kept (a setting:
+    # a server put back to 1.8.0 still opens the database), and the next account takes the one after it.
+    HIGHEST = 'users_highest'
+
+    def add_user(self, **cols) -> int:
+        """An account made: its number, never one another had"""
+        with self.all_or_nothing():
+            n = max(int(self.setting(self.HIGHEST) or 0), self.one('select max(id) n from users')['n'] or 0) + 1
+            self.conn.execute(f"insert into users (id, {', '.join(cols)}) values (?{', ?' * len(cols)})", (n, *cols.values()))
+            self.set_setting(self.HIGHEST, n)
+        return n
+
+    def keep_highest(self, more=()):
+        """The highest number known to have been given, kept: by the accounts there are, whatever tables have rows of an account and aren't
+        linked to it (so they outlive it: the security record, some plugins'), and `more` (the folders on the disk). Asked as the server
+        starts, and as a backup is put back"""
+        with self.all_or_nothing():
+            high = [int(self.setting(self.HIGHEST) or 0), self.one('select max(id) n from users')['n'] or 0, *more]
+            for t in [r['name'] for r in self.q("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'")]:
+                linked = {r['from'] for r in self.q(f'pragma foreign_key_list("{t}")') if r['table'] == 'users'}
+                for c in {r['name'] for r in self.q(f'pragma table_info("{t}")')} & {'user_id', 'account'} - linked:
+                    high.append(self.one(f'select max("{c}") n from "{t}" where typeof("{c}") = \'integer\' and "{c}" < 1000000000')['n'] or 0)
+            if max(high) > int(self.setting(self.HIGHEST) or 0):
+                self.set_setting(self.HIGHEST, max(high))
+
     def backup_to(self, dest):
         with self.lock:
             target = sqlite3.connect(dest)
@@ -595,6 +636,7 @@ class DB:
         if not {'users', 'sync_ops', 'app_schema'} <= tables:
             raise ValueError(f'{src} is not a corecat database')
         with self.lock:
+            before = int(self.setting(self.HIGHEST) or 0)  # (numbers given since that copy was made: not given again either)
             source = sqlite3.connect(src)
             try:
                 source.backup(self.conn)
@@ -603,6 +645,7 @@ class DB:
             self.migrate()
             for app, steps in self.app_steps.items():  # (the apps' tables too, as they were before)
                 self.migrate_app(app, steps)
+            self.keep_highest([before])
 
     # Move to another file: copied there whole, then used from there; the old file goes
     def move_to(self, dest):

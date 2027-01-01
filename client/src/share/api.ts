@@ -40,6 +40,8 @@ export type Mail = {
   role: Role | null; answer: string | null; at: number; answered_at: number | null; seen: number | null
   /** the app's mail: what it carries, and the sender's note */
   body?: unknown; note?: string
+  /** the app's mail written on the sender's word by another app (1.11.0): 'askcat', for mail a model wrote */
+  via?: string
 }
 export type Mailbox = { mail: Mail[]; asking: number }
 

@@ -470,6 +470,16 @@ check(sa.delete(f"/api/tabcat/sync/saved/{kept[0]['id']}").json() == {'ok': True
 big = {'id': 'big', 'body': {'x': 'y' * 200000}}
 check(sa.post('/api/tabcat/sync/ops', json={'device': 'd1', 'ops': [big]}).status_code == 200, 'sync takes bigger bodies than the rest of the API (a whole tabcat)')
 check(TestClient(app).get('/api/tabcat/sync/state').status_code == 401, 'and only signed in')
+# (JSON as a browser has it, 1.12.0: NaN, Infinity or a number past a float's (1e400, inf in Python) refused, as JSON.parse would refuse
+# them given back, and the account's sync would stop for good)
+head0 = sa.get('/api/tabcat/sync/state').json()['head']
+nans = [sa.post('/api/tabcat/sync/ops', content='{"device": "d1", "ops": [{"id": "n%d", "body": {"x": %s}}]}' % (i, v), headers={'Content-Type': 'application/json'}).status_code
+        for i, v in enumerate(('NaN', 'Infinity', '-Infinity', '1e400', '-1e400'))]
+check(nans == [400] * 5 and sa.get('/api/tabcat/sync/state').json()['head'] == head0, f'a change with NaN, Infinity or 1e400: 400, nothing kept ({nans})')
+r = sa.post('/api/tabcat/sync/ops', content='{"device": "d1", "ops": [{"id": "fin", "body": {"x": 1e308, "y": -0.5, "z": 12345678901234567890}}]}', headers={'Content-Type': 'application/json'})
+check(r.status_code == 200 and sa.get('/api/tabcat/sync/ops', params={'after': head0}).json()['ops'][-1]['body'] == {'x': 1e308, 'y': -0.5, 'z': 12345678901234567890},
+      'numbers a browser has (big, small, whole): kept as they came')
+check(c.put('/api/core/vault', content='{"vault": NaN}', headers={'Content-Type': 'application/json'}).status_code == 400, 'any other JSON body too: 400')
 import gzip as _gz, json as _js
 packed = _gz.compress(_js.dumps({'device': 'd1', 'ops': [{'id': 'gz1', 'body': {'note': 'z' * 50000}}]}).encode())
 r = sa.post('/api/tabcat/sync/ops', content=packed, headers={'Content-Type': 'application/json', 'Content-Encoding': 'gzip'})

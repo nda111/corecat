@@ -210,5 +210,39 @@ check(raises(lambda: plugins.ask('bibcat', 'delete', me), P.CapError) and raises
       'a type not among its caps, or no such app here: refused (CapError)')
 check(plugins.caps() == {'tabcat': ['open'], 'bibcat': ['add', 'search']}, "each app's caps, for the server to say")
 
+# ---------- an account's number: never another's (1.8.1), so nothing kept by it (a plugin's table not linked to users, a folder) is ----------
+keeps = App(name='keeps', version='1'); keeps.schema('create table keeps_rows (user_id integer not null, v text)')
+app, c, data = server([keeps]); db = app.state.db
+def new(name, by=None): return (by or c).post('/api/core/admin/users', json={'username': name, 'password': 'annpass99'}).json()['id']
+def drop(n, by=None): return (by or c).delete(f'/api/core/admin/users/{n}').status_code
+def as_(app_, name): x = TestClient(app_, follow_redirects=False, client=('127.0.0.1', 50002)); x.post('/api/core/login', json={'username': name, 'password': 'annpass99'}); return x
+ann = new('ann'); as_(app, 'ann'); drop(ann); eve = new('eve'); seen = as_(app, 'eve').get('/api/core/me/events').json()
+check(ann == 2 and eve == 3, f'the newest account deleted, another made: a number of its own ({ann}, {eve})')
+c.patch('/api/core/admin/settings', json={'signup': 'open'}); c.put('/api/core/admin/settings', json={'signup': 'open'})
+drop(eve); out = TestClient(app, follow_redirects=False, client=('127.0.0.1', 50003)).post('/api/core/signup', json={'username': 'sue', 'password': 'annpass99'})
+sue = db.one("select id from users where username = 'sue'")['id']
+check(out.status_code == 200 and sue == 4, f'one signing up itself: too ({out.status_code}, {sue})')
+check(c.post('/api/core/admin/users', json={'username': 'sue', 'password': 'annpass99'}).status_code == 409 and raises(lambda: db.add_user(username='sue', password='x', created_at=0)) is not None
+      and new('tom') == 5, 'one not made (the name taken): no number used, the next is made as ever')
+# a server from before: only its rows and folders tell of the numbers given
+def before(**left):
+    """This server's database as 1.8.0 left it: no number kept; accounts past `boss` gone, with `left` still there"""
+    db.run('delete from users where id > 1'); db.run('delete from settings where key = ?', db.HIGHEST); db.run('delete from events'); db.run('delete from keeps_rows')
+before(); db.keep_highest(); check(new('a1') == 2, 'nothing left of any: the next after those there are')
+before(); db.run("insert into events (at, user_id, kind) values (1, 7, 'login_ok')"); app2, c2, _ = server([keeps], data); check(new('a2', c2) == 8, "started again: past a number in the security record")
+db = app2.state.db; before(); db.run("insert into keeps_rows values (11, 'x')"); app3, c3, _ = server([keeps], data); check(new('a3', c3) == 12, "past one in a plugin's table not linked to users")
+db = app3.state.db; before(); root = pathlib.Path(data); (root / 'keeps' / 'files' / '20').mkdir(parents=True); (root / 'keeps' / '15').mkdir(); (root / 'store' / 'blocks' / '22' / 'ab').mkdir(parents=True); (root / 'store' / 'blocks' / '2025' / 'photos').mkdir(parents=True)
+app4, c4, _ = server([keeps], data); check(new('a4', c4) == 23, "past a plugin's folder called by one, and the store's; not past another folder there called by a number")
+# the security record: its own time only
+db = app4.state.db; a5 = new('a5', c4); db.run("insert into events (at, user_id, username, kind) values (?, ?, 'long ago', 'login_ok')", time.time() - 3600, a5)
+got = as_(app4, 'a5').get('/api/core/me/events').json(); kinds = [(e['username'], e['kind']) for e in got['events']]
+check(('a5', 'login_ok') in kinds and ('a5', 'user_added') in kinds and 'long ago' not in dict(kinds) and got['total'] == len(kinds), f"an account's security record: from its own time, its making with it ({kinds}, {got['total']})")
+check(any(e['username'] == 'long ago' for e in c4.get('/api/core/admin/events?limit=100').json()['events']), "the admin's: whole")
+# a backup put back: the numbers given since aren't given again
+copy = root / 'copy.db'; db.backup_to(copy); last = new('a6', c4); db.restore_from(copy)
+check(not db.one('select 1 from users where id = ?', last) and new('a7', c4) == last + 1, 'a backup put back: a number given since it was made is not given again')
+have = db.one('pragma user_version')[0]; from corecat.db import SCHEMA_VERSION
+check(have == SCHEMA_VERSION == 10, f"the database's version is 1.8.0's: a server put back to it opens it ({have})")
+
 print('all passed' if not failed else f'{len(failed)} failed')
 sys.exit(1 if failed else 0)

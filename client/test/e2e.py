@@ -44,6 +44,13 @@ from corecat import App, config as C
 from corecat.server import create_app
 import uvicorn
 pdfcat = App(name='pdfcat', version='2.0.0.dev0', caps=['open'])  # (no plugin answer: its pages answer, through the bus)
+pdfcat.page_tool('shout', 'Shout it.', params={{'word': {{'type': 'string'}}}}, kind='read')  # (1.13.0: answered by its page)
+@pdfcat.route.post('/try-tool')
+def try_tool(user, body):
+    try:
+        return {{'text': pdfcat.core.tools.call(user, 'pdfcat', 'shout', {{'word': body.get('word', '')}}).text}}
+    except Exception as e:
+        return {{'error': getattr(e, 'code', type(e).__name__), 'message': str(e)}}
 uvicorn.run(create_app(C.load({DATA!r}, port={SERVER}, hub_origins='{HUB}'), apps=[tabcat_like.app, bibcat_like.app, pdfcat]), port={SERVER}, log_level='warning')
 """
 
@@ -188,6 +195,10 @@ try:
         until(lambda: t(C, 't.hub.state.bus') == 'open')
         got = t(A, "t.ask('pdfcat', 'open', { url: 'https://a.example/x.pdf' })")
         check(got == {'via': 'server', 'got': {'opened': {'url': 'https://a.example/x.pdf'}, 'by': 'pdfcat'}}, f"pdfcat with no plugin answer: its page answered, through the bus ({got})")
+        # (1.13.0: a page tool, asked of that open page over its hub's bus, answered by servePageTools)
+        t(C, "t.servePageTools()")
+        got = t(C, "t.hub.api('POST', '/api/pdfcat/try-tool', { word: 'meow' }).then((r) => r.body)")
+        check(got == {'text': 'MEOW'}, f"a page tool: asked of pdfcat's open page through the bus, answered by servePageTools ({got})")
         # (one browser of the account: a page that said which it is gets what's asked of that device, no other)
         t(C, "t.hub.setDevice('pc1')")
         check(until(lambda: t(C, 't.hub.state.bus') == 'open'), '(the bus open again, as that browser)')

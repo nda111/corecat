@@ -1,0 +1,693 @@
+0	translate everything in Inbox into Korean
+1	move these notes to Reading
+1	이 창 하나의 PDF로 합쳐
+1	전부 되살려 줘
+1	duplicate this PDF
+0	너라면 이 탭들 어떻게 할래?
+1	Put the attached file in a new folder
+0	이거에 중복 있어?
+0	중복된 것 언제 나왔어
+1	읽을 목록 정리해 줘
+0	do the 2019 papers cite each other?
+0	이 논문 세 개 중에 트랜스포머 얘기하는 거 뭐야
+1	Share it
+0	이 창에 대해 알려 줘
+0	이거 중에 트랜스포머 얘기하는 거 뭐야
+1	2019년 논문 제목 첫 글자 대문자로 고쳐 줘
+0	what should I read first in my duplicates
+1	pin these tabs
+1	share the old tabs with Ann
+1	put the scanned pages in a new folder
+0	3쪽부터 5쪽 어디서 온 거야
+1	이 폴더 내 서재에 추가해
+1	tidy up this one
+0	받은 편지함에 있는 것에 뭐가 있어?
+1	스캔한 쪽 내려받아 줘
+0	what are the selected files about
+1	rotate the attached file
+0	translate these notes into Korean
+0	읽을 목록에 중복 있어?
+1	open the 2019 papers in new tabs
+1	please mark the reading list as read
+0	list the authors of everything in Inbox
+1	받은 편지함에 있는 것 내 파일에 저장해
+1	please duplicate the reading list
+0	summarize the scanned pages
+1	첨부한 파일 내 파일에 저장해
+0	고른 파일 중에 트랜스포머 얘기하는 거 뭐야
+0	which of everything in Inbox mention transformers
+0	Tell me about the attached file
+0	이 논문 세 개 새 버전 있어?
+0	Summarize the reading list
+1	3쪽부터 5쪽 휴지통에 버려
+1	고른 참고문헌 보관해 줘
+1	please Combine this one into one PDF
+1	please move the attached file into Archive
+0	Still there?
+0	이거 비교해 줘
+0	Look up the DOI of pages 3 to 5
+1	Close all
+0	when was these notes published
+1	3쪽부터 5쪽 보관함으로 옮겨
+0	how many are in these notes
+1	이 탭들 잠가 줘
+1	fill this folder from their DOIs
+0	compare the reading list
+1	please archive this PDF
+1	첨부한 파일 나눠 줘
+1	Share these tabs with Ann
+0	when was this one published
+1	archive these three papers
+1	이 논문 세 개 정리해 줘
+1	please add the selected files to my library
+1	첨부한 파일 보관함으로 옮겨
+0	첨부한 파일 누가 썼어
+0	what does everything in Inbox say about attention
+0	이거 어떻게 써?
+0	help me understand these tabs
+0	More detail
+0	이 메모들 비교해 줘
+0	help me understand the reading list
+0	can you check the reading list for errors?
+1	make a collection from this one
+0	이거로 퀴즈 내 줘
+0	고른 파일에 중복 있어?
+0	and the second one?
+1	이거 지워
+0	이 PDF에 중복 있어?
+1	이 메모들 합쳐 줘
+1	이거 닫아 줘
+1	2019년 논문 새 탭으로 열어 줘
+0	이 탭들에 중복 있어?
+1	lock these three papers
+1	받은 편지함에 있는 것에 ML 태그 달아 줘
+1	rename the old tabs by title
+0	why are the old tabs duplicated
+1	archive this one
+1	save this PDF to my files
+0	고른 파일 DOI 찾아 줘
+1	3쪽부터 5쪽 되살려 줘
+0	첨부한 파일 왜 중복됐어?
+1	이 탭들 주제별로 정리해
+0	이 논문 세 개 DOI 찾아 줘
+1	pin the 2019 papers
+1	please Protect it
+0	여기서 뭘 할 수 있어?
+0	is that right?
+0	Find the methods in this folder
+1	고른 파일 사이트별로 묶어 줘
+1	export this folder as BibTeX
+1	전부 새 탭으로 열어 줘
+1	Export the 2019 papers as BibTeX
+0	how many are in the old tabs
+1	Export it
+1	Open the reading list in new tabs
+0	can you check these tabs for errors?
+0	Tell me about pages 3 to 5
+1	clean up the scanned pages
+1	고른 참고문헌 사이트별로 묶어 줘
+0	explain this one
+1	please move this one into Archive
+0	thanks
+1	받은 편지함에 있는 것 잠가 줘
+0	오래된 탭 중에 뭐부터 읽을까?
+0	읽을 목록에서 어텐션에 대해 뭐라고 해?
+0	전부 어디서 온 거야
+0	what should I read first in all of them
+0	전부 설명해 줘
+1	이 탭들 내려받아 줘
+1	Save the picked references to my files
+1	3쪽부터 5쪽 읽음으로 표시해 줘
+0	고른 파일 언제 나왔어
+1	이 창 압축해 줘
+0	tell me about this folder
+1	이 PDF 정리해 줘
+1	읽을 목록 APA 형식으로 맞춰 줘
+1	remove the picked references
+0	help me understand this one
+0	compare the scanned pages
+0	give me a summary of pages 3 to 5
+1	이거 제목 첫 글자 대문자로 고쳐 줘
+1	pin all of them
+0	What would you do with these three papers?
+1	set the year of the reading list to 2020
+0	중복된 것 중에 뭐부터 읽을까?
+1	이 PDF 복사해 줘
+0	Which of these three papers mention transformers
+1	고른 참고문헌 고정해 줘
+1	remove the 2019 papers
+0	describe the reading list
+1	이 폴더 보관함으로 옮겨
+0	두 번째 건?
+1	첨부한 파일 돌려 줘
+1	첨부한 파일 압축해 줘
+0	what does the selected files say about attention
+1	중복된 것 삭제해 줘
+1	export the reading list as BibTeX
+0	Any?
+0	중복된 것에서 방법론 찾아 줘
+1	split the picked references
+1	mark these notes as read
+1	이 폴더 복사해 줘
+0	find the methods in my duplicates
+1	split the selected files
+1	이 탭들 제목 첫 글자 대문자로 고쳐 줘
+0	너라면 이 논문 세 개 어떻게 할래?
+0	list the authors of the 2019 papers
+1	이 메모들 닫아 줘
+1	이 논문 세 개 사이트별로 묶어 줘
+0	show me the key points of the attached file
+0	3쪽부터 5쪽 DOI 찾아 줘
+0	what is in the selected files
+1	Sort the picked references by year
+1	fill this PDF from their DOIs
+1	2019년 논문 새 폴더에 넣어 줘
+1	이거 내려받아 줘
+0	Show me the key points of these tabs
+0	이 PDF 한국어로 번역해 줘
+0	이 창 왜 중복됐어?
+0	Summarize these notes
+1	Move the reading list to Reading
+0	첨부한 파일 무슨 내용이야
+0	이 메모들에서 방법론 찾아 줘
+0	explain these notes
+1	Merge this one
+1	2019년 논문 닫아 줘
+0	Who answers?
+0	Explain this folder
+0	how many are in the attached file
+0	what are the reading list about
+0	show me the key points of everything in Inbox
+1	오래된 탭 나눠 줘
+1	download this one
+1	스캔한 쪽 제목으로 이름 바꿔 줘
+0	list the authors of this PDF
+0	where did these tabs come from
+1	고른 참고문헌 하나의 PDF로 합쳐
+1	이 창 보관해 줘
+1	정리
+1	중복된 것 BibTeX로 내보내 줘
+1	2019년 논문 읽음으로 표시해 줘
+1	고른 참고문헌 읽을 목록으로 옮겨 줘
+1	3쪽부터 5쪽 정리해 줘
+0	이 메모들 어디서 온 거야
+1	오래된 탭 깔끔하게 치워 줘
+0	이 논문 세 개로 퀴즈 내 줘
+1	add pages 3 to 5 to my library
+1	Delete the scanned pages
+0	고른 참고문헌 한국어로 번역해 줘
+0	읽을 목록에 뭐가 있어?
+0	오래된 탭 비교해 줘
+0	이 메모들 틀린 데 있는지 봐 줄래?
+0	이 폴더 비교해 줘
+1	please Organize my duplicates by topic
+0	help me understand the selected files
+1	share the 2019 papers with Ann
+0	이 창 틀린 데 있는지 봐 줄래?
+0	Help me understand the old tabs
+1	compress the old tabs
+1	Clean up this PDF
+0	quiz me on the attached file
+1	받은 편지함에 있는 것 새 탭으로 열어 줘
+1	please Mark these three papers as read
+0	hmm
+1	New folder called Drafts
+0	고른 파일 몇 개야?
+1	please move everything in Inbox into Archive
+1	remove all of them
+1	고른 파일 연도를 2020으로 바꿔
+1	please compress the reading list
+1	merge the picked references
+1	이 논문 세 개 연도순으로 정렬해 줘
+0	which of the attached file mention transformers
+0	고른 참고문헌 몇 개야?
+1	이 창 APA 형식으로 맞춰 줘
+1	yes, merge them
+1	스캔한 쪽으로 컬렉션 만들어 줘
+0	help me understand my duplicates
+1	remove the scanned pages
+0	이 메모들 요약해 줘
+1	save the selected files to my files
+1	오래된 탭 주제별로 정리해
+1	중복된 것 읽음으로 표시해 줘
+1	export the scanned pages as BibTeX
+0	where did pages 3 to 5 come from
+1	put this one in a new folder
+1	tag this one as ML
+0	what are these tabs about
+1	duplicate the attached file
+1	make a collection from these three papers
+0	고른 참고문헌에서 어텐션에 대해 뭐라고 해?
+0	맞아?
+0	List the authors of the reading list
+1	받은 편지함에 있는 것 되살려 줘
+1	중복 합쳐
+1	고른 참고문헌 연도순으로 정렬해 줘
+0	이 PDF 비교해 줘
+1	중복된 것 보관해 줘
+1	rotate these tabs
+1	trash the scanned pages
+1	전부 옮겨
+1	첨부한 파일 되살려 줘
+1	이 PDF DOI로 채워 줘
+0	고른 파일 요약 좀
+1	dedupe
+0	Who wrote this folder
+1	export this one as BibTeX
+1	apply the APA style to all of them
+1	Open everything in Inbox in new tabs
+1	please tag pages 3 to 5 as ML
+1	3쪽부터 5쪽 DOI로 채워 줘
+1	add these tabs to my library
+0	받은 편지함에 있는 것 왜 중복됐어?
+0	더 자세히
+1	이 탭들 닫아 줘
+1	첨부한 파일 휴지통에 버려
+1	Save the reading list to my files
+1	rename this one by title
+0	읽을 목록 요약해 줘
+1	archive the selected files
+0	do the selected files cite each other?
+0	what does all of them say about attention
+0	이 PDF 핵심만 보여 줘
+0	받은 편지함에 있는 것 설명해 줘
+0	find the methods in these tabs
+1	2019년 논문 주제별로 정리해
+0	give me a summary of the picked references
+0	읽을 목록 중에 트랜스포머 얘기하는 거 뭐야
+0	show me the key points of these notes
+0	describe all of them
+1	download all of them
+1	add all of them to my library
+1	change the titles of these three papers to title case
+0	오래된 탭로 퀴즈 내 줘
+0	translate this window into Korean
+1	delete this folder
+0	이 창 중에 트랜스포머 얘기하는 거 뭐야
+1	organize these tabs by topic
+0	중복된 것 틀린 데 있는지 봐 줄래?
+0	전부 틀린 데 있는지 봐 줄래?
+1	please lock the 2019 papers
+0	이 창 몇 개야?
+0	what should I read first in this window
+0	list the authors of this folder
+0	When was the selected files published
+0	describe this folder
+0	이 창 서로 인용해?
+1	2019년 논문 내려받아 줘
+1	lock the scanned pages
+1	tag the 2019 papers as ML
+0	Hello
+1	duplicate this window
+0	find the methods in this window
+0	find the methods in the 2019 papers
+1	이 탭들 새 탭으로 열어 줘
+1	please Set the year of this PDF to 2020
+0	중복된 것에 뭐가 있어?
+1	apply the APA style to this window
+1	organize these notes by topic
+0	Do the old tabs cite each other?
+0	when was these three papers published
+1	Drafts라는 새 폴더
+0	Who wrote pages 3 to 5
+1	이 메모들 압축해 줘
+1	읽을 목록 DOI로 채워 줘
+1	download the old tabs
+1	이 폴더 연도순으로 정렬해 줘
+0	2019년 논문에 뭐가 있어?
+1	첨부한 파일 내 서재에 추가해
+0	2019년 논문 서로 인용해?
+0	이 창 어디서 온 거야
+1	이 창 돌려 줘
+1	download the selected files
+0	Is there a newer version of this folder
+0	What should I read first in this folder
+0	Can you check the 2019 papers for errors?
+1	이 논문 세 개 주제별로 정리해
+1	고른 파일으로 컬렉션 만들어 줘
+1	close the attached file
+0	이 논문 세 개에 뭐가 있어?
+0	오래된 탭 핵심만 보여 줘
+0	what would you do with my duplicates?
+0	고른 참고문헌 새 버전 있어?
+1	받은 편지함에 있는 것 DOI로 채워 줘
+0	which of the old tabs mention transformers
+0	이 폴더 핵심만 보여 줘
+0	2019년 논문 왜 중복됐어?
+1	스캔한 쪽 지워 줘
+1	2019년 논문 연도를 2020으로 바꿔
+1	이 메모들에 ML 태그 달아 줘
+0	how does this work
+0	왜?
+0	안녕
+0	What is in all of them
+0	who wrote these tabs
+0	what would you do with these tabs?
+0	스캔한 쪽 이해하게 도와줘
+1	첨부한 파일 읽을 목록으로 옮겨 줘
+0	이 논문 세 개 저자 목록 알려 줘
+0	how many are in the reading list
+0	너라면 고른 참고문헌 어떻게 할래?
+0	what would you do with the 2019 papers?
+0	look up the DOI of the attached file
+0	이 논문 세 개에 중복 있어?
+1	전부 보관함으로 옮겨
+0	What should I read first in these three papers
+0	who wrote the reading list
+1	이 메모들 되살려 줘
+0	describe the 2019 papers
+0	translate the reading list into Korean
+0	any duplicates in the old tabs?
+1	읽을 목록 휴지통에 버려
+1	휴지통으로
+0	help me understand the picked references
+0	이 탭들 무슨 내용이야
+1	please Remove my duplicates
+0	이 메모들 저자 목록 알려 줘
+1	이 창으로 컬렉션 만들어 줘
+1	이 PDF 내 파일에 저장해
+1	고른 파일 합쳐 줘
+0	what should I read first in the attached file
+0	이제 뭐 해?
+1	읽을 목록 보관함으로 옮겨
+1	첨부한 파일 닫아 줘
+1	전부 고정해 줘
+1	이 논문 세 개 BibTeX로 내보내 줘
+1	make a collection from these notes
+1	이 PDF 연도를 2020으로 바꿔
+0	what can you do here
+1	이거 삭제해 줘
+1	rotate this window
+0	what does the 2019 papers say about attention
+0	what is in the scanned pages
+0	이 창 설명해 줘
+1	apply the APA style to the picked references
+0	help me understand this folder
+1	split this folder
+0	Find the methods in this one
+0	첨부한 파일 몇 개야?
+0	읽을 목록로 퀴즈 내 줘
+1	날짜순 정렬
+1	고른 참고문헌에 ML 태그 달아 줘
+1	오래된 탭 새 탭으로 열어 줘
+0	이 메모들로 퀴즈 내 줘
+1	tidy up pages 3 to 5
+0	any duplicates in the scanned pages?
+0	what is in the picked references
+0	quiz me on this PDF
+1	tidy up all of them
+0	전부 비교해 줘
+1	Clean up these notes
+0	summarize the picked references
+0	받은 편지함에 있는 것 요약해 줘
+1	이 탭들으로 컬렉션 만들어 줘
+1	ok do it
+1	Split these three papers
+1	trash the reading list
+1	이 PDF BibTeX로 내보내 줘
+1	please move my duplicates into Archive
+1	읽을 목록 합쳐 줘
+1	please fill the selected files from their DOIs
+1	Split these tabs
+1	이거 내 서재에 추가해
+0	can you check all of them for errors?
+1	tidy up these three papers
+0	is there a newer version of everything in Inbox
+1	Delete this PDF
+1	읽을 목록 하나의 PDF로 합쳐
+0	go on
+0	읽을 목록 새 버전 있어?
+0	Do these tabs cite each other?
+0	이 폴더 언제 나왔어
+1	중복된 것 내 서재에 추가해
+1	tidy up the picked references
+0	이 PDF에서 어텐션에 대해 뭐라고 해?
+1	이 탭들 나눠 줘
+0	고른 파일 설명해 줘
+0	이 메모들 요약 좀
+1	restore this folder
+0	전부에 대해 알려 줘
+0	중복된 것 중에 트랜스포머 얘기하는 거 뭐야
+1	이거 돌려 줘
+0	고른 파일에 대해 알려 줘
+0	show me the key points of pages 3 to 5
+0	who wrote the 2019 papers
+0	이 탭들 중에 뭐부터 읽을까?
+0	explain these three papers
+0	what would you do with the reading list?
+0	can you check the selected files for errors?
+0	Any duplicates in this one?
+1	읽을 목록으로 컬렉션 만들어 줘
+0	translate the picked references into Korean
+0	2019년 논문 비교해 줘
+0	in short?
+1	받은 편지함에 있는 것 휴지통에 버려
+1	중복된 것 정리해 줘
+1	delete the selected files
+1	이 창 사이트별로 묶어 줘
+1	duplicate these notes
+1	please move the 2019 papers to Reading
+0	2019년 논문 어떤 내용이야
+0	translate the scanned pages into Korean
+0	Compare these three papers
+1	3쪽부터 5쪽 삭제해 줘
+0	이 폴더에 중복 있어?
+0	2019년 논문에 중복 있어?
+1	이 창 되살려 줘
+1	rename the selected files by title
+0	이 메모들 이해하게 도와줘
+0	이 탭들 중에 트랜스포머 얘기하는 거 뭐야
+0	where did all of them come from
+0	Describe this PDF
+0	tell me about all of them
+0	스캔한 쪽 왜 중복됐어?
+1	받은 편지함에 있는 것 제목 첫 글자 대문자로 고쳐 줘
+1	이 논문 세 개으로 컬렉션 만들어 줘
+0	what would you do with the selected files?
+1	clean up all of them
+0	이 PDF 요약 좀
+1	Save the attached file to my files
+0	do these three papers cite each other?
+1	change the titles of these tabs to title case
+1	Close these tabs
+1	please please move the old tabs into Archive
+0	3쪽부터 5쪽 왜 중복됐어?
+0	이 논문 세 개 요약 좀
+1	전부 휴지통에 버려
+0	Which of the 2019 papers mention transformers
+0	이거 누가 썼어
+1	이거 DOI로 채워 줘
+1	읽을 목록 사이트별로 묶어 줘
+1	archive these notes
+0	Do the scanned pages cite each other?
+1	Download everything in Inbox
+1	고른 파일 지워 줘
+1	고른 파일 제목 첫 글자 대문자로 고쳐 줘
+0	Hi
+1	please move this window into Archive
+1	받은 편지함에 있는 것 삭제해 줘
+1	Tidy up the selected files
+1	2019년 논문 제목으로 이름 바꿔 줘
+0	Why?
+0	which of the reading list mention transformers
+0	이거 설명해 줘
+1	group the picked references by site
+1	이 폴더 휴지통에 버려
+1	응 합쳐
+0	translate this one into Korean
+1	trash this one
+0	what is in this one
+1	고른 파일 되살려 줘
+0	What should I read first in the scanned pages
+0	tell me about this PDF
+0	why are everything in Inbox duplicated
+0	이 창에 중복 있어?
+0	do my duplicates cite each other?
+1	please group this one by site
+1	please fill the reading list from their DOIs
+1	Fill all of them from their DOIs
+1	오래된 탭 잠가 줘
+1	merge the duplicates
+1	고른 참고문헌 휴지통에 버려
+1	Restore all of them
+0	너라면 3쪽부터 5쪽 어떻게 할래?
+1	Change the titles of this window to title case
+0	오래된 탭에서 방법론 찾아 줘
+0	why are all of them duplicated
+0	이 논문 세 개 한국어로 번역해 줘
+0	what should I read first in the reading list
+0	이거에 대해 알려 줘
+1	이거 정리해 줘
+0	look up the DOI of these three papers
+1	고른 참고문헌으로 컬렉션 만들어 줘
+0	find the methods in these notes
+1	Put the reading list in a new folder
+0	tell me about the reading list
+1	change the titles of the scanned pages to title case
+0	고마워
+1	trash this PDF
+0	Which one?
+1	중복된 것 보관함으로 옮겨
+0	이 탭들 서로 인용해?
+1	이 탭들 BibTeX로 내보내 줘
+0	고른 참고문헌 왜 중복됐어?
+1	please group these notes by site
+0	읽을 목록 비교해 줘
+0	첨부한 파일 틀린 데 있는지 봐 줄래?
+1	이 창에 ML 태그 달아 줘
+0	quiz me on the reading list
+1	오래된 탭 사이트별로 묶어 줘
+0	오래된 탭에 뭐가 있어?
+1	그렇게 해 줘
+0	can you check my duplicates for errors?
+0	첨부한 파일에 중복 있어?
+0	quiz me on my duplicates
+1	please move the selected files into Archive
+0	전부에서 방법론 찾아 줘
+1	Tidy up these tabs
+1	고른 파일 BibTeX로 내보내 줘
+1	download my duplicates
+0	can you check the attached file for errors?
+1	move to trash
+1	이 PDF 읽을 목록으로 옮겨 줘
+1	lock the selected files
+0	how many are in pages 3 to 5
+0	읽을 목록 무슨 내용이야
+1	이 PDF 연도순으로 정렬해 줘
+0	이거 왜 중복됐어?
+1	please rename to final.pdf
+0	summarize pages 3 to 5
+0	find the methods in the reading list
+0	이 폴더 한국어로 번역해 줘
+1	이 메모들 읽을 목록으로 옮겨 줘
+1	apply the APA style to the attached file
+1	Tag this folder as ML
+0	계속해
+0	show me the key points of my duplicates
+1	download the 2019 papers
+0	is there a newer version of the attached file
+1	스캔한 쪽 연도를 2020으로 바꿔
+0	list the authors of my duplicates
+1	please move the picked references into Archive
+0	이거 이해하게 도와줘
+1	고른 참고문헌 내 서재에 추가해
+0	이 창 어떤 내용이야
+1	combine this folder into one PDF
+0	이 PDF에 뭐가 있어?
+1	Organize pages 3 to 5 by topic
+1	make a collection from the picked references
+1	받은 편지함에 있는 것 복사해 줘
+0	2019년 논문에서 어텐션에 대해 뭐라고 해?
+0	any duplicates in the attached file?
+1	이 논문 세 개 DOI로 채워 줘
+1	tidy up the attached file
+0	show me the key points of this folder
+0	고른 파일 왜 중복됐어?
+0	tell me about this window
+0	첨부한 파일에서 방법론 찾아 줘
+0	3쪽부터 5쪽 중에 트랜스포머 얘기하는 거 뭐야
+1	restore the 2019 papers
+0	why are this PDF duplicated
+1	고른 파일 앤한테 공유해 줘
+0	3쪽부터 5쪽에 뭐가 있어?
+1	이 창 고정해 줘
+0	고른 파일에 뭐가 있어?
+1	please lock the reading list
+1	organize the attached file by topic
+1	이 창 BibTeX로 내보내 줘
+0	중복된 것 누가 썼어
+1	3쪽부터 5쪽 BibTeX로 내보내 줘
+1	please restore this one
+0	who wrote the selected files
+0	이 PDF 틀린 데 있는지 봐 줄래?
+1	please put this PDF in a new folder
+0	quiz me on these tabs
+0	이 PDF 중에 트랜스포머 얘기하는 거 뭐야
+0	고른 파일 새 버전 있어?
+1	lock this folder
+1	받은 편지함에 있는 것 앤한테 공유해 줘
+1	이 탭들 지워 줘
+1	이거 깔끔하게 치워 줘
+1	이 논문 세 개 내 서재에 추가해
+1	이 창 읽음으로 표시해 줘
+1	고른 파일 연도순으로 정렬해 줘
+1	add this one to my library
+0	첨부한 파일 비교해 줘
+0	고른 참고문헌에서 방법론 찾아 줘
+1	apply the APA style to the old tabs
+1	make a collection from the 2019 papers
+1	고른 파일 주제별로 정리해
+1	3쪽부터 5쪽 내려받아 줘
+0	스캔한 쪽 핵심만 보여 줘
+0	고른 파일에서 방법론 찾아 줘
+1	duplicate these tabs
+0	look up the DOI of the picked references
+1	move my duplicates to Reading
+0	고른 파일 무슨 내용이야
+1	merge this PDF
+0	짧게 말하면?
+0	what should I read first in everything in Inbox
+0	what now
+0	show me the key points of this window
+0	이거 요약 좀
+0	이 PDF 왜 중복됐어?
+0	이 창 비교해 줘
+1	mark my duplicates as read
+1	이 폴더 읽을 목록으로 옮겨 줘
+0	Tell me about everything in Inbox
+0	2019년 논문 무슨 내용이야
+1	읽을 목록 내 서재에 추가해
+1	change the titles of my duplicates to title case
+1	mark the attached file as read
+0	스캔한 쪽 서로 인용해?
+1	전부 연도순으로 정렬해 줘
+0	첨부한 파일 요약 좀
+0	읽을 목록 몇 개야?
+1	Tidy these
+0	중복된 것 DOI 찾아 줘
+1	final.pdf로 이름 바꿔
+0	list the authors of pages 3 to 5
+1	이 PDF 제목 첫 글자 대문자로 고쳐 줘
+0	이 논문 세 개에서 어텐션에 대해 뭐라고 해?
+1	이 폴더 보관해 줘
+1	이 메모들 BibTeX로 내보내 줘
+0	이 논문 세 개 중에 뭐부터 읽을까?
+0	고른 참고문헌 언제 나왔어
+0	읽을 목록 설명해 줘
+0	Tell me about the old tabs
+0	이 탭들 요약해 줘
+1	sort by date
+1	첨부한 파일 삭제해 줘
+1	읽을 목록 제목 첫 글자 대문자로 고쳐 줘
+1	이 논문 세 개 나눠 줘
+1	다 닫아
+1	close the scanned pages
+0	고른 참고문헌 요약 좀
+0	첨부한 파일에 뭐가 있어?
+0	이 탭들 언제 나왔어
+0	이 폴더 몇 개야?
+0	이 PDF에서 방법론 찾아 줘
+1	please trash my duplicates
+1	tidy up these notes
+0	첨부한 파일 한국어로 번역해 줘
+1	첨부한 파일 보관해 줘
+1	combine the 2019 papers into one PDF
+0	find the methods in the picked references
+0	when was the picked references published
+0	이 폴더 이해하게 도와줘
+1	please duplicate the old tabs
+0	고른 참고문헌 비교해 줘
+0	quiz me on these three papers
+1	Organize
+0	find the methods in pages 3 to 5
+0	받은 편지함에 있는 것에 대해 알려 줘
+1	rotate the scanned pages
+0	give me a summary of these notes
+0	중복된 것에 중복 있어?
+0	이 PDF DOI 찾아 줘
+0	이거 몇 개야?
+0	translate these tabs into Korean
+0	what should I read first in these tabs
+0	What does this window say about attention
+0	tell me about these tabs
+0	스캔한 쪽 요약 좀

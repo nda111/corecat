@@ -237,6 +237,7 @@ function Row({ m, read, picked, busy, onRead, onPick, onAnswer, onAct, onDelete 
       <span className="mail-text">
         <span className="mail-line">{own?.text ?? fillNodes(w(key), { name, ws })}{m.kind === 'invite' && m.role ? ` · ${w(`role.${m.role}`)}` : ''}</span>
         {m.kind === 'app' && m.note ? <span className="mail-note">{m.note}</span> : null}
+        {m.kind === 'app' && m.via ? <span className="mail-via" data-via={m.via}>{fillNodes(w('mail.via'), { app: m.via })}</span> : null}
         <span className="mail-when">{ago(m.at * 1000)}</span>
       </span>
       <Acts of={`${m.answer}`}>

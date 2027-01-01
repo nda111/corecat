@@ -153,6 +153,28 @@ check(read(bib, f['id']) == new and f2['versions'] == 1, 'a new version: the fil
 check(raises(lambda: st.begin(bib, replace=f['id'], base=v1, size=len(new), blocks=bl), 409) is True, 'made from an older version: a conflict (409)')
 st.restore_version(drive, f['id'], v1)
 check(read(drive, f['id']) == data and len(st.versions(drive, f['id'])) == 1, 'an old version put back (the other kept as a version)')
+# (1.13.0: versions deleted, one or all; what it is now stays; their content gone at the next GC)
+vs = st.versions(drive, f['id'])
+check(raises(lambda: st.delete_versions(drive, f['id'], ['nope']), 404) is True and raises(lambda: st.delete_versions(drive, f['id'], []), 400) is True,
+      'deleting a version it has not: 404; none named: 400')
+check(raises(lambda: st.delete_versions(ben_drive, f['id'], [vs[0]['object']]), 404) is True and len(st.versions(drive, f['id'])) == 1,
+      "another account's: as if none (404), nothing deleted")
+check(raises(lambda: st.delete_versions(pdf, f['id']), 404) is True or raises(lambda: st.delete_versions(pdf, f['id']), 403) is True,
+      "an app not given it: refused")
+dv = st.delete_versions(drive, f['id'], [vs[0]['object']])
+check(dv == {'deleted': 1, 'versions': []} and read(drive, f['id']) == data, f'a version deleted: gone from the list, the file as it is ({dv})')
+check(st.delete_versions(drive, f['id']) == {'deleted': 0, 'versions': []}, 'all deleted, none left: 0')
+check(st.db.one('select 1 from store_objects where id = ?', vs[0]['object']) is not None, '... its content kept until the GC')
+from corecat.storage import jobs  # noqa: E402
+jobs.gc(st, older_than=-1)
+check(st.db.one('select 1 from store_objects where id = ?', vs[0]['object']) is None and read(drive, f['id']) == data, '... and gone at the GC, the file read as ever')
+
+# (1.13.0: a file made from bytes in one call, an export; a name taken, a number added)
+pf = st.put_file(bib, 'refs.bib', b'@article{a}', 'application/x-bibtex')
+pf2 = st.put_file(bib, 'refs.bib', b'@article{b}' * 200_000, 'application/x-bibtex')
+check(read(bib, pf['id']) == b'@article{a}' and pf['name'] == 'refs.bib' and pf['type'] == 'application/x-bibtex'
+      and pf2['name'] != 'refs.bib' and read(bib, pf2['id']) == b'@article{b}' * 200_000, f"put_file: made, read back; the name taken: another ({pf2['name']})")
+check(raises(lambda: st.put_file(bib, 'x', 'text'), 400) is True, 'put_file: bytes only')
 
 # ---------- shares and locked files ----------
 shared = st.mkdir(drive, None, 'Shared with ben')

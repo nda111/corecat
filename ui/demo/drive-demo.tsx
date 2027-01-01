@@ -33,7 +33,7 @@ const later = <T,>(x: T) => new Promise<T>((r) => setTimeout(() => r(x), test.__
 const path = (n: Node) => { const out = []; for (let p = n.parent && all.get(n.parent); p; p = p.parent && all.get(p.parent)) out.unshift({ id: p.id, name: p.name, name_locked: false }); return out }
 const inside = (id: string) => [...all.values()].filter((n) => n.parent === id)
 const said: string[] = [], gone = new Map<string, Node>()
-const files: DriveFiles = {
+export const files: DriveFiles = {
   spaces: () => later([{ space: 'files', root: all.get('root')!, bytes: 0 }]),
   get: async (id) => { const n = all.get(id); if (!n) throw new FilesError(404, 'no such file'); if (id === test.__bad) { await later(0); throw new FilesError(500, 'no') } const nodes = inside(id).slice(0, 500); return later({ ...n, path: path(n), in_trash: false, folder: n, nodes, total: inside(id).length }) },
   list: (id = 'root', o = {}) => later({ folder: all.get(id)!, nodes: inside(id).slice(o.offset ?? 0, (o.offset ?? 0) + (o.limit ?? 500)), total: inside(id).length }),

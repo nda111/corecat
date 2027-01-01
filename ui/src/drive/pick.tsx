@@ -25,6 +25,7 @@ import { DriveView, type DrivePlace, type DriveViewHandle, type DriveViewProps }
 import { badName, cut, stemOf } from './naming'
 import type { DriveFiles } from './parts'
 import { DriveTitle, DriveWindow } from './window'
+import { hostCame } from './here'
 import { say, type Lang } from './words'
 
 type Common = {
@@ -87,6 +88,7 @@ const keepPlace = (folder: string | null) => { try { if (folder) localStorage.se
 /** The dialog pickFile() and pickFolder() ask in: once in the page. `onRenamed`, `onTrashed`, `onRestored`: DriveView's */
 export function DriveHost({ files, lang, ...more }: { files: DriveFiles; lang: Lang } & Pick<DriveViewProps, 'nameOf' | 'sealName' | 'onRenamed' | 'onTrashed' | 'onRestored'>) {
   const now = useSyncExternalStore((f) => { listeners.add(f); return () => void listeners.delete(f) }, () => ask, () => null)
+  useEffect(() => hostCame(), [])
   const a = useKept(now, now !== null), working = useRef(false), back = useRef<(() => boolean) | null>(null)
   // (signed out, as the hub says: not merely out of reach)
   useEffect(() => { let was = !!hub.state.server; const off = hub.on('change', (s) => { if (was && s.hub && !s.server) keepPlace(null); was = !!s.server }); return () => { off() } }, [])

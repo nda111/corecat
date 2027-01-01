@@ -50,7 +50,7 @@ jobs:
           node test/dist-node/sync.test.mjs
       - name: The server's tests
         working-directory: server
-        run: for t in test_api test_plugins test_connect test_bus test_migrate test_site test_manage test_store test_files test_migrate_v9 test_one_drive test_attacks; do uv run python tests/$t.py; done
+        run: for t in test_api test_plugins test_tools test_views test_steps test_plugin_side test_connect test_bus test_migrate test_site test_manage test_store test_files test_migrate_v9 test_one_drive test_attacks test_fetch test_on_pages; do uv run python tests/$t.py; done
       - name: Files
         run: |
           mkdir -p dist
@@ -66,4 +66,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.version.outputs.version }}
-        run: gh release upload "$TAG" dist/* --clobber || gh release create "$TAG" dist/* --title "corecat $TAG" --notes "See [CHANGELOG.md](https://github.com/nda111/corecat/blob/$TAG/CHANGELOG.md)."
+        # (a release that already has its files, put there from the local stage before the tag (1.12.0 on), keeps them: the apps
+        # lock those bytes' hashes. This build's files are then only compared with them, by what they hold: the job fails if they differ)
+        run: |
+          have=$(gh release view "$TAG" --json assets -q '.assets | length' 2>/dev/null || echo none)
+          if [[ "$have" == none ]]; then
+            gh release create "$TAG" dist/* --title "corecat $TAG" --notes "See [CHANGELOG.md](https://github.com/nda111/corecat/blob/$TAG/CHANGELOG.md)."
+          elif [[ "$have" == 0 ]]; then
+            gh release upload "$TAG" dist/*
+          else
+            echo "The release has its files already; they are kept. Compared with this build's:"
+            mkdir -p kept && gh release download "$TAG" -D kept
+            (cd kept && sha256sum *); (cd dist && sha256sum *)
+            differ=0
+            for f in dist/*; do
+              n=$(basename "$f"); k="kept/$n"
+              if [[ ! -f "$k" ]]; then echo "$n: not on the release"; differ=1; continue; fi
+              rm -rf cmp && mkdir -p cmp/a cmp/b
+              case "$n" in
+                *.tgz) tar xzf "$f" -C cmp/a; tar xzf "$k" -C cmp/b ;;
+                *.whl) (cd cmp/a && unzip -q "../../$f"); (cd cmp/b && unzip -q "../../$k"); rm -f cmp/*/*.dist-info/{RECORD,WHEEL} ;;
+              esac
+              if diff -r cmp/a cmp/b; then echo "$n: the same files"; else echo "$n: differs"; differ=1; fi
+            done
+            exit $differ
+          fi

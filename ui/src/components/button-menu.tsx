@@ -23,7 +23,7 @@ const kit = (themed: string): MenuKit => ({
 export function ButtonMenu({ label, items, children }: { label: string; items: MenuItem[] | MenuItem[][]; /** the button */ children: ReactNode }) {
   const after = useRef<() => void>(undefined)
   const menu = useRef<HTMLDivElement>(null), themed = useThemed() ?? '', parts = useMemo(() => kit(themed), [themed])
-  const [finger, setFinger] = useState(false), press = useMenuPress((open, by) => { if (open) setFinger(by) })
+  const [finger, setFinger] = useState(false), press = useMenuPress((open, by) => { if (open) setFinger(by) }, { menu: () => menu.current, back: () => !after.current })
   const groups = shown(items.length && Array.isArray(items[0]) ? (items as MenuItem[][]) : [items as MenuItem[]])
   return (
     <DropdownMenu.Root {...press.root}>
@@ -33,7 +33,7 @@ export function ButtonMenu({ label, items, children }: { label: string; items: M
           ref={menu} onPointerDownOutside={outsideOf(() => menu.current)} onFocusOutside={focusOutsideOf(() => menu.current)}
           align="start" sideOffset={6} collisionPadding={8} aria-label={label} data-by={finger ? 'finger' : 'mouse'}
           // (what puts the focus somewhere is done once the menu, which holds on to it, is gone)
-          onCloseAutoFocus={(e) => { if (after.current) e.preventDefault(); after.current?.(); after.current = undefined }}
+          onCloseAutoFocus={(e) => { press.closed(e); after.current?.(); after.current = undefined }}
           className={`${BOX} min-w-44 origin-(--radix-dropdown-menu-content-transform-origin) ${themed}`}
         >
           <MenuRows groups={groups} kit={parts} finger={finger} pick={(i) => { if (i.focuses) after.current = i.run; else i.run?.() }} />

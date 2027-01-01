@@ -125,6 +125,11 @@ old = boss.get(f"/api/dbcat/store/{f['id']}/content", params={'version': f['obje
 check(old.content == data, 'the old version, read')
 r = boss.post('/api/dbcat/store/uploads', json={'replace': f['id'], 'base': f['object'], 'size': len(new), 'blocks': bl})
 check(r.status_code == 409, 'made from an older version: 409')
+dv = boss.delete(f"/api/dbcat/store/{f['id']}/versions/nope")
+dv2 = boss.delete(f"/api/dbcat/store/{f['id']}/versions/{f['object']}")
+check(dv.status_code == 404 and dv2.status_code == 200 and dv2.json() == {'deleted': 1, 'versions': []}
+      and boss.get(f"/api/dbcat/store/{f['id']}/content").content == new, f'DELETE …/versions/{{obj}}: that version gone, the file as it is ({dv2.json()})')
+check(boss.delete(f"/api/dbcat/store/{f['id']}/versions").json()['deleted'] == 0, 'DELETE …/versions: all (none left)')
 
 # ---------- locked in the browser: the plain versions gone ----------
 plain1 = put(boss, 'dbcat', b'plain one', 'to lock.txt').json()

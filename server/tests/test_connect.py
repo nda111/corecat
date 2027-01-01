@@ -111,6 +111,41 @@ _, back = code_for(a, q)
 got2 = hub.post('/api/core/token', json={'code': back['code'][0], 'verifier': v}).json()
 t2 = TestClient(app, client=('192.0.2.17', 1), headers={'Authorization': f"Bearer {got2['token']}"})
 check(got2['apps'] == ['bibcat'] and t2.get('/api/bibcat/files').status_code == 200 and t2.get('/api/tabcat/sync/state').status_code == 403, "a token for bibcat: bibcat's API, not tabcat's")
+vault_codes = [t2.get('/api/core/vault').status_code, t2.put('/api/core/vault', json={'vault': {'v': 1, 'salt': 'eHl6', 'check': {'iv': 'eHl6', 'data': 'eHl6'}}}).status_code,
+               t2.post('/api/core/vault/reset', json={'password': 'x'}).status_code]
+check(all(s in (401, 403) for s in vault_codes) and t2.get('/api/core/me').status_code == 200 and t.get('/api/core/vault').json()['vault']['salt'] == 'YWJj',
+      f"a token for some apps only: never the vault (read, made or started anew), the rest of a hub's core as before ({vault_codes})")
+
+# what an app's own tokens may do on corecat's routes under its path (1.13.0): its token_allows; /_ask only if it says so
+bib = bibcat_like.app
+check(t2.get('/api/bibcat/store').status_code not in (401, 403) and t2.post('/api/bibcat/store/folders', json={'name': 'A'}).status_code not in (401, 403),
+      "no token_allows: an app's token may do all there, as before")
+seen = []
+def only_reads(user, action):
+    seen.append(action)
+    return action['read']
+bib.token_fn = only_reads
+fr = t2.post('/api/bibcat/store/folders', json={'name': 'B'})
+check(t2.get('/api/bibcat/store').status_code not in (401, 403) and fr.status_code in (401, 403),
+      f"token_allows: what it allows (a read) goes on, what it doesn't (a write) is refused ({fr.status_code})")
+w = next(a for a in seen if a['method'] == 'POST')
+check(w['part'] == 'store' and w['method'] == 'POST' and w['route'] == '/api/bibcat/store/folders' and w['read'] is False
+      and 'authorization' not in w['headers'] and w['headers'].get('content-type') == 'application/json',
+      f"the action as corecat found it: its part, method, route as declared, read or not, the headers but the token ({ {k: w[k] for k in ('part', 'method', 'route', 'read')} })")
+n = len(seen)
+check(t.post('/api/bibcat/store/folders', json={'name': 'C'}).status_code not in (401, 403) and len(seen) == n,
+      "a hub's token (for every app): token_allows not asked, as a browser's sign-in")
+check(t2.get('/api/bibcat/files').status_code == 200 and len(seen) == n, "the app's own routes: not asked (the app checks its own)")
+bib.token_fn = lambda user, action: 1 / 0
+import contextlib, io
+with contextlib.redirect_stdout(io.StringIO()):
+    check(t2.get('/api/bibcat/store').status_code in (401, 403), 'a token_allows that fails: refused')
+bib.token_fn = None
+check(t2.get('/api/bibcat/_ask').status_code in (401, 403) and t.get('/api/bibcat/_ask').status_code not in (401, 403),
+      "/_ask: not with an app's token unless the app says so; a hub's token as ever")
+bib.ask_tokens = True
+check(t2.get('/api/bibcat/_ask').status_code not in (401, 403), '... App(ask_tokens=True): its tokens may ask')
+bib.ask_tokens = False
 
 # ---------- seen, and ended: the account page, the admin's, the hub itself ----------
 mine = a.get('/api/core/me/sessions').json()['sessions']

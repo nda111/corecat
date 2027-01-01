@@ -16,6 +16,8 @@ Frames, JSON, each with an `op`:
                                          the hub, or its extension: which a connection is, the server knows by its
                                          token); `device`: that browser's only. Without them: every one of the app's
     {op: 'ping'}                         are you there? (a hub coming back to the screen: see 01_plan.md 3.3)
+    {op: 'used'}                         (1.13.0) its page is being used (on the screen, or asking askcat): the page used last
+                                         is the one a page tool asks (on_pages.py)
   server -> hub
     {op: 'hello', conn, user, boot, seq, apps}
     {op: 'answer', id, body}             `to`'s plugin answered at once (plugin.App.answer)
@@ -46,7 +48,7 @@ from collections import deque
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 
-from .. import auth
+from .. import auth, strict_json
 from ..plugin import CapError
 
 BUS_KEEP = 500       # (messages kept per account, at most, for hubs coming back)
@@ -69,6 +71,8 @@ def install(c):
             self.ws, self.user, self.apps, self.session, self.kind, self.device = ws, user, apps, session, kind, device
             self.app = app  # (the app whose page its hub is in; '': not said)
             self.id = secrets.token_hex(3)
+            self.at = time.monotonic()  # (when it came)
+            self.used = 0.0  # (when its page was last used, said by its hub: the page used last answers a page tool, on_pages.py)
             self.lock = asyncio.Lock()
             self.loop = asyncio.get_running_loop()  # (its own: closed from elsewhere through it, see sweep)
 
@@ -125,6 +129,7 @@ def install(c):
             loop.call_soon_threadsafe(lambda: asyncio.ensure_future(deliver(uid, msg)))
 
     c.bus_post = post
+    c.bus_loop = lambda: loop_of.get('loop')  # (the bus's event loop, once a hub has connected: on_pages.py sends on it)
 
     # What the server tells its own pages live (core.notify), told to the hubs too, for the apps' pages: an app's data moved on
     # ('head', {app, head}), its shares or mailbox ('shares', 'mail'), an app's own ('tabs', say). From 'core', to that app or to
@@ -238,7 +243,7 @@ def install(c):
                     await ws.close(code=4401)
                     return
                 try:
-                    frame = json.loads(raw) if len(raw) <= MAX_FRAME else None
+                    frame = strict_json.loads(raw) if len(raw) <= MAX_FRAME else None
                 except ValueError:
                     frame = None
                 if not isinstance(frame, dict):
@@ -247,6 +252,9 @@ def install(c):
                 op = frame.get('op')
                 if op == 'ping':
                     await conn.send({'op': 'pong'})
+                    continue
+                if op == 'used':
+                    conn.used = time.monotonic()
                     continue
                 if op != 'send':
                     await conn.send({'op': 'error', 'error': f'no such op: {op!r}'})

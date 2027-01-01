@@ -57,6 +57,7 @@
 .mail-answer.accepted { color: var(--primary); }
 .mail-answer.done { color: var(--primary); }
 /* the app's own mail: the sender's note, under its line */
+.mail-via { font-size: calc(12px * var(--fs, 1)); color: var(--muted-foreground); font-style: italic; }
 .mail-note { font-size: calc(13px * var(--fs, 1)); color: var(--muted-foreground); overflow-wrap: anywhere; white-space: pre-line; }
 .mail-x { flex: none; color: var(--muted-foreground); }
 .mail-body { display: flex; flex-direction: column; }

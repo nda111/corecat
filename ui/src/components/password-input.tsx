@@ -4,14 +4,16 @@ import { useRef, useState, type ComponentProps } from 'react'
 import { transitions } from '../motion'
 import { Button } from './button'
 import { Input } from './input'
+import { useRefs } from '../lib/refs'
 
 /** A password, as dots or as it is: the one fades into the other, and the eye has a line through it, or not */
-export function PasswordInput({ text, className, ...props }: ComponentProps<typeof Input> & { text: { show: string; hide: string } }) {
+export function PasswordInput({ text, className, ref, ...props }: ComponentProps<typeof Input> & { text: { show: string; hide: string } }) {
   const [seen, setSeen] = useState(false), [last, setLast] = useState<{ said: string; n: number } | null>(null), field = useRef<HTMLInputElement>(null), label = seen ? text.hide : text.show
+  const both = useRefs(field, ref) // (the caller's too: React 19's ref is a prop)
   return (
     <span className="relative block">
       {/* (not one for the browser to keep, or to fill in) */}
-      <Input ref={field} {...props} type={seen ? 'text' : 'password'} autoComplete="new-password" spellCheck={false} className={cn('pr-9', last && 'animate-[password-in_.24s_ease-out]', className)} />
+      <Input {...props} ref={both} type={seen ? 'text' : 'password'} autoComplete="new-password" spellCheck={false} className={cn('pr-9', last && 'animate-[password-in_.24s_ease-out]', className)} />
       {/* what it looked like before, going */}
       {last && (
         <span key={last.n} aria-hidden onAnimationEnd={() => setLast(null)} className="pointer-events-none animate-[password-out_.24s_ease-out_forwards] absolute inset-y-0 right-9 left-[13px] flex items-center overflow-hidden text-sm whitespace-pre">

@@ -112,6 +112,7 @@
   :root[data-motion="system"] .corecat-arrive { animation: none; }
   :root[data-motion="system"] .corecat-bulb-light::before { animation: none !important; }
   :root[data-motion="system"] #root > .corecat-loading { animation: none; }
+  :root[data-motion="system"] .corecat-ring-bar { transition: none; }
   :root[data-motion="system"] { --motion-fast: 0s; --motion-base: 0s; }
 }
 
@@ -285,6 +286,19 @@
 :root[data-arrived="faded"] .corecat-arrive { animation: none; }
 @keyframes corecat-arrive { from { opacity: 0; } }
 @keyframes corecat-turn { to { rotate: 360deg; } }
+/* The progress version (Loading's `progress`; in index.html, `.corecat-loading-progress` with `--progress` from 0 to 1 on it): a ring
+   filling from the top, clockwise, round at both ends, easing to each new value, over a see-through track; the app's name and the per
+   cent below it. It doesn't turn: it moves as it comes on. */
+.corecat-loading-progress { flex-direction: column; gap: 14px; }
+.corecat-ring { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; rotate: -90deg; }
+.corecat-ring-track { opacity: .18; }
+:root[data-theme="dark"] .corecat-ring-track { opacity: .3; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .corecat-ring-track { opacity: .3; } }
+/* (none of it at 0: a round end alone would be a dot) */
+.corecat-ring-bar { stroke-dasharray: 100; stroke-dashoffset: calc(100 - 100 * var(--progress, 0)); opacity: clamp(0, calc(var(--progress, 0) * 1000), 1);
+  transition: stroke-dashoffset .5s var(--ease-out-soft, ease-out), opacity .15s ease-out; }
+.corecat-loading-name { display: flex; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 500; color: var(--foreground); }
+.corecat-loading-percent { display: inline-flex; color: var(--muted-foreground); font-weight: 400; font-variant-numeric: tabular-nums; }
 
 /* the things themselves, carried (lib/drag.ts `carry`): hidden where they are, a see-through copy of each under the pointer */
 .corecat-carried { visibility: hidden; }
@@ -347,6 +361,7 @@ html[data-boxing] :is([data-pick], [data-pick] *) { transition-duration: 0s !imp
 #corecat-toasts [data-sonner-toast][data-mounted='false'] { --y: translateY(10px); } /* (not smaller too: sonner measures it so) */
 /* (a phone: sonner's column is the window's width from its margin on, past the window's right edge) */
 @media (max-width: 600px) { #corecat-toasts [data-sonner-toaster] { width: auto; } }
+@media (pointer: fine) { #corecat-toasts [data-sonner-toast] { cursor: pointer; } #corecat-toasts [data-sonner-toast] :is(button, a) { cursor: pointer; } }
 #corecat-toasts [data-sonner-toast]:active:not(:has(button:active)) { scale: .97; }
 #corecat-toasts [data-sonner-toast][data-removed='true'][data-swipe-out='false'] {
   --y: translateY(calc(var(--lift) * var(--offset) + 8px)); opacity: 0; transition: transform .16s ease-in, opacity .16s ease-in;
@@ -359,3 +374,112 @@ html[data-boxing] :is([data-pick], [data-pick] *) { transition-duration: 0s !imp
   height: auto; margin-left: 0; padding: 0; border-radius: 4px; background: transparent; color: var(--primary); font-size: 13px; font-weight: 600;
 }
 #corecat-toasts [data-sonner-toast][data-styled='true'] [data-cancel] { color: var(--muted-foreground); }
+
+/* AskBox (@corecat/ui/ask): askcat's, in whatever app it is: askcat's cornflower (the user's, 2026-12-22), surfaces in #6495ed, small
+   text in #4a72d8 (4.5:1 on white), lighter in the dark; its links and focus too (--primary within it) */
+.corecat-ask {
+  --ask-surface: light-dark(#6495ed, #5b86dc); --ask-ink: light-dark(#4a72d8, #8fb0f3); --ask-selected: light-dark(#e3ebfb, #1e2940);
+  --primary: var(--ask-ink); --ring: var(--ask-ink);
+  /* (1.13.0, the user's: the window wholly askcat's, never the app's colour: what an app's theme sets (themes/<app>.css), askcat's
+     here; its menus, drawn elsewhere in the page, are given this class too (Themed)) */
+  --action: var(--ask-surface); --action-hover: var(--ask-ink); --selected: var(--ask-selected); --accent: var(--ask-selected);
+}
+/* AskCat (@corecat/ui/ask, 1.13.0): askcat's cat, always in askcat's colours (the user, 2026-12-28): its body cornflower, lighter in
+   the dark; its face ink-dark. Its ears twitch now and then, its body breathes; data-still (less motion asked): none of that */
+.corecat-cat { --cat-body: light-dark(#6495ed, #8fb0f3); --cat-belly: light-dark(#b9cdf8, #dbe6fc); --cat-edge: light-dark(#4f80e0, #6f97ea);
+  --cat-ink: #142650; --cat-shine: #ffffff; overflow: visible; flex: none; }
+.corecat-cat-body { fill: var(--cat-body); }
+.corecat-cat-edge { stroke: var(--cat-body); }
+.corecat-cat-paw { stroke: var(--cat-edge); }
+.corecat-cat-belly { fill: var(--cat-belly); }
+.corecat-cat-tail { stroke: var(--cat-body); }
+.corecat-cat-bob { transform-box: view-box; transform-origin: 60px 140px; animation: corecat-cat-bob 2.4s ease-in-out infinite; }
+.corecat-cat-ear-l { transform-box: view-box; transform-origin: 34px 40px; animation: corecat-cat-ear-l 2.8s infinite; }
+.corecat-cat-ear-r { transform-box: view-box; transform-origin: 86px 40px; animation: corecat-cat-ear-r 3.5s infinite .8s; }
+.corecat-cat-pupil { animation: corecat-cat-look 1.1s ease-in-out infinite alternate; }
+.corecat-cat[data-still] * { animation: none !important; }
+@keyframes corecat-cat-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px) scale(1.02, .98); } }
+@keyframes corecat-cat-ear-l { 0%, 84%, 100% { transform: rotate(0); } 87% { transform: rotate(-18deg); } 90% { transform: rotate(5deg); } 94% { transform: rotate(-9deg); } }
+@keyframes corecat-cat-ear-r { 0%, 80%, 100% { transform: rotate(0); } 83% { transform: rotate(18deg); } 86% { transform: rotate(-5deg); } 90% { transform: rotate(9deg); } }
+@keyframes corecat-cat-look { from { transform: translateX(-3px); } to { transform: translateX(3px); } }
+/* An answer as it's written (@corecat/ui/markdown): the last of it, a caret that blinks */
+.corecat-markdown.writing > :last-child::after { content: ""; display: inline-block; width: .5em; height: 1em; margin-left: 2px; vertical-align: -0.15em;
+  background: currentColor; opacity: .5; animation: corecat-caret 1s steps(2) infinite; }
+.corecat-markdown.writing { min-height: 1.625em; }
+.corecat-markdown > :first-child { margin-top: 0; }
+@keyframes corecat-caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .corecat-markdown.writing > :last-child::after { animation: none; } }
+/* The command window (@corecat/ui/ask, 1.13.0), as the user picked of the drafts: C's small chat (the cat's face in the head, the
+   question a bubble, the answer beside the face, a card with a switch per row) with A's field (one large rounded field holding Attach,
+   the model and a gradient Send). Its card is AskBox's Card, drawn so here only. Unlayered: over the utilities it's drawn with */
+.corecat-command-box { box-shadow: 0 28px 80px -24px rgb(40 60 120 / .4), 0 0 0 1px color-mix(in oklab, var(--foreground) 8%, transparent); }
+/* (a phone's sheet springs up a little past its place as it opens: its own surface goes on below its bottom edge, so the page never
+   shows under it at the top of the spring: the user's finding, 1.13.0) */
+.corecat-command-sheet { box-shadow: 0 60px 0 0 var(--card), 0 28px 80px -24px rgb(40 60 120 / .4), 0 0 0 1px color-mix(in oklab, var(--foreground) 8%, transparent); }
+.corecat-command-head { background: var(--card); border-bottom: 1px solid color-mix(in oklab, var(--foreground) 7%, transparent); }
+.corecat-command-face { background: var(--ask-selected); }
+/* (unpinned, the window is a speech bubble: it and its tail one shape, one shadow following both (a filter, not the box's shadow),
+   its edge a hairline; the tail of its surface and edge, its base over the window's edge, so no seam: the user's finding, 1.13.0) */
+.corecat-command-box.corecat-command-bubbled { box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 9%, transparent);
+  filter: drop-shadow(0 14px 22px rgb(40 60 120 / .2)) drop-shadow(0 2px 5px rgb(40 60 120 / .1)); }
+/* (the many-changes card (its timeline): small checkboxes for the rows, All small by the count: the node is the step's tick) */
+.corecat-command [data-ask-batch] input[type=checkbox] { width: 14px; height: 14px; accent-color: var(--ask-surface); }
+.corecat-command [data-ask-batch] [data-ask-view-checks] > div:first-child { justify-content: flex-start; }
+.corecat-command [data-ask-batch] [data-ask-view-checks] > div:first-child > label { margin-left: 0; order: -1; }
+.corecat-command [data-ask-batch] [data-ask-rows] label { padding-block: 4px; }
+/* (the field, a card waiting: one line, just it and Send) */
+[data-command-composer][data-compact] [data-command-attach], [data-command-composer][data-compact] [data-command-model], [data-command-composer][data-compact] [data-command-close-mode] { display: none; }
+[data-command-composer][data-compact] textarea { min-height: 0; flex: 1; }
+[data-command-composer][data-compact] > :last-child { margin-left: auto; }
+.corecat-command-tail { position: absolute; overflow: visible; pointer-events: none; }
+.corecat-command-tail-fill { fill: var(--card); }
+.corecat-command-tail-edge { stroke: color-mix(in oklab, var(--foreground) 9%, transparent); stroke-width: 1; stroke-linejoin: round; }
+.corecat-command-round { background: color-mix(in oklab, var(--foreground) 5%, transparent); }
+.corecat-command-round:hover { background: color-mix(in oklab, var(--foreground) 10%, transparent); }
+.corecat-command-me { align-self: flex-end; max-width: 82%; padding: 8px 13px; border-radius: 14px 14px 5px 14px; background: var(--ask-surface); color: #fff;
+  line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.corecat-command-it { display: flex; align-items: flex-end; gap: 8px; max-width: 92%; }
+.corecat-command-said { min-width: 0; padding: 9px 13px; border-radius: 14px 14px 14px 5px; background: color-mix(in oklab, var(--foreground) 5%, var(--card)); line-height: 1.6; }
+.corecat-command-composer { background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .04); }
+.corecat-command-send { background: linear-gradient(135deg, light-dark(#7aa6f5, #7096e4), var(--ask-surface)); box-shadow: 0 4px 14px -4px var(--ask-surface); }
+.corecat-command-send:disabled { box-shadow: none; }
+/* (the cat's small bubble, as the window's: its surface, a hairline edge, one shadow following it and its tail (the user's, 1.13.0:
+   the cornflower fill's buttons read badly); what it says in the foreground, a change's Undo a small plain button, what it undoes
+   muted beside it) */
+.corecat-command-bubble { box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 9%, transparent);
+  filter: drop-shadow(0 10px 18px rgb(40 60 120 / .18)) drop-shadow(0 2px 4px rgb(40 60 120 / .08)); }
+.corecat-command-bubble [data-ask-undo] { border: 0; height: 1.75rem; padding: 0 .625rem; border-radius: .5rem; gap: .375rem; color: var(--foreground); font-weight: 500;
+  background: color-mix(in oklab, var(--foreground) 6%, transparent); max-width: 100%; }
+.corecat-command-bubble [data-ask-undo]:hover:not(:disabled) { background: color-mix(in oklab, var(--foreground) 11%, transparent); }
+.corecat-command-bubble [data-ask-undo] > span { color: var(--muted-foreground); font-weight: 400; min-width: 0; }
+.corecat-command-cardbox { box-shadow: 0 24px 70px -20px rgb(40 60 120 / .4), 0 0 0 1px color-mix(in oklab, var(--foreground) 7%, transparent); }
+/* (the card: a band with what it is, its words and view, then its buttons, round) */
+.corecat-command [data-ask-card] { margin: 0; padding: 0; overflow: clip; border-radius: 12px; background: var(--card);
+  border: 1px solid color-mix(in oklab, var(--ask-surface) 35%, var(--border)); }
+.corecat-command-cardbox [data-ask-card] { border: 0; border-radius: 0; }
+.corecat-command [data-ask-card] > p:first-child { margin: 0 0 8px; padding: 10px 14px; background: var(--ask-selected); font-size: 13px; font-weight: 600; }
+.corecat-command [data-ask-card] > :not(:first-child):not([data-ask-card-buttons]) { margin-inline: 14px; }
+.corecat-command [data-ask-card] > div:not([data-ask-card-buttons]) { border: 0; padding: 0; background: transparent; }
+.corecat-command [data-ask-card-buttons] { margin: 8px 0 0; padding: 10px 14px; border-top: 1px solid var(--border); border-radius: 0; background: var(--card); }
+.corecat-command [data-ask-card-buttons] > button { flex: 1; height: 36px; border-radius: 999px; font-weight: 600; }
+.corecat-command [data-ask-allow] { background: var(--ask-surface); color: #fff; border: 0; }
+.corecat-command [data-ask-deny] { background: color-mix(in oklab, var(--foreground) 6%, transparent); border: 0; }
+/* (a switch per row: the view's checkboxes, as they are, drawn as switches) */
+.corecat-command [data-ask-card]:not([data-ask-batch]) input[type=checkbox]:not([aria-hidden=true]) { appearance: none; position: relative; flex-shrink: 0; width: 32px; height: 18px;
+  margin-top: 1px; border-radius: 9px; border: 0; background: color-mix(in oklab, var(--foreground) 22%, transparent); transition: background-color .15s ease-out; cursor: pointer; }
+.corecat-command [data-ask-card]:not([data-ask-batch]) input[type=checkbox]:not([aria-hidden=true])::before { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform .15s ease-out; }
+.corecat-command [data-ask-card]:not([data-ask-batch]) input[type=checkbox]:not([aria-hidden=true]):checked { background: var(--ask-surface); }
+.corecat-command [data-ask-card]:not([data-ask-batch]) input[type=checkbox]:not([aria-hidden=true]):checked::before { transform: translateX(14px); }
+.corecat-command [data-ask-card]:not([data-ask-batch]) input[type=checkbox]:not([aria-hidden=true]):indeterminate { background: color-mix(in oklab, var(--ask-surface) 55%, transparent); }
+.corecat-command [data-ask-card]:not([data-ask-batch]) input[type=checkbox]:not([aria-hidden=true]):indeterminate::before { transform: translateX(7px); }
+.corecat-command [data-ask-card] input[type=checkbox]:disabled { opacity: .45; cursor: default; }
+.corecat-command [data-ask-card] input[type=checkbox]:focus-visible { outline: 2px solid var(--ask-ink); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .corecat-command [data-ask-card] input[type=checkbox], .corecat-command [data-ask-card] input[type=checkbox]::before { transition: none; } }
+/* (what opens over the page while the command window is open, from it or its card (its model menu, My files' picker, an app's
+   dialog or menu while it's pinned): over the window's layers (its scrim 60, its box 61), never under them: askcat's finding,
+   1.13.0. A menu's popper takes its z-index from its content, inline, hence !important. Tooltips (a popover, in the top layer) and
+   toasts are over everything already) */
+body:has([data-command-box]) [data-radix-popper-content-wrapper] { z-index: 70 !important; }
+body:has([data-command-box]) [data-slot=dialog-overlay], body:has([data-command-box]) [data-slot=dialog-content] { z-index: 70; }
+body:has([data-command-box]) [data-told] { z-index: 71; }

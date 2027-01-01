@@ -64,7 +64,7 @@ def session_user(db, token, touch=True, ip=None):
     if not token:
         return None
     now = time.time()
-    row = db.one('''select u.*, s.last_seen session_seen, s.ip session_ip, s.created_at session_created, s.kind session_kind, s.apps session_apps
+    row = db.one('''select u.*, s.last_seen session_seen, s.ip session_ip, s.created_at session_created, s.kind session_kind, s.apps session_apps, s.client session_client
                     from sessions s join users u on u.id = s.user_id
                     where s.token = ? and s.expires_at > ? and u.disabled = 0''', token_hash(token), now)
     if row and touch:

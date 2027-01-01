@@ -2,7 +2,7 @@
 <body><p id="me"></p>
 <script type="module">
 // An app's page, as any app's would be: the hub put in, the family asked and answering. Driven by e2e.py through window.t.
-import { family, hub } from '../../src/index.ts'
+import { family, hub, servePageTools } from '../../src/index.ts'
 const app = location.hostname.split('.')[0]
 document.getElementById('me').textContent = app
 const seen = { changes: [], resets: 0, asked: [] }
@@ -11,6 +11,7 @@ hub.on('reset', () => { seen.resets++ })
 family.answer('open', (body, from) => { seen.asked.push({ type: 'open', body, from }); return { opened: body, by: app } })
 family.answer('add', (body, from) => { seen.asked.push({ type: 'add', body, from }); return { added: (body?.works ?? []).length, by: app } })
 window.t = {
+  servePageTools: () => { servePageTools(app, { tools: { shout: { run: (args) => ({ text: String(args.word).toUpperCase() }) } } }); return true },
   hub, family, seen,
   // (at a server's own site (e2e_site.py): the hub its site.json says; else the test's hub, given)
   ready: () => hub.ready(location.hostname.endsWith('.own.localhost') ? { wait: 4000 } : { hub: `http://hub.csw.localhost:${location.port}`, wait: 2500 }),

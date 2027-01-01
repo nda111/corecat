@@ -41,7 +41,7 @@ def shot(pg, name):
 
 MENU = '[role=menu]'
 rows = lambda pg, sel=MENU: pg.locator(f'{sel} >> nth=0').evaluate(
-    "m => [...m.children[0]?.matches?.('[data-menu-level]') ? m.children[0].children : m.children].map(e => e.getAttribute('role') === 'separator' ? '—' : e.textContent.trim().replace(/\\s+/g, ' '))")
+    "m => { m = m.querySelector(':scope > div > [data-scroller] > [data-scroll-content] > div') ?? m; return [...m.children[0]?.matches?.('[data-menu-level]') ? m.children[0].children : m.children].map(e => e.getAttribute('role') === 'separator' ? '—' : e.textContent.trim().replace(/\\s+/g, ' ')) }")
 said = lambda pg: pg.inner_text('#menu-said')
 
 with sync_playwright() as p:
@@ -110,6 +110,41 @@ with sync_playwright() as p:
             got.append((pg.get_attribute(sel, 'data-state'), pg.locator(MENU).count()))
             pg.keyboard.press('Escape'); pg.wait_for_selector(MENU, state='detached')
         check(got == [('open', 1)] * 3, f'{sel} pressed again right after a choice: open, and stays so ({got})')
+    pg.close()
+    # ---------- the focus, as a button's menu shuts: back on the button at once, and never taken from where the person is by then ----------
+    pg = b.new_page(viewport={'width': 900, 'height': 700}); pg.goto(HOME); pg.wait_for_selector('#menu-box')
+    pg.evaluate("() => { const i = document.createElement('input'); i.id = 'probe'; i.style = 'position:fixed;right:8px;bottom:8px;z-index:1'; document.body.append(i) }")
+    at, gone = (lambda: pg.evaluate("document.activeElement.id || document.activeElement.tagName")), (lambda: pg.wait_for_selector(MENU, state='detached'))
+    ROW = {'#menu-button': '[role=menuitem] >> nth=0', '#menu-choice': '[role=menuitemradio] >> nth=1'}
+    def opened(sel): pg.click(sel); pg.wait_for_selector(MENU); pg.wait_for_function("() => document.querySelector('[role=menu]').getAnimations().every((a) => a.playState === 'finished')")
+    for sel, row in ROW.items():
+        for how in ('by the app', 'by a click'):
+            pg.evaluate("document.getElementById('probe').value = ''"); opened(sel); pg.click(row)
+            if how == 'by the app': pg.evaluate("document.getElementById('probe').focus()")
+            else: pr = pg.locator('#probe').bounding_box(); pg.mouse.click(pr['x'] + pr['width'] / 2, pr['y'] + pr['height'] / 2)
+            fading = pg.locator(MENU).count()
+            for ch in 'hello world': pg.keyboard.type(ch); pg.wait_for_timeout(30)
+            got = pg.input_value('#probe'), at(), pg.locator(MENU).count()
+            check(fading == 1 and got == ('hello world', 'probe', 0), f'{sel}: a field gone to {how} as the menu fades: every letter there ({got})')
+        for how in ('a row clicked', 'Enter on a row', 'Esc', 'a press outside'):
+            opened(sel)
+            if how == 'a row clicked': pg.click(row)
+            elif how == 'a press outside': pg.mouse.click(700, 300)
+            else:
+                pg.keyboard.press('ArrowDown'); pg.keyboard.press('Enter' if how[0] == 'E' and how[1] == 'n' else 'Escape')
+            pg.wait_for_function("(s) => document.querySelector(s).dataset.state === 'closed'", arg=sel); pg.evaluate('new Promise((r) => requestAnimationFrame(r))')
+            soon, there = at(), pg.locator(MENU).count(); gone(); after = at()
+            # (a press outside puts the focus nowhere by itself, as it goes down: the button has it once the menu is gone)
+            check((soon == sel[1:] or how == 'a press outside') and after == sel[1:] and there == 1, f'{sel}, {how}: the focus on the button while it still fades, and after ({soon}, {after})')
+        # (opened again while it fades: the keys are the menu's)
+        bx = pg.locator(sel).bounding_box(); opened(sel); pg.click(row); pg.mouse.click(bx['x'] + 20, bx['y'] + bx['height'] / 2)
+        pg.wait_for_function("(s) => document.querySelector(s).dataset.state === 'open'", arg=sel); pg.wait_for_timeout(300)
+        inside = pg.evaluate("!!document.activeElement.closest('[role=menu]')"); pg.keyboard.press('ArrowDown'); first = pg.evaluate("document.activeElement.getAttribute('role') ?? ''")
+        check(inside and first.startswith('menuitem'), f'{sel} pressed again as it fades: the focus in the menu, the arrows heard ({inside}, {first})')
+        pg.keyboard.press('Escape'); gone()
+    # (a row that puts the focus somewhere itself: the button doesn't take it)
+    opened('#menu-focuses'); pg.click('[role=menuitem] >> nth=0'); gone(); check(at() == 'menu-field', f'a row with `focuses`: the focus where it put it ({at()})')
+    opened('#menu-keeps'); pg.click('[role=menuitemradio] >> nth=1'); gone(); check(at() != 'menu-keeps', f'returnFocus false: not given back ({at()})')
     pg.close()
     # ---------- a finger ----------
     ctx = b.new_context(viewport={'width': 400, 'height': 760}, has_touch=True, is_mobile=True, device_scale_factor=2)

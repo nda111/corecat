@@ -114,14 +114,16 @@ def install(app, config, plugins, server_url):
     def described() -> dict:
         return {'hub': site.hub, 'apps': dict(site.apps), 'server': server_url() or None}
 
-    def headers(who: str) -> dict:
+    def headers(who: str, path: str = '') -> dict:
         # (the hub's pages framed by the apps of this site only (its iframe in each); an app's by none but itself, unless the app says
         # its pages may be framed anywhere (App(framed=True)): then no frame-ancestors at all, as a CSP `*` doesn't take a file: page)
         out = {'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin'}
         a = plugins.apps.get(who) if who != 'hub' else None
         if a is not None and a.framed:
             return out
-        frames = ' '.join(["'self'", *site.apps.values()]) if who == 'hub' else "'self'"
+        # (an app's paths framed by the site's own pages (App(site_framed=...)): by the hub and every app here, as the hub is)
+        shared = a is not None and any(path == p or (p.endswith('/') and path.startswith(p)) for p in a.site_framed)
+        frames = ' '.join(["'self'", *site.apps.values()]) if who == 'hub' else ' '.join(["'self'", site.hub, *site.apps.values()]) if shared else "'self'"
         return {'Content-Security-Policy': f'frame-ancestors {frames}', **out}
 
     async def pages(scope, receive, send):
@@ -143,7 +145,7 @@ def install(app, config, plugins, server_url):
                              f'this server has no pages of it. Open it at {"hubcat.ghyeok.com" if who == "hub" else who + ".ghyeok.com"}.</p>',
                              404, headers=headers(who))
         else:
-            r = serve(root, path, scope.get('query_string', b'').decode('latin-1'), headers(who))
+            r = serve(root, path, scope.get('query_string', b'').decode('latin-1'), headers(who, path))
         await r(scope, receive, send)
 
     zipped = GZipMiddleware(pages, minimum_size=1024, exclude_content_types=DEFAULT_EXCLUDED_CONTENT_TYPES)

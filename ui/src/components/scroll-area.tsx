@@ -32,23 +32,24 @@ type Props = {
   under?: number
   /** its scrollbar is thinner, for a narrow list */
   slim?: boolean
-  /** its ends hold firm (1.7.0): a pull gives a little, stiffly; what runs into one stops there, with no bounce */
+  /** @deprecated (1.13.0) every ScrollArea bounces softly (the user, 2026-12-29: soft everywhere); kept so a page that passes it
+   *  still builds, and it changes nothing */
   firm?: boolean
   children: ReactNode
 }
 
 /** A list that scrolls up and down (as high as its box, or with only a most given, as what's in it), with give at its ends and a slim scrollbar over it (see lib/scroll-feel.ts) */
-export function ScrollArea({ ref, className, label, sideways, settle, bar = true, under = 0, slim, firm, children }: Props) {
+export function ScrollArea({ ref, className, label, sideways, settle, bar = true, under = 0, slim, children }: Props) {
   const element = useRef<HTMLDivElement>(null)
   const thumb = useRef<HTMLDivElement>(null), across = useRef<HTMLDivElement>(null)
   const feel = useRef<ScrollFeel>(null)
   const keys = label !== undefined
 
   useEffect(() => {
-    feel.current = scrollFeel(element.current!, thumb.current!, { keys, under, firm })
+    feel.current = scrollFeel(element.current!, thumb.current!, { keys, under })
     feels.set(element.current!, feel.current)
     return () => { feels.delete(element.current!); feel.current?.destroy() }
-  }, [keys, under, firm])
+  }, [keys, under])
   useEffect(() => {
     if (!sideways) return
     const along = scrollFeel(element.current!, across.current!, { keys: false, axis: 'x', inline: true })

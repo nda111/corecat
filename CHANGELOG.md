@@ -4,6 +4,253 @@ What changed in each release of corecat. Its four packages (`corecat-server`, `@
 `@corecat/extension`) have one version together. Each release's files (the server's wheel, the three packages' `.tgz`) are on
 [GitHub Releases](https://github.com/nda111/corecat/releases).
 
+## 1.13.0 (2027-01-01)
+
+askcat comes to every app: an app can give the model tools, ask the person about each change on a card (with a small form to narrow
+it), undo a whole plan in one press, and bring its own Agent Skills. Each app has the same command window, with askcat's cat sitting at
+the bottom right. This one release also has what was made as 1.8.1, 1.9.0, 1.10.0, 1.11.0 and 1.12.0, none of which was released
+alone.
+
+New in 1.13.0:
+
+**corecat-server**
+- Fixes:
+  - An undo or redo that changed nothing no longer marks the step done or undone, so it can be tried again. One that changed only
+    part leaves the step "partly" done: pressing Undo or Redo again goes on with what's left, and nothing is done twice.
+- `core.fetch(url, most=, seconds=, headers=, app=)`, giving the answer's headers too: fetching from the web for an app's server side, safely. It fetches only from the
+  public internet (checked after the name is looked up, and again at each redirect), with a size cap and a time limit, and
+  corecat's own User-Agent.
+- `store.delete_versions`: a file's earlier versions deleted, one or all (`DELETE /api/<app>/store/{node}/versions[/{obj}]`); their
+  content goes at the next tidy.
+- `@app.token_allows`: an app decides what its own tokens (an extension's, a program's) may do on corecat's routes under its path
+  (store, sync, shares, mail, _ask, _steps). `App(ask_tokens=True)`: its tokens may ask askcat; without it, only its pages may.
+- A tool's `label` ({en, ko}), shown to people in place of its name. A skill's title and description for people, in English and
+  Korean, from its `metadata` (`title`, `title-ko`, `description-ko`).
+- Tools answered by a page: `app.page_tool(...)` gives askcat what only an app's page can do (pdfcat's work on the open PDF, tabcat
+  opening tabs). The server asks the account's open page of the app used last (on the screen, or asking askcat: so the page a run
+  was asked from, not one opened later elsewhere), and the tool says to open the app when none is. What it
+  changed is one step, which the app's `@app.undo` may hand back to a page (`core.on_page`). A long one (OCR) may take up to 600
+  seconds while its page says it's still at it.
+- Sharing for an app's tools, as its pages can: `core.share_role` (giving back the role it replaced), `share_remove` (also leaving),
+  `share_cancel_invite`, `share_end`, and `core.mail_answer` (accept or decline an invite); and to read them, `core.share_people` and
+  `core.mail_read`. `core.store.put_file`: a file from bytes
+  in one call, for an export. A tool of kind `lasting` can't be a step; its card says it can't be undone.
+- A card's `marks` (the ids of what it would change, for the page to mark) and the view block `changes` (many things × their fields,
+  each change ticked, or a row's own choice). A field of kind `secret` (a password typed on the card: masked, never shown back,
+  for the tool alone), and a choice's option with a small picture of itself; a choice may have a single option. A context part `scope` (what the person is looking at, by reference) and `ref` on any
+  part. `POST /api/<app>/_ask/keep`: a chat asked not to be kept, kept after all.
+- Choosing the model: `GET /api/<app>/_ask/models` lists the models that can answer there for the person (from askcat's `models()`:
+  50 at most, the default always one of them; none from an askcat without it), and a question may name one (`model`); a run's
+  state says which model answered. A model marked `external` (it runs outside this server) is told so to the page.
+- Skills for the command window's "/" menu: `GET /api/<app>/_ask/skills?needs=&q=&lang=` (askcat's `skills()`: those of this app or
+  everywhere that fit what the window's context gives, pinned first, then the recently used, 50 at most), and `skill: {name, input}` on
+  a question. An app's built-in skills are its Agent Skills, with `metadata: needs:` (document, page, selection or items) and
+  `apps: everywhere`, given in `shown`.
+- How hard the model thinks: a model may list the levels it takes (`effort`), and a question may say one (`effort`).
+- The page's own view tools: a question may bring `page` (the tools of the page it's asked from that only change what's shown:
+  going to, scrolling, zooming, opening, finding), given to askcat as `asking.page`; the run calls them back (`page_calls` in its
+  state) and the page answers (`POST /api/<app>/_ask/{run}/page`). Only from the person's own page: a token limited to some apps
+  brings none and can't answer.
+- A model's `group` ('server' or 'cloud', its company the `provider`), and `others` in `_ask/models`: the known providers not
+  connected yet, each how it's connected and where in askcat's page.
+- Going back in a chat: `GET` and `POST /api/<app>/_ask/chats/{chat}/rewind` (what going back to before a question would do, the
+  changes after it with whether each can be undone; then done, those chosen undone first) and `…/rewind/restore` (undone again).
+  Only from the person's own page: a token limited to some apps is refused.
+- `core.on_page` called on the bus's own loop says so at once (call it from a worker thread), rather than waiting for nothing.
+
+**@corecat/ui**
+- The window closed, a short answer (going somewhere, reading, small changes; two lines at most, no card) is told in the cat's
+  bubble, its links working, rather than opening the window again: it fades after a while (the pointer over it holds it), a click
+  opens the window at it, Escape and Back put it away. The page's done lines are in its language, its own words with what was
+  asked filled in.
+- The command window is wholly askcat's colour in every app: its menus (drawn elsewhere in the page) too, their picked and active
+  rows, the "/" menu, focus, a card's checks, links; never the app's own.
+- In a narrow window (320 px), the field's chips give way first, their words cut short, so Send never leaves the box.
+- The window's model menu: this server's models first; then the cloud's, a submenu a company (beside it on a computer, on hover or →;
+  in its place on a phone, Back going up first); then the providers not connected, each opening askcat's page at its connect step
+  in a new tab. `ChoiceMenu` takes `sub` on a choice for that, and `more` for rows under a heading at its foot.
+- The command window's "/" menu: "/" typed first opens it at once with every command and skill, each "/name — what it does", the
+  commands first; typing finds them by the English name and by their words in either language; arrows, Enter or Tab, Escape (Back
+  on a phone). Commands: /new, /history, /model [name] (picks it), /effort [low|medium|high] (a chip by the model's for a model that
+  takes it, kept per chat), /rewind (back to an earlier question: it and those after go, its words come back to the field, the
+  changes after it undone too if they can be; one Undo brings it all back), /undo, /close, /skills, /help; one that can't be used
+  now is greyed with why. A skill picked is a chip in the field, what's typed after it its input; picking one chooses the scope it
+  needs (`ScopeItem.needs`). Pinned skills are among the suggestions. At the menu's foot: Make a skill, Manage skills. It grows up
+  from the field as what's found changes, nothing under it moving. It runs up from the
+  field: the best match nearest it, the commands nearest, the skills above, each group's heading under its rows, so what's near the
+  field stays put as the words narrow it. ↑ goes up through every row, ↓ back down and on to the foot's buttons, round again at the
+  ends, each scrolled smoothly into sight; Home the first, End the furthest; the pointer sets the row only once it moves.
+- The "/" menu, the model menu and the effort menu for a page's own field (askcat's chat page): `useSlash` (the field's text,
+  commands and skills given, what's sent told back), `ModelMenu` and `EffortMenu` (the models and the choice given). They ask
+  nothing themselves.
+- `CommandWindow` (`@corecat/ui/ask`): askcat in every app's page, opened by its cat at the bottom right or ⌘K / Ctrl+K. Asked, the
+  box flies into the cat, whose face and words follow what askcat is doing; a change grows out of its bubble as a card, marked in
+  the page as it would be; done, it says so with an Undo. On a phone, a sheet from the bottom. `AskCat`: the cat alone. A file can be
+  attached, from My files or the computer; a file a tool gave back can be downloaded. A chat's earlier turns are shown, and a new
+  scope chosen while a chat goes on is sent with the next question. ⌘K never opens it over another dialog; an app may let ⌘K open
+  it from its own fields (`shortcutIn="fields"`) and take "Continue in askcat" itself (`onContinue`, called once askcat has kept
+  the chat). On a Mac only ⌘K opens it, elsewhere Ctrl+K.
+  - It looks like a small chat, and it's the cat's own speech bubble: up and to the left of the cat, its tail to the cat's face (on
+    a phone too; pinned, at the side as before). The cat turns its whole body to it as it opens, its head round to
+    a three-quarter view with it (its face round the still round head, the far eye narrow), raised, its eyes on it,
+    and back as it closes, smoothly even when opened or closed again halfway. The question in a bubble, the answer beside the cat's
+    face; the scope's chips above one large field that holds Attach, the model, when to close, and Send. A card in it has a switch
+    for each row.
+  - After a question is sent it closes, stays, or decides (Auto, the default): a small classifier shipped with it guesses from the
+    words (a change to the page: it closes; a question: it stays), and what askcat does has the last word (a card tucks it into the
+    cat; an answer in words opens it again). Auto closing says so by the cat, with "Keep open".
+  - The model can be chosen there, from those askcat lists, the default starred; the choice is kept for the account and the app.
+    With one model its name is shown; with none, nothing.
+  - A model that runs outside the server has a globe by it in the menu; picking one says, in a toast, that what's being looked at
+    may leave the server (only as it's picked, not on each question).
+  - A model askcat lists as locked (`locked`, `reason`: the ChatGPT plan's until askcat's page is opened once) is greyed, not to be
+    picked, a lock by it; the reason once under its group's heading, "Open askcat" on the same line; the list is asked again as
+    the page is come back to, the window open. askcat's tiny /unlock/ page, in a hidden frame, unlocks them quietly where it can
+    (`ask.unlock()`); a question for a locked model (or one askcat refuses as locked) is never lost: unlocked and sent, else kept
+    in the field with why and "Open askcat", and "Send again" once it's usable.
+  - `App(site_framed=('/unlock/',))`: an app's pages at those paths may be framed by its own site's hub and apps (askcat's).
+  - The changes a run gathers can be shown as one card (`card.batch`): Apply all, Apply selected, Discard, each change a row
+    (grouped, with All). `views.batch(items)` makes its view from the changes' own cards and `views.batch_split` reads the answer
+    back per change; `core.tools.batch(user, label)` runs the approved calls as one step per app (`call(..., batch=b)`), undone
+    in one press. A tool with no card words of its own shows its label in the asked language, not its name.
+  - Earlier chats: a clock in the window's head lists the account's recent chats (this app's first; found by name past 10), and
+    "Asked before" shows the first few; picking one shows its turns and asks on in it (`GET /api/<app>/_ask/chats`, the
+    provider's `chats()`; `ask.chats()`).
+  - The window's height eases (200 ms) as what's in it changes, growing from its tail; the answer stays in sight as it comes,
+    unless scrolled up (then "New" to go down); "Continue in askcat" opens its tab at the press (a popup blocker took it before).
+  - The changes of one answer drawn as a timeline (`card.steps`, from `views.batch_steps`): a rail, a node per step that is its
+    tick, each kind's colour on its node (changes, additions, deletions and what can't be undone, what leaves the server), all
+    words to the right; across instead in a short wide window, each step's rows folded to "+n". There, the window sits beside the
+    cat at the screen's whole height, and while a card waits its scopes and field step aside.
+  - A tool kind `light` (a small change, added to or easily put back, in what the person has open): askcat does it at once from the
+    person's own window and says so (`state.applied`): one line, one Undo for the run, a done timeline when pressed; with other
+    changes, the card shows it done above them. `core.tools.batch(..., then=)` goes on with an earlier batch's steps.
+    A light tool may ask for one call (`asks=fn(user, args)`: one inside something shared, say): `core.tools.light(...)` and
+    card_view's `light` say whether a call may be done at once.
+  - On a computer a toast closes when clicked anywhere on it (its buttons do their own); on a phone it's swiped away as before.
+  - Asked with no language given, the window, AskBox and `ask.start` take the page's (`<html lang>`, else the browser's: `pageLang()`),
+    not English.
+  - The system's Back on a phone or tablet closes its menu, then the window, then a card (put back in the bubble, not answered),
+    before the page is ever left. Opened on a touch screen, no keyboard comes up until the field is tapped, so one Back closes it.
+  - Pinned open (pdfcat's reader), it looks at the scope again as the page's selection changes.
+  - Escape closes it even just after a menu of the page's opened it; a dialog over it (My files' picker) closes first.
+  - Attach offers My files wherever the page has a DriveHost, even one put in the page before the window.
+  - Its Attach menu closes at a tap anywhere outside it: in the window, only the menu; on the page, the window too, as it would.
+  - While it's open over the page (or as a phone's sheet), the app's drawer isn't pulled out by a finger from the left, so Android's
+    Back swiped in from there only closes the window.
+  - What opens from it (its model menu, My files' picker, a menu or dialog of the app's while it's pinned) is drawn over it, not
+    under it. After a file is attached on a touch screen, no keyboard comes up by itself.
+  - A card leaves out its view's summary when its head line says the same.
+- Every list scrolls with the same soft bounce: menus and the copy box too, and What's new no longer has its own firm one
+  (ScrollArea's `firm` is still taken, and changes nothing).
+- With less motion asked, what grows and shrinks takes its new height at once.
+- A dialog's close button is named in the page's language ("닫기" in Korean; `closeLabel` to say another).
+- A formula copied from an answer is copied as its TeX.
+- Fixes:
+  - A dialog given a `ref` of the app's own kept corecat's too (React 19 makes `ref` a prop like any other), so on a touch screen
+    it takes the focus as it opens and Back closes it. The same for `PasswordInput` and `Fading` (which failed with a ref).
+
+**@corecat/client**
+- `addPageView({name, about, params, done, run})`: a view tool of the page's, offered with every question asked from it; the run's
+  calls to it are answered by the page at once, and the window shows what it did as a done line (`viewed`), with no Undo.
+- `ask.skills()`, `skill` and `effort` on a question, a run's `turn` and `effort`, and `ask.rewindView()`, `ask.rewind()`,
+  `ask.restore()`.
+- `AskPart`'s `scope` kind and `ref`; a card's `app`, `tool`, `args`, `marks` and `lasting`; a run's `files`; `ask.keep(chat)`; the
+  `changes` view block's types; a step's state `partly`.
+- `servePageTools(app, { tools, undo })`: a page answering its app's page tools.
+- `ask.models()` (the models that can answer, and the default), `model` on a question, and a run's `model` (which one answered).
+- A question that couldn't start no longer leaves a rejected promise nobody waits on.
+
+Since 1.8.0, as made for 1.12.0:
+
+**corecat-server**
+- Fixes:
+  - A deleted account's number is never given to another account. SQLite gave the highest one again, so the next account made
+    could be shown what was still kept under that number: the old account's entries in its security record, and files or rows of
+    some apps. The highest number ever given is now kept, also as a backup is put back. An account's security record has only
+    what's from its own time.
+  - The account's vault (its salt, check and locked key) is given only to a hub's token, which is for every app. A token for some
+    apps only, such as an extension's or an agent's, never needed it, and a stolen one could have been used to guess the vault's
+    password away from the server.
+  - JSON with `NaN`, `Infinity` or a number too big for a float (`1e400`) is refused (400), in every request and on the bus, and
+    never kept. A browser can't read such JSON back, so one change with it would have stopped the account's sync until it was gone.
+    Only a token or a program other than a browser could send it.
+- Apps' tools, for askcat: `@app.tool(name, what, params=, kind=, touches=, card=, ...)` says what a model may do in the app for
+  the person (`read`, `change` or `lasting`), and `core.tools` lists and calls them for an account. A tool runs as the account and
+  as its own app, seeing nothing the person couldn't see there. corecat checks its arguments against its schema, holds its time
+  limit (20 s by default, 120 at most), lets an account have 4 calls at once, cuts long results, and turns failures into short
+  errors for the model (`ToolError`). Arguments are never written to the log. Files in a result are read through the result for as
+  long as it's held, with no lasting grant. Each tool also gives MCP's hints (read only, or changing).
+- Pictures in a tool's result: `Picture(bytes, 'image/png', label)` (PNG, JPEG or WebP, checked by their first bytes; 4 MB each, 4 a
+  result), made for that call only and never written to the storage, so a tool can give a rendered page or a figure.
+- Cards with views: a tool's `card=` may return `views.Card(text, view)`, a small form drawn by corecat from JSON (a tree of what
+  will change, rows to untick, a choice, fields, a table, a summary). `corecat.views` builds views to their caps, checks them, and
+  checks the person's answer against the view shown; `as_text` and `parse_text` for the terminal and MCP; `question()` and
+  `QUESTION_SCHEMA` for a question the model asks. An answer only narrows what the arguments ask; ticking nothing is a no
+  (`declined`), and the tool isn't run. `core.tools.card_view(...)`, and `core.tools.call(..., view=, answer=)` giving the tool
+  `call.answer`.
+- One step for a plan: `with call.core.step(call, label) as step:` and `step.undo(change)` for each change, then
+  `Result(..., undo=step)`. The app says how to put its changes back with `@app.undo` (`user, changes, direction`), checking itself
+  what changed since; it gets `/api/<app>/_steps/{id}/undo` and `/redo` (each done once: 409 `already-undone`), a tool
+  `<app>_undo(step)` for the model, and its pages hear the bus event `step`. Steps are kept 7 days, in a table an older server leaves
+  alone.
+- A tool says whether it makes its change as one step: `@app.tool(..., step=True)`, listed as `step` (true only for an app with
+  `@app.undo`), so a card can say before it runs that the change can be undone at once. An ask from a page says what it can draw
+  (`asking.can`: `view`, `question`).
+- Agent Skills in an app's plugin: `App(..., skills='skills')`, a folder of the package with one `SKILL.md` (and `references/`) a
+  skill. Read once as the server starts, only text: a skill with scripts or other files, or past its size, is refused and logged.
+  `core.tools.skills(user)` gives each with its `meta`: the rest of its frontmatter (`allowed-tools`, `compatibility`, `license`,
+  `metadata`...) as the text written, which corecat gives no meaning. `core.tools.skill_file(user, app, name, path)` reads one of
+  its files.
+- Asking askcat from an app's page: `/api/<app>/_ask` under every app, answered by the app that provides `ask`
+  (`App(provides=['ask'])`). It checks the question's context (text, pictures, the person's files the asking app may read, tabs),
+  passes approvals on as the answer is written (each change asked about, every time, with the form's answer if there is one), and
+  takes pictures. `GET /api/<app>/_ask/chats/{chat}` gives a chat's earlier turns. An app's own routes may no longer start with `/_`.
+- An app's plugin can act for the account with the same checks as its pages: `core.sync_read` and `core.sync_put` (its synced data,
+  a change numbered as a browser's and the pages told), `core.mail_send` (mail to another account; `via='askcat'` marks it as
+  written with askcat, as is any mail a tool sends while askcat runs it), `core.share_start`, `core.share_invite`, `core.share_read`
+  and `core.share_put`. The pages' routes go through the same code.
+- New tables are kept beside the numbered database versions, so a server put back to an earlier version still opens the database.
+
+**@corecat/ui**
+- `AskBox` (`@corecat/ui/ask`): a small box in an app's page for asking askcat about what's in it (a selection, a region of a page, a
+  picture, some tabs), inline, as a popover, or filling a side panel (`placement="panel"`). It is askcat's wherever it is:
+  askcat's cornflower and its mark. A change askcat wants to make is shown as a card and asked about every time; nothing is
+  changed by itself. The answer is drawn as Markdown, with Copy, "Continue in askcat" and the model's name. Chats go on (`chat`,
+  `onChat`, New chat), with `quick` asks that send at once, `prepare` to add to a question, and `refs` making words such as
+  "p. 7" buttons of the page's. In English and Korean.
+- Cards with views in `AskBox`: a change may come with a small form to narrow it: a tree of what will change (added, moved, renamed,
+  removed, said in words, not only colour), rows to untick, a choice, fields (text, number, date, a pick from a list), a table. Allow
+  sends only what's still ticked. A model may also ask a question with the same parts (Send / Skip). No HTML, scripts or styles of
+  the view's own; keys and screen readers, phone widths. A view the page can't draw shows the card's words, as before.
+  `AskView`, `viewDefaults`, `answerSays`, `viewMissing` and `canDraw` are exported for askcat's own page.
+- Undo in `AskBox`: what a tool did as one step is undone in one press, and redone. It says how many were left because they changed
+  since. Pressed twice, or already undone in another tab or by the model, it's done once.
+- `AskBox` as a popover stays on the screen: its height is kept within the window, and a card's Allow and Don't allow stay in sight
+  at the foot of the answer as a long card scrolls under them. A change's mark in a tree ("+ added") never breaks onto two lines; a
+  long folder name beside it is shortened instead. Each ask says what the box can draw (`can`), so askcat asks a page only what it
+  draws.
+- Toasts keep clear of what the app has at the bottom: an element marked `data-corecat-toasts-above` (a chat's field and its bar)
+  has them above it as it grows; `<Toaster bottom={n} />` for a set height. `ChangingText` is its plain text once still, so it can
+  be found and clicked by its words; it is in pieces only while it changes.
+- `@corecat/ui/markdown`: an answer's Markdown (tables, code, maths with KaTeX, Korean emphasis, `refs`), with no raw HTML, no
+  pictures from elsewhere, and only http(s) and mailto links. Loaded in a chunk of its own, so apps without the box don't carry it.
+  Its maths is drawn by KaTeX 0.19 (with the fix for GHSA-238p-pmpm-9mq7). An app that wants `npm audit` clean adds
+  `"overrides": { "katex": "^0.19.1" }` to its own package.json; with a package-lock already there, take the lock's entries (and
+  folders) of `node_modules/@corecat/ui` and `node_modules/micromark-extension-math` out first, then `npm install`.
+- The mailbox says "Sent with askcat" on mail askcat wrote on the sender's word.
+- `Loading` can show progress, the app picking which: `progress` (0 to 1) fills a ring from the top, clockwise, with the app's name
+  and the per cent below it, each digit turning as a dial's. index.html's first screen can have it too
+  (`.corecat-loading-progress`, see the README). `RollingNumber`'s `by="digit"`: each digit a wheel of its own.
+- `ButtonMenu` and `ChoiceMenu` give the focus back to their button as they shut, not once they've faded out, and not at all if it's
+  somewhere else by then: letters typed straight after a choice went to the button.
+
+**@corecat/client**
+- `createAsk(app)`: an app's page asks askcat (`status`, `start` followed as the answer is written, `approve` with the form's answer,
+  `stop`, `picture`, `turns(chat)`, `openInAskcat`, and `can`: what the page draws), a run's `steps`, and `undo(step, 'undo' | 'redo')`. The views' types and helpers
+  are in `views.ts`.
+- `Mail.via`: who wrote the mail on the sender's word.
+
 ## 1.8.0 (2026-12-18)
 
 **@corecat/ui**

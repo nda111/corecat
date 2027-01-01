@@ -17,7 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
-from .. import __version__, auth, hangul, streamed, tailscale, totp, updates  # noqa: F401
+from .. import __version__, auth, hangul, streamed, strict_json, tailscale, totp, updates  # noqa: F401
 from ..limits import *  # noqa: F401,F403
 
 
@@ -78,7 +78,7 @@ def install(c):
                         continue
                     seq += 1
                     db.run('insert into sync_ops (user_id, app, seq, op_id, device, at, body) values (?, ?, ?, ?, ?, ?, ?)',
-                           u['id'], name, seq, oid, device, time.time(), json.dumps(o['body'], separators=(',', ':')))
+                           u['id'], name, seq, oid, device, time.time(), strict_json.dumps(o['body']))
                     acked.append({'id': oid, 'seq': seq})
             notify([u['id']], 'head', {'app': name, 'head': sync_head(u['id'], name)})
             return {'acked': acked, 'head': sync_head(u['id'], name)}
@@ -101,7 +101,7 @@ def install(c):
                 if data.get('first') and (have or sync_head(u['id'], name)):
                     raise HTTPException(409, 'there is data here already')
                 db.run('insert into sync_snapshots (user_id, app, seq, at, body) values (?, ?, ?, ?, ?) on conflict(user_id, app) do update set seq = excluded.seq, at = excluded.at, body = excluded.body',
-                       u['id'], name, seq, time.time(), json.dumps(data['body'], separators=(',', ':')))
+                       u['id'], name, seq, time.time(), strict_json.dumps(data['body']))
                 db.run('delete from sync_ops where user_id = ? and app = ? and seq <= ?', u['id'], name, seq - SYNC_KEEP_OPS)
             if data.get('first'):
                 notify([u['id']], 'head', {'app': name, 'head': sync_head(u['id'], name)})

@@ -54,6 +54,16 @@ def _blocks(root: Path, accounts):
             _only(p)
 
 
+def numbers(config, apps=(), backup: str = '') -> list:
+    """The accounts' numbers the folders on the disk are called by, whoever is there now: the plugins' (bibcat/files/<number>,
+    pdfcat/<number>) and the store's blocks (only <aa> folders in it: a folder the person chose may have others called by a number)"""
+    number = lambda p: int(p.name) if re.match(r'^[1-9][0-9]{0,8}$', p.name) and p.is_dir() else 0
+    out = [number(p) for at in {config.data_dir, config.db_path.parent} for app in apps for folder in (at / app, at / app / 'files') for p in _inside(folder)]
+    for root in {config.store_path, *([Path(backup)] if backup else [])}:
+        out += [number(p) for p in _inside(root) if number(p) and (inside := _inside(p)) and all(HEX2.match(x.name) for x in inside)]
+    return out
+
+
 def narrow(config, apps=(), backup: str = '', accounts=()):
     """What this server made before it kept it to itself, narrowed: once (remembered in the data folder), so access given since, on purpose,
     stays. Only what's known for its own by its name and what's in it; never a folder the person chose"""

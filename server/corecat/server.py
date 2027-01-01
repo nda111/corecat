@@ -11,10 +11,10 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 
 import time
 
-from . import __version__, core, private, site, tailscale
+from . import on_pages, __version__, core, private, site, steps, tailscale
 from .db import DB
 from .plugin import Plugins
-from .routes import account, admin, backups, bus, connect, files, find, live, pages, shares, signin, sync
+from .routes import account, admin, ask, backups, bus, connect, files, find, live, pages, shares, signin, sync
 
 
 def create_app(config, apps=None) -> FastAPI:
@@ -23,6 +23,7 @@ def create_app(config, apps=None) -> FastAPI:
     db = DB(config.db_path)
     private.narrow(config, plugins.apps, db.setting('store_backup') or '', [r['id'] for r in db.q('select id from users')])
     plugins.migrate(db)
+    db.keep_highest(private.numbers(config, plugins.apps, db.setting('store_backup') or ''))
     app = FastAPI(title=f'{config.name} server', version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.db, app.state.config, app.state.plugins = db, config, plugins
     # Answers gzipped when worth it (over 1 KB) and the browser says it takes them (every browser does): JSON shrinks
@@ -32,8 +33,11 @@ def create_app(config, apps=None) -> FastAPI:
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6, exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, 'application/pdf', 'application/octet-stream'))
     c = core.make(app, config, db, plugins)
     app.state.core = c
+    c.tools = plugins.tools  # (the apps' tools: see tools.py)
+    c.steps = steps.Steps(db, plugins, c.notify)  # (a tool's changes as one step, to undo at once: see steps.py)
+    c.step = c.steps.open
     plugins.mount(c)  # (first: their hooks are there as the server first tidies up, in backups.install)
-    for part in (pages, signin, account, connect, bus, find, admin, live, sync, shares, files, backups):
+    for part in (pages, signin, account, connect, bus, on_pages, find, admin, live, sync, shares, files, ask, steps, backups):
         part.install(c)
 
     @app.api_route('/api/{rest:path}', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
@@ -47,10 +51,12 @@ def create_app(config, apps=None) -> FastAPI:
         if config.public_url:
             return config.public_url
         if time.time() - seen['at'] > 60:  # (Tailscale asked at most once a minute)
-            others = {site.origin_of(config.site_hub, 'hub')} | {site.origin_of(x.partition('=')[2], 'app') for x in config.site_apps}
+            others = ({site.origin_of(config.site_hub, 'hub')} if config.site_hub else set()) \
+                | {site.origin_of(x.partition('=')[2], 'app') for x in config.site_apps if x.partition('=')[2]}
             st = tailscale.status(config.port, config.tailscale_port, skip=others)
             seen.update(at=time.time(), url=st.get('url') if st.get('serving') else '')
         return seen['url'] or ''
+    c.server_url = server_url  # (the server's own address, for the apps' plugins and tools: public_url, or its tailnet one, or '')
     app.state.site = site.install(app, config, plugins, server_url)
     return app
 

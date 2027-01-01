@@ -2,7 +2,7 @@
 # The local stage: the files a release would carry (the server's wheel, the three packages' .tgz), built from this working copy into a
 # folder outside the repository, for the apps and hubcat to try before anything is released (see .claude/tasks/63, 14.2).
 #
-#   tools/stage                 build into ~/.cache/csw-studio/stage/corecat/<branch>/ and print that folder
+#   tools/stage                 build into ~/.cache/csw-studio/stage/corecat/<branch>/ (beside the builds already there) and print it
 #   CORECAT_STAGE=$(tools/stage) npm run test:stage    (in an app or hubcat, once they have it)
 #
 # Nothing in the repository changes: package.json, the lock files and pyproject are as they are. Built the way release.yml builds.
@@ -30,7 +30,7 @@ for pkg in ui client extension; do
   rsync -a --exclude node_modules --exclude dist --exclude 'test/dist*' "$here/$pkg/" "$work/$pkg/"
   (cd "$work/$pkg" && node -e "
     const f = 'package.json', p = JSON.parse(require('fs').readFileSync(f, 'utf8'))
-    p.version = p.version + '.$hash'
+    p.version = p.version + (p.version.includes('-') ? '.' : '+') + '$hash'  // (a release's own version: the commit as its build, valid semver)
     require('fs').writeFileSync(f, JSON.stringify(p, null, 2) + '\\n')" && npm pack --pack-destination "$out.tmp" >/dev/null 2>&1)
 done
 rsync -a --exclude .venv --exclude '__pycache__' --exclude build --exclude dist --exclude '*.egg-info' "$here/server/" "$work/server/"
@@ -39,5 +39,9 @@ sed -i -E "s/^__version__ = '([^']+)'/__version__ = '\\1+${hash}'/" "$work/serve
 # (what it was built from, for whoever reads the folder)
 git -C "$here" log -1 --format='%H %s' > "$out.tmp/FROM"
 git -C "$here" status --short >> "$out.tmp/FROM"
-rm -rf "$out" && mv "$out.tmp" "$out"
+# (beside the builds before it, never in their place: an app or the dev server may still run one of them; each file's name is
+# its own build's. FROM is the newest; FROM.<version and hash>, each build's)
+ver="$(node -p "require('$here/package.json').version")"
+cp "$out.tmp/FROM" "$out.tmp/FROM.$ver.$hash"
+mkdir -p "$out" && cp -a "$out.tmp/." "$out/" && rm -rf "$out.tmp"
 echo "$out"
